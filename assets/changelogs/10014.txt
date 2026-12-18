@@ -1,0 +1,7 @@
+v0.0.14
+
+- 应用更新检查切换到增强版仓库的 GitHub Releases。
+- 修复 GitHub Actions 云构建的 Android SDK 版本（platforms;android-37.0 / build-tools;37.0.0）。
+- 新增固定 release keystore 签名，Release 工作流自动创建标签和 GitHub Release。
+- 版本号 10014。
+- 旧 debug 签名版本首次升级到固定 release 签名需要卸载重装一次。

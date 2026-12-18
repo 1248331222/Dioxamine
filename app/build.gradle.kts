@@ -23,7 +23,8 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH")
+            val keystorePath =
+                System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() && rootProject.file(it).isFile }
             if (keystorePath != null) {
                 storeFile = rootProject.file(keystorePath)
                 storePassword = System.getenv("RELEASE_STORE_PASSWORD")
@@ -37,8 +38,8 @@ android {
         applicationId = "io.github.rhythmcache.dioxamine.enhanced"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10013
-        versionName = "0.0.13"
+        versionCode = 10014
+        versionName = "0.0.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
@@ -50,12 +51,12 @@ android {
         buildConfigField("String", "APP_NAME", "\"Dioxamine\"")
         buildConfigField("String", "AUTHOR", "\"rhythmcache\"")
         buildConfigField("String", "COPYRIGHT_YEAR", "\"$currentYear\"")
-        buildConfigField("String", "GITHUB_URL", "\"https://github.com/rhythmcache/\"")
+        buildConfigField("String", "GITHUB_URL", "\"https://github.com/1248331222/Dioxamine\"")
         buildConfigField("String", "TELEGRAM_URL", "\"https://t.me/tr1ple_fault\"")
-        buildConfigField("String", "SOURCE_CODE_URL", "\"https://github.com/rhythmcache/Dioxamine\"")
-        buildConfigField("String", "DOCUMENTATION_URL", "\"https://rhythmcache.github.io/Dioxamine/book/\"")
+        buildConfigField("String", "SOURCE_CODE_URL", "\"https://github.com/1248331222/Dioxamine\"")
+        buildConfigField("String", "DOCUMENTATION_URL", "\"https://github.com/1248331222/Dioxamine/blob/main/docs/enhanced/README.md\"")
         buildConfigField("String", "DONATE_URL", "\"https://buymeacoffee.com/triple_fault\"")
-        buildConfigField("String", "GITHUB_RELEASES_API_URL", "\"https://api.github.com/repos/rhythmcache/Dioxamine/releases/latest\"")
+        buildConfigField("String", "GITHUB_RELEASES_API_URL", "\"https://api.github.com/repos/1248331222/Dioxamine/releases/latest\"")
         buildConfigField("String", "TERMINAL_PLUGIN_URL", "\"https://github.com/rhythmcache/Terminal\"")
         buildConfigField("String", "PLUGIN_DOCS_URL", "\"https://rhythmcache.github.io/Dioxamine/book/plugins/overview.html\"")
         buildConfigField("String", "PLUGIN_SUBMISSION_URL", "\"https://github.com/Dioxamine-plugins-repo/plugin-submission\"")
