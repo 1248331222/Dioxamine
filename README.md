@@ -59,6 +59,21 @@ git submodule update --init --recursive
 > 已有预编译 `scrcpy-server.jar`、`dxls` 时，也可用
 > `-x buildScrcpyServer -x buildDxlsNative` 跳过原生构建（仅本地开发加速）。
 
+## 云构建与发布
+
+仓库已配置 GitHub Actions：
+
+- 推送到 `main` 会运行 `.github/workflows/build_debug.yml`，构建 debug 和 release APK，
+  并上传到 Actions 的构建产物。
+- 发布：Actions → Release → Run workflow，`ref` 填 `main`。工作流会构建 release APK、
+  创建 `vX.Y.Z` 标签并创建 GitHub Release。
+- Release 签名需要以下 Actions Secrets（已配置）：
+  - `ANDROID_KEYSTORE_BASE64`
+  - `ANDROID_KEYSTORE_PASSWORD`
+  - `ANDROID_KEY_ALIAS`
+  - `ANDROID_KEY_PASSWORD`
+- 签名密钥由维护者离线保管，不要提交到仓库。更换签名后，旧签名版本需要卸载重装一次。
+
 ## 许可证与致谢
 
 本项目基于 [rhythmcache/Dioxamine](https://github.com/rhythmcache/Dioxamine)，遵循 Apache License 2.0。
