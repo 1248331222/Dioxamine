@@ -42,12 +42,12 @@ const info = await dioxamine.plugin.getInfo();
 const result = await dioxamine.plugin.checkUpdate();
 // {
 //   available: true,
-//   currentVersion: "0.2.2",
-//   currentVersionCode: 4,
+//   currentVersion: "0.2.3",
+//   currentVersionCode: 5,
 //   latest: {
 //     id: "io.github.tianshu.flash",
-//     version: "0.2.3",
-//     versionCode: 5,
+//     version: "0.2.5",
+//     versionCode: 7,
 //     download: "https://.../plugin.zip",
 //     changelog: "https://...",   // optional
 //     sha256: "..."               // optional
@@ -58,7 +58,7 @@ const result = await dioxamine.plugin.checkUpdate();
 When no newer version exists:
 
 ```javascript
-// { available: false, currentVersion: "0.2.3", currentVersionCode: 5 }
+// { available: false, currentVersion: "0.2.5", currentVersionCode: 7 }
 ```
 
 `options.source` (or `options.url`) optionally overrides the manifest
@@ -77,7 +77,7 @@ const result = await dioxamine.plugin.installUpdate({
         console.log(p.phase, p.current, p.total);
     }
 });
-// { updated: true, version: "0.2.3", versionCode: 5, restartRequired: true }
+// { updated: true, version: "0.2.5", versionCode: 7, restartRequired: true }
 ```
 
 The host:
@@ -138,10 +138,10 @@ and the supported `updateSources` (`http`, `https`, `file`, `content`, `path`).
 ```json
 {
   "id": "io.github.tianshu.flash",
-  "version": "0.2.3",
-  "versionCode": 5,
+  "version": "0.2.5",
+  "versionCode": 7,
   "download": "plugin.zip",
-  "sha256": "c8bbb1b81b3f92bbbedc6d1c69bb0b4537c6b850cf9ee18bc88524a7471af4b9",
+  "sha256": "2d4f83cdb849852ae54b9074e2ac80a276d974490b3e303ac4f2ba3d8e5af8eb",
   "changelog": "https://example.com/CHANGELOG.md"
 }
 ```
