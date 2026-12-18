@@ -1,3 +1,17 @@
+# Dioxamine 增强版（Dioxamine-Enhanced）
+
+> **这是社区二次开发版，不是官方原版。**
+> 上游项目：[rhythmcache/Dioxamine](https://github.com/rhythmcache/Dioxamine)（Apache-2.0）。
+> 本仓库由 [1248331222](https://github.com/1248331222) 维护，在官方 v0.0.6 基础上加入增强功能，
+> 与官方项目及其作者没有隶属或背书关系。原项目名称、版权与许可证保留不变。
+
+本增强版当前版本：**v0.0.10**（`versionCode 10010`，applicationId
+`io.github.rhythmcache.dioxamine.enhanced`，debug 签名，可与官方版并存安装）。
+主要增强：无线调试本机配对（仅通知栏输入）、插件 API 扩展（Fastboot 参数化执行、
+归档/文件系统/网络、权限与能力清单）、Flash Package 检查、Fastboot 取消/结构化输出等。
+二次开发说明与完整变更请阅读 [README-v0.0.10](docs/enhanced/README-v0.0.10.md)，
+插件开发见 [增强版插件开发文档](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.10-完整版.md)。
+
 # Dioxamine
 
 <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_512.png" width="128" height="128" alt="Dioxamine" align="right" />

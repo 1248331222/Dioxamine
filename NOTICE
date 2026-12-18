@@ -33,3 +33,14 @@ This program incorporates code from the following third-party projects:
    - Upstream: https://github.com/rhythmcache/adb-kt
    - License: Apache License, Version 2.0
    - Copyright (C) 2024-2026 rhythmcache and contributors.
+
+
+================================================================================
+Enhancement notice (Dioxamine 增强版 / Dioxamine-Enhanced)
+
+This repository is an independent, community-modified derivative of
+Dioxamine (upstream: https://github.com/rhythmcache/Dioxamine, Apache-2.0),
+maintained by 1248331222 and based on upstream v0.0.6.
+It is not an official Dioxamine release and is not endorsed by the upstream author.
+Upstream copyright, attribution and license terms remain in effect.
+Changes are documented in README.md and docs/enhanced/.
