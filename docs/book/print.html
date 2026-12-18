@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "searchindex-61cb9288.js";
+            window.path_to_searchindex_js = "searchindex-3d560498.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-97d3260d.js"></script>
+        <script src="toc-bdbf180a.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -1923,7 +1923,7 @@ if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
 <tr><td style="text-align: left"><code>interceptBackButton</code></td><td style="text-align: left"><code>Boolean</code></td><td style="text-align: left">No</td><td style="text-align: left">If <code>true</code>, intercepts Android Back button/gesture on plugin launch and forwards events to JavaScript. Default: <code>false</code>.</td></tr>
 <tr><td style="text-align: left"><code>interceptVolumeButtons</code></td><td style="text-align: left"><code>Boolean</code></td><td style="text-align: left">No</td><td style="text-align: left">If <code>true</code>, intercepts hardware Volume buttons on plugin launch and forwards events to JavaScript. Default: <code>false</code>.</td></tr>
 <tr><td style="text-align: left"><code>homepage</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Web URL pointing to the plugin repository, source code, or documentation.</td></tr>
-<tr><td style="text-align: left"><code>updateJson</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">HTTP or HTTPS URL pointing to a remote JSON file used to check for plugin updates and install new releases.</td></tr>
+<tr><td style="text-align: left"><code>updateJson</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Update metadata source: HTTP/HTTPS URL, <code>file://</code> URI, absolute local path, or <code>content://</code> URI. Used by the plugin list and by <code>dioxamine.plugin.*</code> self-update.</td></tr>
 </tbody>
 </table>
 </div>
@@ -1958,19 +1958,20 @@ if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
 </li>
 <li><strong>Update URL Validation</strong>:
 <ul>
-<li>If <code>updateJson</code> is specified, it must be a valid <code>http://</code> or <code>https://</code> URL. Other schemes or blank values will fail validation.</li>
+<li>If <code>updateJson</code> is specified, it must be an <code>http://</code>, <code>https://</code>, <code>file://</code>, or <code>content://</code> source, or an absolute local path. Other schemes (for example <code>ftp://</code> or <code>intent:</code>) and blank values fail validation.</li>
 </ul>
 </li>
 </ol>
 <h2 id="plugin-update-format-updatejson"><a class="header" href="#plugin-update-format-updatejson">Plugin Update Format (updateJson)</a></h2>
-<p>When <code>updateJson</code> is declared in <code>plugin.json</code>, Dioxamine queries the provided URL whenever the user enters the Plugins tab. If the remote <code>versionCode</code> is greater than the currently installed plugin <code>versionCode</code>, an <strong>Update</strong> option is displayed directly on the plugin tile.</p>
+<p>When <code>updateJson</code> is declared in <code>plugin.json</code>, Dioxamine queries the provided source whenever the user enters the Plugins tab. If the remote <code>versionCode</code> is greater than the currently installed plugin <code>versionCode</code>, an <strong>Update</strong> option is displayed directly on the plugin tile. Plugins can also call <code>dioxamine.plugin.checkUpdate()</code> / <code>installUpdate()</code> from their own UI (requires the <code>network</code> permission).</p>
 <h3 id="remote-json-structure"><a class="header" href="#remote-json-structure">Remote JSON Structure</a></h3>
 <pre><code class="language-json">{
   "id": "io.github.rhythmcache.dioxamine.xtermterminal",
   "version": "1.0.2",
   "versionCode": 3,
   "download": "https://github.com/dioxamine-plugins/xtermterminal/releases/download/v1.0.2/xtermterminal-1.0.2.zip",
-  "changelog": "https://raw.githubusercontent.com/dioxamine-plugins/xtermterminal/main/CHANGELOG.md"
+  "changelog": "https://raw.githubusercontent.com/dioxamine-plugins/xtermterminal/main/CHANGELOG.md",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }
 </code></pre>
 <div class="table-wrapper">
@@ -1982,8 +1983,9 @@ if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
 <tr><td style="text-align: left"><code>id</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Must match the plugin <code>id</code>.</td></tr>
 <tr><td style="text-align: left"><code>version</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Human-readable version string of the update.</td></tr>
 <tr><td style="text-align: left"><code>versionCode</code></td><td style="text-align: left"><code>Integer</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Integer version code. Must be greater than the installed <code>versionCode</code> to trigger an update.</td></tr>
-<tr><td style="text-align: left"><code>download</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">HTTP or HTTPS URL to the plugin zip file to download and install.</td></tr>
+<tr><td style="text-align: left"><code>download</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Plugin zip source: HTTP/HTTPS URL, <code>file://</code>, <code>content://</code>, absolute local path, or a relative path resolved against the update JSON source.</td></tr>
 <tr><td style="text-align: left"><code>changelog</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Optional HTTP or HTTPS URL pointing to release notes or changelog.</td></tr>
+<tr><td style="text-align: left"><code>sha256</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Optional SHA-256 of the zip (64 lowercase hex characters). Verified by the host after download when present.</td></tr>
 </tbody>
 </table>
 </div>
@@ -2026,7 +2028,10 @@ if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
 <tr><td style="text-align: left"><code>adb</code></td><td style="text-align: left"><strong>Port Forward</strong></td><td style="text-align: left"><code>"forward"</code></td><td style="text-align: left">Allows binding local host ports and forwarding traffic to target device sockets.</td><td style="text-align: left"><code>dioxamine.adb.forwardAdd()</code>, <code>dioxamine.adb.forwardRemove()</code></td></tr>
 <tr><td style="text-align: left"><code>adb</code></td><td style="text-align: left"><strong>Port Reverse</strong></td><td style="text-align: left"><code>"reverse"</code></td><td style="text-align: left">Allows binding target device ports and reversing traffic back to the host system.</td><td style="text-align: left"><code>dioxamine.adb.reverseAdd()</code>, <code>dioxamine.adb.reverseRemove()</code></td></tr>
 <tr><td style="text-align: left"><code>fastboot</code></td><td style="text-align: left"><strong>Fastboot Access</strong></td><td style="text-align: left"><code>"fastboot"</code></td><td style="text-align: left">Full access to USB Fastboot bootloader interface (variables, raw commands, flash, boot, reboot).</td><td style="text-align: left"><code>dioxamine.fastboot.*</code></td></tr>
-<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Network Access</strong></td><td style="text-align: left"><code>"network"</code></td><td style="text-align: left">Allows sending HTTP/HTTPS requests to the internet, local networks, and localhost services.</td><td style="text-align: left"><code>dioxamine.http.fetch()</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Network Access</strong></td><td style="text-align: left"><code>"network"</code></td><td style="text-align: left">Allows sending HTTP/HTTPS requests to the internet, local networks, and localhost services, and lets the plugin check/download its own updates via <code>dioxamine.plugin.*</code>.</td><td style="text-align: left"><code>dioxamine.http.fetch()</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Host Storage</strong></td><td style="text-align: left"><code>"storage"</code></td><td style="text-align: left">Allows reading and writing files on the host phone storage. Shared storage outside the app sandbox additionally requires the Android “All files access” grant.</td><td style="text-align: left"><code>dioxamine.fs.*</code>, <code>dioxamine.http.download()</code>, <code>dioxamine.fastboot.flashFile()</code>, <code>dioxamine.fastboot.bootFile()</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Archive Extraction</strong></td><td style="text-align: left"><code>"archive"</code></td><td style="text-align: left">Allows listing and extracting supported archive formats and inspecting factory image packages.</td><td style="text-align: left"><code>dioxamine.archive.*</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Wireless Debugging Control</strong></td><td style="text-align: left"><code>"wireless"</code></td><td style="text-align: left">Allows discovering wireless-debugging pairing/connect ports, pairing (including notification-assisted self-pairing), connecting/disconnecting, opening Developer options and requesting notification permission. Pairing codes are never stored.</td><td style="text-align: left"><code>dioxamine.adb.wireless.*</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -2245,6 +2250,10 @@ if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
 <li><strong><a href="#app-language-and-localization">App Language and Localization</a></strong>: Detect Dioxamine’s active app language, text direction (RTL/LTR), and build multi-language plugins.</li>
 <li><strong><a href="#network-http-client-httpfetch">Network HTTP Client (http.fetch)</a></strong>: Perform asynchronous HTTP/HTTPS network requests with native CORS-free execution and permission gating.</li>
 <li><strong><a href="#fastboot-protocol-api">Fastboot Protocol Operations</a></strong>: Inspect bootloader variables, execute raw commands, flash partitions, live boot images, switch slots, and reboot devices via <code>dioxamine.fastboot.*</code>.</li>
+<li><strong><a href="#filesystem-and-full-storage-dioxaminefs">Filesystem and Full Storage (fs)</a></strong>: Browse and modify the host phone storage directly via <code>dioxamine.fs.*</code>, including files outside the app sandbox after the user grants All files access.</li>
+<li><strong><a href="#archive-extraction-and-flash-packages-dioxaminearchive">Archive Extraction and Flash Packages (archive)</a></strong>: Detect, list and extract ZIP/TAR/TGZ/TAR.MD5/GZIP factory images, and inspect common 线刷包 layouts via <code>dioxamine.archive.*</code>.</li>
+<li><strong><a href="#wireless-debugging-api-dioxamineadbwireless">Wireless Debugging (wireless)</a></strong>: Pair this device with itself via notification input, discover ports, connect/disconnect, and request notification permission via <code>dioxamine.adb.wireless.*</code>.</li>
+<li><strong><a href="#plugin-self-update-dioxamineplugin">Plugin Self-Update (dioxamine.plugin)</a></strong>: Let the current plugin check for, download and install its own update after host confirmation.</li>
 </ol>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="device-management-api"><a class="header" href="#device-management-api">Device Management API</a></h1>
@@ -2640,6 +2649,143 @@ async function startTerminal() {
 <hr>
 <h2 id="automatic-session-cleanup"><a class="header" href="#automatic-session-cleanup">Automatic Session Cleanup</a></h2>
 <p>All port forward and reverse mappings created during a plugin session are automatically closed and cleaned up by the native runtime when the plugin is closed or disposed.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="wireless-debugging-api-dioxamineadbwireless"><a class="header" href="#wireless-debugging-api-dioxamineadbwireless">Wireless Debugging API (dioxamine.adb.wireless)</a></h1>
+<p>The wireless API lets a plugin inspect and control this device’s own wireless
+debugging endpoint, or pair with another device by explicit host. It requires
+<code>permissions.common: ["wireless"]</code>.</p>
+<blockquote>
+<p>The pairing code and the temporary pairing port are generated by the target
+device’s system dialog. The app can only make it easier to enter them without
+leaving Developer options. The dialog must stay open; the code cannot be
+extended or recreated by the app. Codes are never logged or stored.</p>
+</blockquote>
+<p><strong>Input method: notification bar only.</strong> This app has no floating overlay
+window and does not request the “display over other apps” permission. Android
+Settings hides other apps’ overlays by default, so the notification RemoteInput
+is the reliable input path while the system pairing dialog stays open.</p>
+<h2 id="dioxamineadbwirelessstatus"><a class="header" href="#dioxamineadbwirelessstatus"><code>dioxamine.adb.wireless.status()</code></a></h2>
+<pre><code class="language-javascript">const status = await dioxamine.adb.wireless.status();
+// {
+//   supported: true,
+//   notificationPermission: true,
+//   wifiIp: "192.168.1.23",
+//   localhostConnected: false,
+//   connectPort: 37123,
+//   pairingPort: 41235,       // only while a session discovered it
+//   sessionActive: true,
+//   sessionId: "pair_ab12cd34"
+// }
+</code></pre>
+<p><code>pairingPort</code> is <code>null</code>/absent unless an active pairing session discovered it.</p>
+<h2 id="dioxamineadbwirelessdiscoverportsoptions"><a class="header" href="#dioxamineadbwirelessdiscoverportsoptions"><code>dioxamine.adb.wireless.discoverPorts(options?)</code></a></h2>
+<p>Scans mDNS (<code>_adb-tls-pairing._tcp</code>, optionally <code>_adb-tls-connect._tcp</code>) and
+the localhost TCP probe. The localhost probe reads <code>service.adb.tls.port</code>
+(wireless-debugging TLS port) first, then <code>service.adb.tcp.port</code>, port 5555,
+and the 5557–5585 range.</p>
+<pre><code class="language-javascript">const result = await dioxamine.adb.wireless.discoverPorts({ timeoutMs: 3000 });
+// {
+//   candidates: [{ host, port, serviceName, serviceType, deviceId, isSelf }],
+//   connectCandidates: [...],
+//   pairingPort: 41235,
+//   connectPort: 37123
+// }
+</code></pre>
+<p><code>discoverPairing(options?)</code> is an alias that only returns pairing candidates.
+Use <code>isSelf</code> to ensure the port belongs to this device. The app never scans a
+full port range.</p>
+<h2 id="interactive-session-notification-input"><a class="header" href="#interactive-session-notification-input">Interactive session (notification input)</a></h2>
+<p>Keep the system “Pair device with pairing code” dialog open and let the user
+enter the code in the notification.</p>
+<pre><code class="language-javascript">const { sessionId } = await dioxamine.adb.wireless.startSession({
+  port: null,       // optional; auto-detected when omitted
+  autoConnect: true,
+  timeoutMs: 120000
+});
+
+const result = await dioxamine.adb.wireless.waitSession(sessionId, {
+  timeoutMs: 120000
+});
+// {
+//   success: true,
+//   sessionId: "pair_...",
+//   host: "127.0.0.1",
+//   port: 41235,
+//   connectPort: 37123,
+//   deviceId: "...",
+//   connected: true,
+//   autoConnectRequested: true
+// }
+</code></pre>
+<ul>
+<li>The notification always shows “Enter pairing code”. When the pairing port is
+not known, it also shows “Enter pairing port”.</li>
+<li><code>submitCode(sessionId, code, port?)</code> accepts a 6-digit code from a custom
+plugin UI. If the port is not yet known, the session remains waiting and is
+resumed by a later mDNS result, notification port input, or <code>submitPort(port)</code>.</li>
+<li><code>submitPort(port)</code> supplies only the port for the active waiting session.</li>
+<li><code>getSession(sessionId?)</code> returns <code>{ sessionId, inputMethod, status, host, requestedHost, pairingPort, connectPort, connectCandidates, pairingCandidates, message, errorCode, isSelf, autoConnect, codeReceived, active, ... }</code> or <code>null</code>.</li>
+<li><code>cancelSession(sessionId?)</code> cancels the current session.</li>
+<li><code>startSession</code> requires notification permission; without it, it rejects
+<code>PERMISSION_DENIED</code>. <code>mode</code> is no longer accepted; any <code>mode</code> passed by
+JavaScript is ignored.</li>
+</ul>
+<h3 id="self-pairing-vs-another-device"><a class="header" href="#self-pairing-vs-another-device">Self-pairing vs. another device</a></h3>
+<ul>
+<li>With no <code>host</code> (or a loopback host), only candidates resolving to this device
+are used. A remote phone’s pairing/connect port is never selected.</li>
+<li>With an explicit non-loopback <code>host</code>, the device is matched by host. The
+connect port is taken only from that host’s <code>_adb-tls-connect._tcp</code> result;
+localhost fallback is not used.</li>
+<li><code>port</code> (if supplied) overrides auto-detected pairing ports for the session.</li>
+</ul>
+<h2 id="dioxamineadbwirelesspairoptions"><a class="header" href="#dioxamineadbwirelesspairoptions"><code>dioxamine.adb.wireless.pair(options)</code></a></h2>
+<p>Direct pairing from a plugin’s own UI, without the notification.</p>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.pair({
+  host: "127.0.0.1",
+  port: 41235,
+  code: "123456",
+  timeoutMs: 15000
+});
+</code></pre>
+<p>Rejects with a code when pairing fails. <code>PAIR_CODE_REJECTED</code> means the target
+rejected the code, and <code>PORT_CLOSED</code> usually means the pairing dialog was
+dismissed.</p>
+<h2 id="dioxamineadbwirelessconnectoptions"><a class="header" href="#dioxamineadbwirelessconnectoptions"><code>dioxamine.adb.wireless.connect(options?)</code></a></h2>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.connect({ host: "127.0.0.1", timeoutMs: 30000 });
+await dioxamine.adb.wireless.disconnect(); // localhost by default; optional id
+</code></pre>
+<p><code>port</code> defaults to the detected connect port. Omitting <code>host</code> targets
+<code>127.0.0.1</code>. <code>disconnect(id?)</code> only disconnects the given id, or the localhost
+entry when no id is given.</p>
+<h2 id="dioxamineadbwirelessopensettings"><a class="header" href="#dioxamineadbwirelessopensettings"><code>dioxamine.adb.wireless.openSettings()</code></a></h2>
+<p>Opens Developer options (falling back to system Settings).</p>
+<h2 id="dioxamineadbwirelessrequestpermissionsoptions"><a class="header" href="#dioxamineadbwirelessrequestpermissionsoptions"><code>dioxamine.adb.wireless.requestPermissions(options?)</code></a></h2>
+<p>Opens the system notification permission page and polls until granted or
+<code>timeoutMs</code> expires. The user must grant it manually.</p>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.requestPermissions({
+  notification: true,
+  timeoutMs: 60000
+});
+// { notificationPermission: true }  (or { ..., timedOut: true })
+</code></pre>
+<p>Only notification permission is supported. Overlay permissions are not requested
+and there is no overlay input mode.</p>
+<h2 id="error-codes"><a class="header" href="#error-codes">Error codes</a></h2>
+<p><code>PERMISSION_DENIED</code>, <code>INVALID_ARGUMENT</code>, <code>UNSUPPORTED_ARG</code>, <code>TIMEOUT</code>,
+<code>CANCELLED</code>, <code>PAIR_CODE_REJECTED</code>, <code>PORT_CLOSED</code>, <code>PAIR_FAILED</code>.</p>
+<h2 id="host-capability"><a class="header" href="#host-capability">Host capability</a></h2>
+<p><code>dioxamine.getHostCapabilities().wireless</code> reports:</p>
+<pre><code class="language-json">{
+  "pairing": true,
+  "pairingSession": true,
+  "notificationInput": true,
+  "discoverPairing": true,
+  "selfConnect": true,
+  "openSettings": true,
+  "requestPermissions": true
+}
+</code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="ui-controls-dialogs-and-fullscreen"><a class="header" href="#ui-controls-dialogs-and-fullscreen">UI Controls, Dialogs and Fullscreen</a></h1>
 <p>The UI API allows plugins to trigger native Android toast notifications, display blocking confirmation dialogs, and toggle edge-to-edge full-screen mode.</p>
@@ -3324,6 +3470,202 @@ console.log("Device service status:", res.data);
 <li><strong>Cloud Metadata Protection</strong>: Requests directed to link-local cloud metadata endpoints (<code>169.254.169.254</code> and <code>metadata.google.internal</code>) are blocked to safeguard cloud-hosted testing environments.</li>
 <li><strong>Streaming Transmission</strong>: Request payloads are streamed using fixed-length encoding to prevent memory bloat during large transfers.</li>
 </ol>
+<hr>
+<h2 id="streaming-downloads-dioxaminehttpdownload"><a class="header" href="#streaming-downloads-dioxaminehttpdownload">Streaming Downloads (<code>dioxamine.http.download</code>)</a></h2>
+<p><code>fetch()</code> buffers the whole body in memory because it returns a string. For
+factory images, OTA packages or any large file, use <code>download()</code> instead: the
+native side streams the response directly to a host file and reports progress.</p>
+<p><strong>Required permissions</strong>: <code>"network"</code>. Writing outside the app sandbox also
+requires <code>"storage"</code> and the Android <strong>All files access</strong> grant.</p>
+<pre><code class="language-javascript">await dioxamine.http.download(
+    "https://example.com/firmware.zip",
+    "/sdcard/Download/firmware.zip",
+    {
+        headers: { "User-Agent": "Dioxamine-Plugin" },
+        overwrite: true,
+        onProgress: function (p) {
+            console.log(`${p.downloaded}/${p.total} bytes`);
+        }
+    }
+);
+</code></pre>
+<p>Resolves with <code>{ status, path, bytes, total, sha256, contentType }</code>. The SHA-256
+digest is computed while streaming, so plugins can verify a published checksum
+without re-reading the file.</p>
+<p>Binary responses can also be requested from <code>fetch()</code>:</p>
+<pre><code class="language-javascript">const res = await dioxamine.http.fetch(url, { responseType: "base64" });
+const bytes = new Uint8Array(await res.arrayBuffer());
+</code></pre>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="filesystem-and-full-storage-dioxaminefs"><a class="header" href="#filesystem-and-full-storage-dioxaminefs">Filesystem and Full Storage (dioxamine.fs)</a></h1>
+<p>The <code>fs</code> namespace gives plugins direct access to the host phone filesystem
+instead of the SAF document picker. It is the building block for file managers,
+log exporters, package caches, and flash-package workflows.</p>
+<p><strong>Required permission</strong>: <code>"storage"</code> under <code>"common"</code>.</p>
+<h2 id="enabling-shared-storage"><a class="header" href="#enabling-shared-storage">Enabling Shared Storage</a></h2>
+<p>Every plugin can always read and write the app sandbox (private files, cache and
+app-specific external directories). To touch the rest of the phone
+(<code>/sdcard</code>, SD cards, <code>Download</code>, <code>DCIM</code>, …), the user must additionally grant
+Android’s <strong>All files access</strong> permission:</p>
+<pre><code class="language-javascript">const roots = await dioxamine.fs.roots();
+console.log(roots.allFilesAccess); // false until the user grants access
+
+if (!roots.allFilesAccess) {
+    await dioxamine.fs.requestAccess(); // opens the system settings screen
+}
+</code></pre>
+<p><code>requestAccess()</code> opens the app-specific “All files access” page on Android 11+,
+or the app details page on older versions. The user must flip the switch there;
+the plugin can re-check with <code>roots()</code> when it resumes.</p>
+<h2 id="api-reference"><a class="header" href="#api-reference">API Reference</a></h2>
+<p>All methods return a Promise that resolves with a JSON object. Paths must be
+absolute. Relative paths, <code>..</code> escapes and paths outside the allowed roots are
+rejected with a <code>SecurityException</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Method</th><th style="text-align: left">Description</th><th style="text-align: left">Returns</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>roots()</code></td><td style="text-align: left">List known storage roots and permission state.</td><td style="text-align: left"><code>{ allFilesAccess, storageDeclared, roots: [{ path, label, kind, readable, writable }] }</code></td></tr>
+<tr><td style="text-align: left"><code>requestAccess()</code></td><td style="text-align: left">Open the system screen for All files access.</td><td style="text-align: left"><code>{ granted, openedSettings }</code></td></tr>
+<tr><td style="text-align: left"><code>stat(path)</code></td><td style="text-align: left">Inspect a file or directory.</td><td style="text-align: left"><code>{ exists, entry: { name, path, isDirectory, isFile, size, lastModified, readable, writable } }</code></td></tr>
+<tr><td style="text-align: left"><code>exists(path)</code></td><td style="text-align: left">Convenience boolean check.</td><td style="text-align: left"><code>boolean</code></td></tr>
+<tr><td style="text-align: left"><code>list(path)</code></td><td style="text-align: left">List a directory, directories first (max 5000 entries).</td><td style="text-align: left"><code>{ path, count, entries: [...] }</code></td></tr>
+<tr><td style="text-align: left"><code>readText(path, maxBytes)</code></td><td style="text-align: left">Read UTF-8 text (default limit 1 MB, hard cap 4 MB).</td><td style="text-align: left"><code>{ text, size, truncated }</code></td></tr>
+<tr><td style="text-align: left"><code>writeText(path, text, options)</code></td><td style="text-align: left">Write or append text. <code>options.append</code> defaults to <code>false</code>.</td><td style="text-align: left"><code>{ path, size }</code></td></tr>
+<tr><td style="text-align: left"><code>readFile(path, options)</code></td><td style="text-align: left">Read a whole file into a <code>Uint8Array</code>, chunked internally (4 MB chunks).</td><td style="text-align: left"><code>Uint8Array</code></td></tr>
+<tr><td style="text-align: left"><code>writeFile(path, data, options)</code></td><td style="text-align: left">Write a <code>Uint8Array</code>/<code>ArrayBuffer</code>/string in 8 MB chunks. <code>options.append</code> defaults to <code>false</code>.</td><td style="text-align: left"><code>{ path, size }</code></td></tr>
+<tr><td style="text-align: left"><code>mkdirs(path)</code></td><td style="text-align: left">Create a directory and its parents.</td><td style="text-align: left"><code>{ path, created, isDirectory }</code></td></tr>
+<tr><td style="text-align: left"><code>delete(path, recursive)</code></td><td style="text-align: left">Delete a file, or a whole directory when <code>recursive</code> is true.</td><td style="text-align: left"><code>{ deleted, path }</code></td></tr>
+<tr><td style="text-align: left"><code>rename(source, dest)</code></td><td style="text-align: left">Move/rename inside the same filesystem.</td><td style="text-align: left"><code>{ renamed, path }</code></td></tr>
+<tr><td style="text-align: left"><code>copy(source, dest, options)</code></td><td style="text-align: left">Copy a file. <code>options.overwrite</code> defaults to <code>true</code>.</td><td style="text-align: left"><code>{ path, bytes }</code></td></tr>
+<tr><td style="text-align: left"><code>importUri(safRequestId, destPath)</code></td><td style="text-align: left">Copy a document chosen with <code>requestFilePicker('open')</code> to a real path.</td><td style="text-align: left"><code>{ path, bytes }</code></td></tr>
+<tr><td style="text-align: left"><code>exportUri(sourcePath, safRequestId)</code></td><td style="text-align: left">Copy a real file to a document created with <code>requestFilePicker('create')</code>.</td><td style="text-align: left"><code>{ bytes, name }</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Large files never have to pass through JavaScript: use <code>http.download()</code> to
+fetch into a path, <code>archive.extract()</code> to unpack into a directory, and
+<code>fastboot.flashFile()</code> to stream an image from a path.</p>
+<h2 id="examples-1"><a class="header" href="#examples-1">Examples</a></h2>
+<h3 id="saving-a-log-to-download"><a class="header" href="#saving-a-log-to-download">Saving a log to Download</a></h3>
+<pre><code class="language-javascript">await dioxamine.fs.writeText(
+    "/sdcard/Download/dioxamine-plugin.log",
+    "hello from a plugin\n",
+    { append: true }
+);
+</code></pre>
+<h3 id="importing-a-picked-document-then-exporting-a-result"><a class="header" href="#importing-a-picked-document-then-exporting-a-result">Importing a picked document, then exporting a result</a></h3>
+<pre><code class="language-javascript">// Import
+const picked = await dioxamine.requestFilePicker("open");
+const dest = "/sdcard/Download/imported.bin";
+const result = await dioxamine.fs.importUri(picked.requestId, dest);
+console.log("imported", result.bytes, "bytes");
+
+// Export
+const target = await dioxamine.requestFilePicker("create");
+await dioxamine.fs.exportUri(dest, target.requestId);
+</code></pre>
+<h3 id="listing-the-download-folder"><a class="header" href="#listing-the-download-folder">Listing the Download folder</a></h3>
+<pre><code class="language-javascript">const listing = await dioxamine.fs.list("/sdcard/Download");
+listing.entries.forEach(function (entry) {
+    console.log(entry.isDirectory ? "[dir]" : entry.size, entry.name);
+});
+</code></pre>
+<h2 id="security-notes"><a class="header" href="#security-notes">Security Notes</a></h2>
+<ul>
+<li>The plugin permission dialog explicitly warns the user before granting
+storage access; the policy can be revoked per plugin in Settings.</li>
+<li>Paths are canonicalised before the containment check, so symlink tricks and
+<code>..</code> segments cannot escape into other apps’ private data.</li>
+<li>The app sandbox is always writable; wiping plugin data removes those files.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="archive-extraction-and-flash-packages-dioxaminearchive"><a class="header" href="#archive-extraction-and-flash-packages-dioxaminearchive">Archive Extraction and Flash Packages (dioxamine.archive)</a></h1>
+<p><code>dioxamine.archive</code> unpacks factory images (“线刷包”) and inspects their layout
+without any external binary. It runs entirely on the host phone.</p>
+<p><strong>Required permission</strong>: <code>"archive"</code> under <code>"common"</code>. Extracting to or reading
+from shared storage outside the app sandbox additionally requires <code>"storage"</code>
+and the All files access grant.</p>
+<h2 id="supported-formats"><a class="header" href="#supported-formats">Supported Formats</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Format</th><th style="text-align: left">Detection</th><th style="text-align: left">Notes</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left">ZIP</td><td style="text-align: left"><code>PK\x03\x04</code> magic</td><td style="text-align: left">Google <code>image-*.zip</code>, Xiaomi fastboot ROMs, OTA zips</td></tr>
+<tr><td style="text-align: left">TAR</td><td style="text-align: left"><code>ustar</code> magic or valid checksum</td><td style="text-align: left">Plain tar archives</td></tr>
+<tr><td style="text-align: left">TAR.GZ / TGZ</td><td style="text-align: left">GZIP magic + tar header</td><td style="text-align: left">Google factory images</td></tr>
+<tr><td style="text-align: left">TAR.MD5</td><td style="text-align: left"><code>.tar.md5</code> file name</td><td style="text-align: left">Samsung Odin packages (trailing digest ignored)</td></tr>
+<tr><td style="text-align: left">GZIP</td><td style="text-align: left"><code>1f 8b</code> magic, single stream</td><td style="text-align: left">Compressed single images such as <code>super.img.gz</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>7z, RAR and XZ are not supported yet.</p>
+<h2 id="api-reference-1"><a class="header" href="#api-reference-1">API Reference</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Method</th><th style="text-align: left">Description</th><th style="text-align: left">Returns</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>detect(path)</code></td><td style="text-align: left">Identify the container format.</td><td style="text-align: left"><code>{ format, label, supported }</code></td></tr>
+<tr><td style="text-align: left"><code>list(path)</code></td><td style="text-align: left">Index entries without extracting (up to 20 000 entries).</td><td style="text-align: left"><code>{ format, count, entries: [{ name, size, isDirectory }] }</code></td></tr>
+<tr><td style="text-align: left"><code>extract(path, destPath, options)</code></td><td style="text-align: left">Extract all or selected entries. <code>options.entries</code> filters by exact entry name, <code>options.overwrite</code> defaults to <code>true</code>, <code>options.onProgress</code> receives progress.</td><td style="text-align: left"><code>{ format, destDir, files, directories, skipped, bytes }</code></td></tr>
+<tr><td style="text-align: left"><code>inspect(path)</code></td><td style="text-align: left">Recognise flash-package layout and partition names.</td><td style="text-align: left"><code>{ format, packageType, device, images, scripts, nestedArchives, warnings }</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><code>inspect()</code> recognises <code>google_factory</code>, <code>xiaomi_fastboot</code>, <code>mtk_scatter</code>,
+<code>qualcomm_rawprogram</code>, <code>odin_tar</code> and <code>generic</code> packages, and guesses partitions
+from image file names (<code>boot</code>, <code>init_boot</code>, <code>recovery</code>, <code>super</code>, <code>vbmeta</code>,
+<code>modem</code>, …).</p>
+<h2 id="extracting-a-package"><a class="header" href="#extracting-a-package">Extracting a Package</a></h2>
+<pre><code class="language-javascript">const info = await dioxamine.archive.inspect("/sdcard/Download/rom.tgz");
+console.log(info.packageType, info.images.length, "images");
+
+const dest = "/sdcard/Download/rom-extracted";
+const stats = await dioxamine.archive.extract(
+    "/sdcard/Download/rom.tgz",
+    dest,
+    {
+        overwrite: true,
+        onProgress: function (p) {
+            console.log(p.filesDone, "files -&gt;", p.currentEntry);
+        }
+    }
+);
+console.log(stats.files, "files", stats.bytes, "bytes");
+</code></pre>
+<h2 id="flashing-the-extracted-images"><a class="header" href="#flashing-the-extracted-images">Flashing the Extracted Images</a></h2>
+<p><code>fastboot.flashFile()</code> streams an image straight from the host filesystem, so
+multi-gigabyte <code>super.img</code> files never pass through JavaScript:</p>
+<pre><code class="language-javascript">for (const image of info.images) {
+    if (!image.partition) continue;
+    await dioxamine.fastboot.flashFile(
+        image.partition,
+        dest + "/" + image.entry,
+        function (p) {
+            console.log(image.partition, p.percentage + "%");
+        }
+    );
+}
+await dioxamine.fastboot.reboot("system");
+</code></pre>
+<p>The device must already be connected in Fastboot mode in the app. Unlocking the
+bootloader wipes the target device: warn the user and require confirmation
+before running a flash loop.</p>
+<h2 id="safety-rules"><a class="header" href="#safety-rules">Safety Rules</a></h2>
+<ul>
+<li>Entry names are normalised, and the canonical destination must stay inside
+the extraction directory, so ZIP-slip entries cannot write elsewhere.</li>
+<li>TAR symlinks and hardlinks are skipped instead of being materialised.</li>
+<li>Corrupt or truncated archives throw instead of silently producing partial
+images; plugins should surface the error and keep the destination directory
+for inspection.</li>
+</ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="fastboot-protocol-api"><a class="header" href="#fastboot-protocol-api">Fastboot Protocol API</a></h1>
 <p>The Fastboot API provides direct communication with Android devices in bootloader / Fastboot mode over USB.</p>
@@ -3560,6 +3902,331 @@ await dioxamine.fastboot.reboot();
 </code></pre>
 <pre><code class="language-javascript">await dioxamine.fastboot.setLockMode("unlock");
 </code></pre>
+<hr>
+<h2 id="7-parameterized-cli-execution-fastbootexec"><a class="header" href="#7-parameterized-cli-execution-fastbootexec">7. Parameterized CLI Execution (<code>fastboot.exec</code>)</a></h2>
+<p>Added in the enhanced build (applicationId <code>io.github.rhythmcache.dioxamine.enhanced</code>,
+version 0.0.10 / versionCode 10010). Plugins can pass AOSP-style flags and commands
+instead of fixed-arity bridge methods. Always feature-detect:</p>
+<pre><code class="language-javascript">if (typeof dioxamine.fastboot.exec !== 'function') {
+    throw new Error("This build does not support fastboot.exec");
+}
+</code></pre>
+<h3 id="signature-12"><a class="header" href="#signature-12">Signature</a></h3>
+<pre><code class="language-typescript">dioxamine.fastboot.exec(
+    argv: string[] | string,
+    options?: {
+        dryRun?: boolean,
+        chunkSize?: number,
+        onOutput?: (text: string) =&gt; void,
+        onProgress?: (p: { current: number, total: number, percentage: number, status: string }) =&gt; void
+    }
+): Promise&lt;{
+    exitCode: number,
+    stdout: string,
+    stderr: string,
+    steps: string[],
+    warnings: string[]
+}&gt;
+</code></pre>
+<ul>
+<li><code>argv</code> may be an array or a single command line (quotes and backslash escapes
+are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
+<li>A device-reported <code>FAIL</code> sets <code>exitCode = 1</code> and puts the device message in
+<code>stderr</code>; the promise still resolves so scripts can inspect the result.</li>
+<li>Parser/permission/device/IO errors reject with an <code>Error</code> carrying a stable
+<code>code</code> (see below) and a clean <code>message</code>.</li>
+<li><code>dryRun: true</code> returns the translated step list without touching the device.</li>
+<li><code>onOutput</code> streams <code>INFO</code>/step lines while the command runs.</li>
+<li>All steps of one <code>exec</code> run serially under a host-side mutex.</li>
+</ul>
+<h3 id="supported-flags-and-commands"><a class="header" href="#supported-flags-and-commands">Supported flags and commands</a></h3>
+<p>Flags (must appear before the command, like AOSP fastboot):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Flag</th><th style="text-align: left">Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>-w</code></td><td style="text-align: left">Erase <code>userdata</code> and <code>cache</code> before the command (inserted as the first steps)</td></tr>
+<tr><td style="text-align: left"><code>-s &lt;serial&gt;</code></td><td style="text-align: left">Select the fastboot device (see <code>listDevices</code>/<code>selectDevice</code>)</td></tr>
+<tr><td style="text-align: left"><code>-S &lt;size&gt;</code></td><td style="text-align: left">Chunk limit, e.g. <code>-S 64M</code>, <code>-S 4M</code>; <code>0</code> is accepted with a warning (device max-download-size is still used)</td></tr>
+<tr><td style="text-align: left">`–slot=a</td><td style="text-align: left">b</td></tr>
+<tr><td style="text-align: left">`–set-active=a</td><td style="text-align: left">b<code>/</code>-a`</td></tr>
+<tr><td style="text-align: left"><code>--disable-verity</code></td><td style="text-align: left">Rewrite vbmeta flags bit0 before flashing</td></tr>
+<tr><td style="text-align: left"><code>--disable-verification</code></td><td style="text-align: left">Rewrite vbmeta flags bit1 before flashing</td></tr>
+<tr><td style="text-align: left"><code>--force</code></td><td style="text-align: left">Accepted with a warning (no extra effect in this client)</td></tr>
+<tr><td style="text-align: left"><code>--skip-reboot</code></td><td style="text-align: left">Accepted with a warning (flash and reboot are separate commands)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Commands: <code>flash &lt;partition&gt; &lt;file&gt;</code>, <code>erase &lt;partition&gt;</code>,
+<code>format[:fs[:size]] &lt;partition|userdata|cache|all&gt;</code> (degrades to erase with a
+warning), <code>reboot [system|bootloader|recovery|fastboot]</code>,
+<code>reboot-bootloader</code>, <code>reboot-fastboot</code>, <code>set_active &lt;slot&gt;</code>, <code>getvar &lt;name|all&gt;</code>,
+<code>oem &lt;args&gt;</code>, <code>flashing &lt;lock|unlock|lock_critical|unlock_critical|get_unlock_ability&gt;</code>,
+<code>gsi &lt;args&gt;</code>, <code>delete-logical-partition &lt;name&gt;</code>,
+<code>create-logical-partition &lt;name&gt; &lt;size&gt;</code>,
+<code>resize-logical-partition &lt;name&gt; &lt;size&gt;</code>, <code>update-super &lt;name&gt;[:wipe]</code>,
+<code>snapshot-update &lt;cancel|merge&gt;</code>, <code>fetch &lt;partition&gt; &lt;destPath&gt;</code>,
+<code>stage &lt;file&gt;</code>, <code>boot &lt;file&gt;</code>, <code>continue</code>, <code>shutdown</code>.</p>
+<p>Explicitly unsupported (reject with <code>UNSUPPORTED_ARG</code>, never silently ignored):
+<code>flashall</code>, <code>update</code> (update.zip), <code>flash:raw</code>, <code>devices</code>, boot-repacking flags
+(<code>-b</code>, <code>-c</code>, <code>--base</code>, <code>--cmdline</code>, <code>--dtb</code>, <code>--ramdisk</code>, offset/page-size
+flags), host-only flags (<code>-p</code>, <code>-i</code>, <code>-n</code>, <code>-u</code>, <code>-l</code>, <code>--unbuffered</code>,
+<code>--fs-options</code>, <code>--wipe-and-use-fbe</code>), <code>--slot=other</code>, and any unknown option
+or command. The error message names the unsupported token.</p>
+<h3 id="verityvbmeta-rewriting"><a class="header" href="#verityvbmeta-rewriting">Verity/vbmeta rewriting</a></h3>
+<p><code>--disable-verity</code> and <code>--disable-verification</code> are never sent to the device.
+Before flashing the host reads the image:</p>
+<ol>
+<li><code>AVB0</code> magic at offset 0 means a standalone vbmeta image.</li>
+<li><code>ANDR</code> (<code>ANDROID!</code>) means a boot-type image; if the last 64 bytes are an
+<code>AVBf</code> footer, the footer’s <code>vbmeta_offset</code> locates an embedded vbmeta header.</li>
+<li>The flags field (32-bit big-endian at structure offset 120, low byte at
+offset 123; bit0 = disable-verity, bit1 = disable-verification) is modified
+in a temporary copy under the app cache directory; the source file is never
+modified.</li>
+<li>The temporary copy is flashed, then removed when the plugin session ends.</li>
+</ol>
+<p>Non-vbmeta images are flashed unchanged with a warning in <code>stderr</code>/<code>warnings</code>.</p>
+<h3 id="example-11"><a class="header" href="#example-11">Example</a></h3>
+<pre><code class="language-javascript">const result = await dioxamine.fastboot.exec(
+    "fastboot --disable-verity --disable-verification -S 64M flash vbmeta /sdcard/Download/vbmeta.img",
+    {
+        onOutput: text =&gt; console.log(text),
+        onProgress: p =&gt; console.log(`${p.percentage}% ${p.status}`)
+    }
+);
+if (result.exitCode !== 0) console.error(result.stderr);
+</code></pre>
+<p>For multi-command scripts call <code>exec</code> once per command, or combine several
+commands in one <code>argv</code> array; steps always run in order.</p>
+<hr>
+<h2 id="8-parameterized-flashfile--bootfile"><a class="header" href="#8-parameterized-flashfile--bootfile">8. Parameterized <code>flashFile</code> / <code>bootFile</code></a></h2>
+<h3 id="dioxaminefastbootflashfilepartition-path-onprogress-options"><a class="header" href="#dioxaminefastbootflashfilepartition-path-onprogress-options"><code>dioxamine.fastboot.flashFile(partition, path, onProgress, options?)</code></a></h3>
+<p>The old 3-argument call is unchanged. A 4th <code>options</code> object enables:</p>
+<pre><code class="language-typescript">{
+    maxChunkSize?: number | string,   // bytes or "64M"/"4M"/"512K"
+    prefixParams?: string | string[], // e.g. "--disable-verity --disable-verification" or ["--slot=a"]
+    disableVerity?: boolean,
+    disableVerification?: boolean,
+    slot?: "a" | "b" | "all",
+    force?: boolean
+}
+</code></pre>
+<p><code>maxChunkSize</code> is passed to <code>FastbootClient.flash(..., maxChunkSize)</code>.
+<code>prefixParams</code>/verity flags use the same rewriting as <code>exec</code>. Unknown option
+keys or unsupported flags reject with <code>UNSUPPORTED_ARG</code>.</p>
+<pre><code class="language-javascript">await dioxamine.fastboot.flashFile("vbmeta", "/sdcard/Download/vbmeta.img",
+    p =&gt; console.log(p.percentage + "%"),
+    { prefixParams: ["--disable-verity", "--disable-verification"], maxChunkSize: "64M" }
+);
+</code></pre>
+<h3 id="dioxaminefastbootbootfilepath-onprogress-options"><a class="header" href="#dioxaminefastbootbootfilepath-onprogress-options"><code>dioxamine.fastboot.bootFile(path, onProgress, options?)</code></a></h3>
+<pre><code class="language-typescript">options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string }
+</code></pre>
+<p>This build does <strong>not</strong> repack boot images. Passing any non-empty <code>base</code>,
+<code>cmdline</code>, <code>dtb</code> or <code>ramdisk</code> rejects with <code>UNSUPPORTED_ARG</code>. Plain
+<code>bootFile(path, onProgress)</code> works as before. <code>getHostCapabilities()</code> reports
+<code>fastboot.bootOptions: false</code>.</p>
+<hr>
+<h2 id="9-cancel-stage-fetch-capabilities"><a class="header" href="#9-cancel-stage-fetch-capabilities">9. Cancel, Stage, Fetch, Capabilities</a></h2>
+<ul>
+<li><code>fastboot.cancel()</code> — request cancellation of the operation in flight. Cancellation
+is checked between chunks/commands; a single USB chunk already being written
+cannot be rolled back, so reconnect may be required. The running call rejects
+with code <code>CANCELLED</code>.</li>
+<li><code>fastboot.stageFile(path, onProgress)</code> — stage from a host path.</li>
+<li><code>fastboot.fetch(partition, destPath?, onProgress)</code> — fetch a partition into a
+host file (omitted path → app cache temp file, path returned); large data never
+passes through JavaScript.</li>
+<li><code>dioxamine.getHostCapabilities()</code> — async JSON describing what the host really
+supports:</li>
+</ul>
+<pre><code class="language-json">{
+  "appVersionCode": 10010,
+  "appVersionName": "0.0.10",
+  "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
+  "fastboot": {
+    "exec": true, "flashOptions": true, "bootOptions": false,
+    "listDevices": true, "selectDevice": true, "connectTcp": true,
+    "disconnect": true, "waitForDevice": true, "cancel": true,
+    "stageFile": true, "fetch": true, "verityRewrite": true,
+    "supportedCommands": ["..."], "supportedFlags": ["..."]
+  },
+  "adb": { "listDevices": true, "selectDevice": true, "connectTcp": true,
+           "disconnect": true, "waitForDevice": true }
+}
+</code></pre>
+<p><code>listDevices</code>/<code>selectDevice</code>/connection fields are <code>false</code> when the plugin runner
+was opened without the Fastboot view model.</p>
+<h3 id="device-connection-management"><a class="header" href="#device-connection-management">Device connection management</a></h3>
+<pre><code class="language-javascript">await dioxamine.fastboot.listDevices();
+// { supported: true, activeDeviceId, devices: [{id, serial, label, deviceName,
+//   transport, mode, state, connected, maxDownloadSize}] }
+
+await dioxamine.fastboot.selectDevice(id);
+await dioxamine.fastboot.connectTcp(host, port);
+await dioxamine.fastboot.disconnect(id);      // omit id → active/current
+await dioxamine.fastboot.waitForDevice(30000, target); // resolves device, rejects TIMEOUT
+
+await dioxamine.adb.listDevices();
+await dioxamine.adb.selectDevice(id);
+await dioxamine.adb.connectTcp(host, port);
+await dioxamine.adb.disconnect(id);
+await dioxamine.adb.waitForDevice(30000, target);
+</code></pre>
+<p>Fastboot supports one active session at a time: switching/selecting a device
+closes the previous connection. ADB supports multiple devices and switches the
+active client. Connection management is available when the plugin runner is
+wired to the corresponding view model (<code>supported: false</code> otherwise).</p>
+<h3 id="error-codes-1"><a class="header" href="#error-codes-1">Error codes</a></h3>
+<p>Errors are JS <code>Error</code> objects with <code>code</code> and a clean <code>message</code>:</p>
+<p><code>NO_DEVICE</code>, <code>UNSUPPORTED_ARG</code>, <code>CANCELLED</code>, <code>TIMEOUT</code>, <code>PERMISSION_DENIED</code>,
+<code>FILE_NOT_FOUND</code>, <code>INVALID_ARGUMENT</code>, <code>DEVICE_FAIL</code>, <code>IO_ERROR</code>.</p>
+<hr>
+<h2 id="10-compatibility-notes"><a class="header" href="#10-compatibility-notes">10. Compatibility Notes</a></h2>
+<ul>
+<li><code>applicationId</code> changed to <code>io.github.rhythmcache.dioxamine.enhanced</code>,
+<code>versionName</code> 0.0.10, <code>versionCode</code> 10010. The app cannot be installed over the
+official Dioxamine; install side by side. Existing plugin data is not migrated.</li>
+<li><code>plugin.json</code> needs no new permission keys; fastboot still uses
+<code>"permissions": { "fastboot": ["fastboot"] }</code>, host paths outside the app
+sandbox also need <code>"common": ["storage"]</code>.</li>
+<li>Old methods (<code>flash</code>, <code>flashFile</code>, <code>boot</code>, <code>bootFile</code>, <code>stage</code>, <code>stageData</code>,
+<code>rawCommand</code>, <code>erase</code>, <code>reboot</code>, <code>getActiveDevice</code>, <code>get*Variable</code>, <code>fs.*</code>,
+<code>archive.*</code>, <code>http.download</code>) keep their previous signatures and behaviour.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="plugin-self-update-dioxamineplugin"><a class="header" href="#plugin-self-update-dioxamineplugin">Plugin Self-Update (<code>dioxamine.plugin</code>)</a></h1>
+<p>Plugins can check for and install updates of <strong>themselves</strong> from their own UI.
+Requires the <code>network</code> permission (<code>permissions.common: ["network"]</code>), because the
+host performs the update metadata fetch and package download.</p>
+<blockquote>
+<p>Only the currently running plugin can be updated. There is no API to update,
+install or uninstall other plugins.</p>
+</blockquote>
+<h2 id="update-sources"><a class="header" href="#update-sources">Update sources</a></h2>
+<p>An update source can be any of:</p>
+<ul>
+<li><code>http://</code> or <code>https://</code> URL</li>
+<li><code>file://</code> URI</li>
+<li>an absolute local path such as <code>/sdcard/Download/update.json</code></li>
+<li><code>content://</code> URI</li>
+</ul>
+<p><code>checkUpdate()</code> / <code>installUpdate()</code> use the plugin manifest’s <code>updateJson</code> by
+default. The plugin may also pass <code>source</code> explicitly:</p>
+<pre><code class="language-javascript">await dioxamine.plugin.checkUpdate({
+    source: "/sdcard/1/1d/天树刷机/update.json"
+});
+</code></pre>
+<p>An explicit <code>source</code> overrides <code>updateJson</code> for that call. The host still
+requires the update JSON <code>id</code> and the downloaded zip’s manifest <code>id</code> to match
+the current plugin, and requires a newer <code>versionCode</code>.</p>
+<h2 id="dioxamineplugingetinfo"><a class="header" href="#dioxamineplugingetinfo"><code>dioxamine.plugin.getInfo()</code></a></h2>
+<pre><code class="language-javascript">const info = await dioxamine.plugin.getInfo();
+// { id, name, version, versionCode, hasUpdateJson, updateJson? }
+</code></pre>
+<h2 id="dioxamineplugincheckupdateoptions"><a class="header" href="#dioxamineplugincheckupdateoptions"><code>dioxamine.plugin.checkUpdate(options?)</code></a></h2>
+<pre><code class="language-javascript">const result = await dioxamine.plugin.checkUpdate();
+// {
+//   available: true,
+//   currentVersion: "0.2.3",
+//   currentVersionCode: 5,
+//   latest: {
+//     id: "io.github.tianshu.flash",
+//     version: "0.2.5",
+//     versionCode: 7,
+//     download: "https://.../plugin.zip",
+//     changelog: "https://...",   // optional
+//     sha256: "..."               // optional
+//   }
+// }
+</code></pre>
+<p>When no newer version exists:</p>
+<pre><code class="language-javascript">// { available: false, currentVersion: "0.2.5", currentVersionCode: 7 }
+</code></pre>
+<p><code>options.source</code> (or <code>options.url</code>) optionally overrides the manifest
+<code>updateJson</code> for this check.</p>
+<h2 id="dioxamineplugininstallupdateoptions"><a class="header" href="#dioxamineplugininstallupdateoptions"><code>dioxamine.plugin.installUpdate(options?)</code></a></h2>
+<p>Downloads, verifies and installs a newer version of the current plugin.</p>
+<pre><code class="language-javascript">const result = await dioxamine.plugin.installUpdate({
+    source: "/sdcard/1/1d/天树刷机/update.json", // optional override
+    onProgress: p =&gt; {
+        // p.phase: checking | downloading | verifying | confirming | installing
+        // p.current, p.total: bytes for the downloading phase
+        console.log(p.phase, p.current, p.total);
+    }
+});
+// { updated: true, version: "0.2.5", versionCode: 7, restartRequired: true }
+</code></pre>
+<p>The host:</p>
+<ol>
+<li>Fetches and validates the update metadata (<code>id</code> must match, <code>versionCode</code>
+must be greater).</li>
+<li>Downloads the zip to the app cache (optional <code>sha256</code> verification).</li>
+<li>Reads <code>plugin.json</code> from the zip and validates the package <code>id</code>/<code>versionCode</code>.</li>
+<li>Shows a native confirmation dialog with the current version, new version,
+download address and newly added permissions. <strong>The update is never installed
+without this confirmation.</strong></li>
+<li>Replaces the plugin files using the normal installer (path traversal checks,
+500 MB / 5000 entry limits, backup-and-swap, no downgrade).</li>
+<li>Returns the result and closes the plugin page. Reopen the plugin to load the
+new version; the running WebView is not hot-swapped.</li>
+</ol>
+<p>If the user declines, <code>installUpdate()</code> rejects with <code>CANCELLED</code>.</p>
+<h2 id="dioxamineplugincancelupdate"><a class="header" href="#dioxamineplugincancelupdate"><code>dioxamine.plugin.cancelUpdate()</code></a></h2>
+<p>Requests cancellation of an in-progress update (download phase). Returns
+<code>{ cancelled: true }</code> when a job was active. Cancellation during the final
+install step is best-effort; an already installed package is not rolled back.</p>
+<h2 id="capability-detection"><a class="header" href="#capability-detection">Capability detection</a></h2>
+<pre><code class="language-javascript">const caps = await dioxamine.getHostCapabilities();
+if (caps.plugin &amp;&amp; caps.plugin.selfUpdate) {
+    // use dioxamine.plugin.*
+}
+</code></pre>
+<p><code>caps.plugin</code> reports <code>getInfo</code>, <code>selfUpdate</code>, <code>updateProgress</code>, <code>cancelUpdate</code>
+and the supported <code>updateSources</code> (<code>http</code>, <code>https</code>, <code>file</code>, <code>content</code>, <code>path</code>).</p>
+<h2 id="error-codes-2"><a class="header" href="#error-codes-2">Error codes</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Code</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>PERMISSION_DENIED</code></td><td><code>network</code> permission was not declared or not granted</td></tr>
+<tr><td><code>PLUGIN_NOT_INSTALLED</code></td><td>The host cannot read the current plugin manifest</td></tr>
+<tr><td><code>NO_UPDATE_SOURCE</code></td><td>No manifest <code>updateJson</code> and no <code>source</code> option</td></tr>
+<tr><td><code>INVALID_SOURCE</code></td><td>Unsupported source scheme or malformed path</td></tr>
+<tr><td><code>UPDATE_CHECK_FAILED</code></td><td>Update JSON could not be fetched or parsed</td></tr>
+<tr><td><code>UPDATE_ID_MISMATCH</code></td><td>Metadata or package id does not match the current plugin</td></tr>
+<tr><td><code>DOWNLOAD_FAILED</code></td><td>Package download failed</td></tr>
+<tr><td><code>CHECKSUM_MISMATCH</code></td><td>Downloaded package does not match <code>sha256</code></td></tr>
+<tr><td><code>INVALID_UPDATE_PACKAGE</code></td><td>Zip has no valid <code>plugin.json</code> or entry files</td></tr>
+<tr><td><code>NO_UPDATE</code></td><td>Installed version is already the same or newer</td></tr>
+<tr><td><code>VERSION_CHANGED</code></td><td>Plugin version changed while awaiting confirmation</td></tr>
+<tr><td><code>INSTALL_FAILED</code></td><td>The installer rejected or failed to replace files</td></tr>
+<tr><td><code>UPDATE_IN_PROGRESS</code></td><td>Another self-update is already running</td></tr>
+<tr><td><code>CANCELLED</code></td><td>User declined or the update was cancelled</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="update-json-format"><a class="header" href="#update-json-format">Update JSON format</a></h2>
+<pre><code class="language-json">{
+  "id": "io.github.tianshu.flash",
+  "version": "0.2.5",
+  "versionCode": 7,
+  "download": "plugin.zip",
+  "sha256": "2d4f83cdb849852ae54b9074e2ac80a276d974490b3e303ac4f2ba3d8e5af8eb",
+  "changelog": "https://example.com/CHANGELOG.md"
+}
+</code></pre>
+<ul>
+<li><code>download</code> may be an absolute http/https/file/content source, an absolute
+local path, or a relative path resolved against the update JSON source.</li>
+<li><code>sha256</code> is optional. If present, it must be 64 lowercase hex characters.</li>
+<li><code>changelog</code> is optional and only http/https links are returned.</li>
+</ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="packaging-and-distribution"><a class="header" href="#packaging-and-distribution">Packaging and Distribution</a></h1>
 <p>Dioxamine plugins are distributed as standard ZIP archives containing the manifest and web assets.</p>

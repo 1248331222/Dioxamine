@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../../searchindex-61cb9288.js";
+            window.path_to_searchindex_js = "../../searchindex-3d560498.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-97d3260d.js"></script>
+        <script src="../../toc-bdbf180a.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -282,6 +282,32 @@ console.log("Device service status:", res.data);
 <li><strong>Cloud Metadata Protection</strong>: Requests directed to link-local cloud metadata endpoints (<code>169.254.169.254</code> and <code>metadata.google.internal</code>) are blocked to safeguard cloud-hosted testing environments.</li>
 <li><strong>Streaming Transmission</strong>: Request payloads are streamed using fixed-length encoding to prevent memory bloat during large transfers.</li>
 </ol>
+<hr>
+<h2 id="streaming-downloads-dioxaminehttpdownload"><a class="header" href="#streaming-downloads-dioxaminehttpdownload">Streaming Downloads (<code>dioxamine.http.download</code>)</a></h2>
+<p><code>fetch()</code> buffers the whole body in memory because it returns a string. For
+factory images, OTA packages or any large file, use <code>download()</code> instead: the
+native side streams the response directly to a host file and reports progress.</p>
+<p><strong>Required permissions</strong>: <code>"network"</code>. Writing outside the app sandbox also
+requires <code>"storage"</code> and the Android <strong>All files access</strong> grant.</p>
+<pre><code class="language-javascript">await dioxamine.http.download(
+    "https://example.com/firmware.zip",
+    "/sdcard/Download/firmware.zip",
+    {
+        headers: { "User-Agent": "Dioxamine-Plugin" },
+        overwrite: true,
+        onProgress: function (p) {
+            console.log(`${p.downloaded}/${p.total} bytes`);
+        }
+    }
+);
+</code></pre>
+<p>Resolves with <code>{ status, path, bytes, total, sha256, contentType }</code>. The SHA-256
+digest is computed while streaming, so plugins can verify a published checksum
+without re-reading the file.</p>
+<p>Binary responses can also be requested from <code>fetch()</code>:</p>
+<pre><code class="language-javascript">const res = await dioxamine.http.fetch(url, { responseType: "base64" });
+const bytes = new Uint8Array(await res.arrayBuffer());
+</code></pre>
 
                     </main>
 
@@ -291,7 +317,7 @@ console.log("Device service status:", res.data);
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../plugins/api/fastboot.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../plugins/api/filesystem.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -305,7 +331,7 @@ console.log("Device service status:", res.data);
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../plugins/api/fastboot.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../plugins/api/filesystem.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

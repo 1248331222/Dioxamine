@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../searchindex-61cb9288.js";
+            window.path_to_searchindex_js = "../searchindex-3d560498.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-97d3260d.js"></script>
+        <script src="../toc-bdbf180a.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -226,7 +226,7 @@
 <tr><td style="text-align: left"><code>interceptBackButton</code></td><td style="text-align: left"><code>Boolean</code></td><td style="text-align: left">No</td><td style="text-align: left">If <code>true</code>, intercepts Android Back button/gesture on plugin launch and forwards events to JavaScript. Default: <code>false</code>.</td></tr>
 <tr><td style="text-align: left"><code>interceptVolumeButtons</code></td><td style="text-align: left"><code>Boolean</code></td><td style="text-align: left">No</td><td style="text-align: left">If <code>true</code>, intercepts hardware Volume buttons on plugin launch and forwards events to JavaScript. Default: <code>false</code>.</td></tr>
 <tr><td style="text-align: left"><code>homepage</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Web URL pointing to the plugin repository, source code, or documentation.</td></tr>
-<tr><td style="text-align: left"><code>updateJson</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">HTTP or HTTPS URL pointing to a remote JSON file used to check for plugin updates and install new releases.</td></tr>
+<tr><td style="text-align: left"><code>updateJson</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Update metadata source: HTTP/HTTPS URL, <code>file://</code> URI, absolute local path, or <code>content://</code> URI. Used by the plugin list and by <code>dioxamine.plugin.*</code> self-update.</td></tr>
 </tbody>
 </table>
 </div>
@@ -261,19 +261,20 @@
 </li>
 <li><strong>Update URL Validation</strong>:
 <ul>
-<li>If <code>updateJson</code> is specified, it must be a valid <code>http://</code> or <code>https://</code> URL. Other schemes or blank values will fail validation.</li>
+<li>If <code>updateJson</code> is specified, it must be an <code>http://</code>, <code>https://</code>, <code>file://</code>, or <code>content://</code> source, or an absolute local path. Other schemes (for example <code>ftp://</code> or <code>intent:</code>) and blank values fail validation.</li>
 </ul>
 </li>
 </ol>
 <h2 id="plugin-update-format-updatejson"><a class="header" href="#plugin-update-format-updatejson">Plugin Update Format (updateJson)</a></h2>
-<p>When <code>updateJson</code> is declared in <code>plugin.json</code>, Dioxamine queries the provided URL whenever the user enters the Plugins tab. If the remote <code>versionCode</code> is greater than the currently installed plugin <code>versionCode</code>, an <strong>Update</strong> option is displayed directly on the plugin tile.</p>
+<p>When <code>updateJson</code> is declared in <code>plugin.json</code>, Dioxamine queries the provided source whenever the user enters the Plugins tab. If the remote <code>versionCode</code> is greater than the currently installed plugin <code>versionCode</code>, an <strong>Update</strong> option is displayed directly on the plugin tile. Plugins can also call <code>dioxamine.plugin.checkUpdate()</code> / <code>installUpdate()</code> from their own UI (requires the <code>network</code> permission).</p>
 <h3 id="remote-json-structure"><a class="header" href="#remote-json-structure">Remote JSON Structure</a></h3>
 <pre><code class="language-json">{
   "id": "io.github.rhythmcache.dioxamine.xtermterminal",
   "version": "1.0.2",
   "versionCode": 3,
   "download": "https://github.com/dioxamine-plugins/xtermterminal/releases/download/v1.0.2/xtermterminal-1.0.2.zip",
-  "changelog": "https://raw.githubusercontent.com/dioxamine-plugins/xtermterminal/main/CHANGELOG.md"
+  "changelog": "https://raw.githubusercontent.com/dioxamine-plugins/xtermterminal/main/CHANGELOG.md",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }
 </code></pre>
 <div class="table-wrapper">
@@ -285,8 +286,9 @@
 <tr><td style="text-align: left"><code>id</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Must match the plugin <code>id</code>.</td></tr>
 <tr><td style="text-align: left"><code>version</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Human-readable version string of the update.</td></tr>
 <tr><td style="text-align: left"><code>versionCode</code></td><td style="text-align: left"><code>Integer</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Integer version code. Must be greater than the installed <code>versionCode</code> to trigger an update.</td></tr>
-<tr><td style="text-align: left"><code>download</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">HTTP or HTTPS URL to the plugin zip file to download and install.</td></tr>
+<tr><td style="text-align: left"><code>download</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left"><strong>Yes</strong></td><td style="text-align: left">Plugin zip source: HTTP/HTTPS URL, <code>file://</code>, <code>content://</code>, absolute local path, or a relative path resolved against the update JSON source.</td></tr>
 <tr><td style="text-align: left"><code>changelog</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Optional HTTP or HTTPS URL pointing to release notes or changelog.</td></tr>
+<tr><td style="text-align: left"><code>sha256</code></td><td style="text-align: left"><code>String</code></td><td style="text-align: left">No</td><td style="text-align: left">Optional SHA-256 of the zip (64 lowercase hex characters). Verified by the host after download when present.</td></tr>
 </tbody>
 </table>
 </div>

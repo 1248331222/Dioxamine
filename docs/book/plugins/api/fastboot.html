@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../../searchindex-61cb9288.js";
+            window.path_to_searchindex_js = "../../searchindex-3d560498.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-97d3260d.js"></script>
+        <script src="../../toc-bdbf180a.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -415,16 +415,211 @@ await dioxamine.fastboot.reboot();
 </code></pre>
 <pre><code class="language-javascript">await dioxamine.fastboot.setLockMode("unlock");
 </code></pre>
+<hr>
+<h2 id="7-parameterized-cli-execution-fastbootexec"><a class="header" href="#7-parameterized-cli-execution-fastbootexec">7. Parameterized CLI Execution (<code>fastboot.exec</code>)</a></h2>
+<p>Added in the enhanced build (applicationId <code>io.github.rhythmcache.dioxamine.enhanced</code>,
+version 0.0.10 / versionCode 10010). Plugins can pass AOSP-style flags and commands
+instead of fixed-arity bridge methods. Always feature-detect:</p>
+<pre><code class="language-javascript">if (typeof dioxamine.fastboot.exec !== 'function') {
+    throw new Error("This build does not support fastboot.exec");
+}
+</code></pre>
+<h3 id="signature-12"><a class="header" href="#signature-12">Signature</a></h3>
+<pre><code class="language-typescript">dioxamine.fastboot.exec(
+    argv: string[] | string,
+    options?: {
+        dryRun?: boolean,
+        chunkSize?: number,
+        onOutput?: (text: string) =&gt; void,
+        onProgress?: (p: { current: number, total: number, percentage: number, status: string }) =&gt; void
+    }
+): Promise&lt;{
+    exitCode: number,
+    stdout: string,
+    stderr: string,
+    steps: string[],
+    warnings: string[]
+}&gt;
+</code></pre>
+<ul>
+<li><code>argv</code> may be an array or a single command line (quotes and backslash escapes
+are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
+<li>A device-reported <code>FAIL</code> sets <code>exitCode = 1</code> and puts the device message in
+<code>stderr</code>; the promise still resolves so scripts can inspect the result.</li>
+<li>Parser/permission/device/IO errors reject with an <code>Error</code> carrying a stable
+<code>code</code> (see below) and a clean <code>message</code>.</li>
+<li><code>dryRun: true</code> returns the translated step list without touching the device.</li>
+<li><code>onOutput</code> streams <code>INFO</code>/step lines while the command runs.</li>
+<li>All steps of one <code>exec</code> run serially under a host-side mutex.</li>
+</ul>
+<h3 id="supported-flags-and-commands"><a class="header" href="#supported-flags-and-commands">Supported flags and commands</a></h3>
+<p>Flags (must appear before the command, like AOSP fastboot):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Flag</th><th style="text-align: left">Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>-w</code></td><td style="text-align: left">Erase <code>userdata</code> and <code>cache</code> before the command (inserted as the first steps)</td></tr>
+<tr><td style="text-align: left"><code>-s &lt;serial&gt;</code></td><td style="text-align: left">Select the fastboot device (see <code>listDevices</code>/<code>selectDevice</code>)</td></tr>
+<tr><td style="text-align: left"><code>-S &lt;size&gt;</code></td><td style="text-align: left">Chunk limit, e.g. <code>-S 64M</code>, <code>-S 4M</code>; <code>0</code> is accepted with a warning (device max-download-size is still used)</td></tr>
+<tr><td style="text-align: left">`–slot=a</td><td style="text-align: left">b</td></tr>
+<tr><td style="text-align: left">`–set-active=a</td><td style="text-align: left">b<code>/</code>-a`</td></tr>
+<tr><td style="text-align: left"><code>--disable-verity</code></td><td style="text-align: left">Rewrite vbmeta flags bit0 before flashing</td></tr>
+<tr><td style="text-align: left"><code>--disable-verification</code></td><td style="text-align: left">Rewrite vbmeta flags bit1 before flashing</td></tr>
+<tr><td style="text-align: left"><code>--force</code></td><td style="text-align: left">Accepted with a warning (no extra effect in this client)</td></tr>
+<tr><td style="text-align: left"><code>--skip-reboot</code></td><td style="text-align: left">Accepted with a warning (flash and reboot are separate commands)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Commands: <code>flash &lt;partition&gt; &lt;file&gt;</code>, <code>erase &lt;partition&gt;</code>,
+<code>format[:fs[:size]] &lt;partition|userdata|cache|all&gt;</code> (degrades to erase with a
+warning), <code>reboot [system|bootloader|recovery|fastboot]</code>,
+<code>reboot-bootloader</code>, <code>reboot-fastboot</code>, <code>set_active &lt;slot&gt;</code>, <code>getvar &lt;name|all&gt;</code>,
+<code>oem &lt;args&gt;</code>, <code>flashing &lt;lock|unlock|lock_critical|unlock_critical|get_unlock_ability&gt;</code>,
+<code>gsi &lt;args&gt;</code>, <code>delete-logical-partition &lt;name&gt;</code>,
+<code>create-logical-partition &lt;name&gt; &lt;size&gt;</code>,
+<code>resize-logical-partition &lt;name&gt; &lt;size&gt;</code>, <code>update-super &lt;name&gt;[:wipe]</code>,
+<code>snapshot-update &lt;cancel|merge&gt;</code>, <code>fetch &lt;partition&gt; &lt;destPath&gt;</code>,
+<code>stage &lt;file&gt;</code>, <code>boot &lt;file&gt;</code>, <code>continue</code>, <code>shutdown</code>.</p>
+<p>Explicitly unsupported (reject with <code>UNSUPPORTED_ARG</code>, never silently ignored):
+<code>flashall</code>, <code>update</code> (update.zip), <code>flash:raw</code>, <code>devices</code>, boot-repacking flags
+(<code>-b</code>, <code>-c</code>, <code>--base</code>, <code>--cmdline</code>, <code>--dtb</code>, <code>--ramdisk</code>, offset/page-size
+flags), host-only flags (<code>-p</code>, <code>-i</code>, <code>-n</code>, <code>-u</code>, <code>-l</code>, <code>--unbuffered</code>,
+<code>--fs-options</code>, <code>--wipe-and-use-fbe</code>), <code>--slot=other</code>, and any unknown option
+or command. The error message names the unsupported token.</p>
+<h3 id="verityvbmeta-rewriting"><a class="header" href="#verityvbmeta-rewriting">Verity/vbmeta rewriting</a></h3>
+<p><code>--disable-verity</code> and <code>--disable-verification</code> are never sent to the device.
+Before flashing the host reads the image:</p>
+<ol>
+<li><code>AVB0</code> magic at offset 0 means a standalone vbmeta image.</li>
+<li><code>ANDR</code> (<code>ANDROID!</code>) means a boot-type image; if the last 64 bytes are an
+<code>AVBf</code> footer, the footer’s <code>vbmeta_offset</code> locates an embedded vbmeta header.</li>
+<li>The flags field (32-bit big-endian at structure offset 120, low byte at
+offset 123; bit0 = disable-verity, bit1 = disable-verification) is modified
+in a temporary copy under the app cache directory; the source file is never
+modified.</li>
+<li>The temporary copy is flashed, then removed when the plugin session ends.</li>
+</ol>
+<p>Non-vbmeta images are flashed unchanged with a warning in <code>stderr</code>/<code>warnings</code>.</p>
+<h3 id="example-11"><a class="header" href="#example-11">Example</a></h3>
+<pre><code class="language-javascript">const result = await dioxamine.fastboot.exec(
+    "fastboot --disable-verity --disable-verification -S 64M flash vbmeta /sdcard/Download/vbmeta.img",
+    {
+        onOutput: text =&gt; console.log(text),
+        onProgress: p =&gt; console.log(`${p.percentage}% ${p.status}`)
+    }
+);
+if (result.exitCode !== 0) console.error(result.stderr);
+</code></pre>
+<p>For multi-command scripts call <code>exec</code> once per command, or combine several
+commands in one <code>argv</code> array; steps always run in order.</p>
+<hr>
+<h2 id="8-parameterized-flashfile--bootfile"><a class="header" href="#8-parameterized-flashfile--bootfile">8. Parameterized <code>flashFile</code> / <code>bootFile</code></a></h2>
+<h3 id="dioxaminefastbootflashfilepartition-path-onprogress-options"><a class="header" href="#dioxaminefastbootflashfilepartition-path-onprogress-options"><code>dioxamine.fastboot.flashFile(partition, path, onProgress, options?)</code></a></h3>
+<p>The old 3-argument call is unchanged. A 4th <code>options</code> object enables:</p>
+<pre><code class="language-typescript">{
+    maxChunkSize?: number | string,   // bytes or "64M"/"4M"/"512K"
+    prefixParams?: string | string[], // e.g. "--disable-verity --disable-verification" or ["--slot=a"]
+    disableVerity?: boolean,
+    disableVerification?: boolean,
+    slot?: "a" | "b" | "all",
+    force?: boolean
+}
+</code></pre>
+<p><code>maxChunkSize</code> is passed to <code>FastbootClient.flash(..., maxChunkSize)</code>.
+<code>prefixParams</code>/verity flags use the same rewriting as <code>exec</code>. Unknown option
+keys or unsupported flags reject with <code>UNSUPPORTED_ARG</code>.</p>
+<pre><code class="language-javascript">await dioxamine.fastboot.flashFile("vbmeta", "/sdcard/Download/vbmeta.img",
+    p =&gt; console.log(p.percentage + "%"),
+    { prefixParams: ["--disable-verity", "--disable-verification"], maxChunkSize: "64M" }
+);
+</code></pre>
+<h3 id="dioxaminefastbootbootfilepath-onprogress-options"><a class="header" href="#dioxaminefastbootbootfilepath-onprogress-options"><code>dioxamine.fastboot.bootFile(path, onProgress, options?)</code></a></h3>
+<pre><code class="language-typescript">options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string }
+</code></pre>
+<p>This build does <strong>not</strong> repack boot images. Passing any non-empty <code>base</code>,
+<code>cmdline</code>, <code>dtb</code> or <code>ramdisk</code> rejects with <code>UNSUPPORTED_ARG</code>. Plain
+<code>bootFile(path, onProgress)</code> works as before. <code>getHostCapabilities()</code> reports
+<code>fastboot.bootOptions: false</code>.</p>
+<hr>
+<h2 id="9-cancel-stage-fetch-capabilities"><a class="header" href="#9-cancel-stage-fetch-capabilities">9. Cancel, Stage, Fetch, Capabilities</a></h2>
+<ul>
+<li><code>fastboot.cancel()</code> — request cancellation of the operation in flight. Cancellation
+is checked between chunks/commands; a single USB chunk already being written
+cannot be rolled back, so reconnect may be required. The running call rejects
+with code <code>CANCELLED</code>.</li>
+<li><code>fastboot.stageFile(path, onProgress)</code> — stage from a host path.</li>
+<li><code>fastboot.fetch(partition, destPath?, onProgress)</code> — fetch a partition into a
+host file (omitted path → app cache temp file, path returned); large data never
+passes through JavaScript.</li>
+<li><code>dioxamine.getHostCapabilities()</code> — async JSON describing what the host really
+supports:</li>
+</ul>
+<pre><code class="language-json">{
+  "appVersionCode": 10010,
+  "appVersionName": "0.0.10",
+  "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
+  "fastboot": {
+    "exec": true, "flashOptions": true, "bootOptions": false,
+    "listDevices": true, "selectDevice": true, "connectTcp": true,
+    "disconnect": true, "waitForDevice": true, "cancel": true,
+    "stageFile": true, "fetch": true, "verityRewrite": true,
+    "supportedCommands": ["..."], "supportedFlags": ["..."]
+  },
+  "adb": { "listDevices": true, "selectDevice": true, "connectTcp": true,
+           "disconnect": true, "waitForDevice": true }
+}
+</code></pre>
+<p><code>listDevices</code>/<code>selectDevice</code>/connection fields are <code>false</code> when the plugin runner
+was opened without the Fastboot view model.</p>
+<h3 id="device-connection-management"><a class="header" href="#device-connection-management">Device connection management</a></h3>
+<pre><code class="language-javascript">await dioxamine.fastboot.listDevices();
+// { supported: true, activeDeviceId, devices: [{id, serial, label, deviceName,
+//   transport, mode, state, connected, maxDownloadSize}] }
+
+await dioxamine.fastboot.selectDevice(id);
+await dioxamine.fastboot.connectTcp(host, port);
+await dioxamine.fastboot.disconnect(id);      // omit id → active/current
+await dioxamine.fastboot.waitForDevice(30000, target); // resolves device, rejects TIMEOUT
+
+await dioxamine.adb.listDevices();
+await dioxamine.adb.selectDevice(id);
+await dioxamine.adb.connectTcp(host, port);
+await dioxamine.adb.disconnect(id);
+await dioxamine.adb.waitForDevice(30000, target);
+</code></pre>
+<p>Fastboot supports one active session at a time: switching/selecting a device
+closes the previous connection. ADB supports multiple devices and switches the
+active client. Connection management is available when the plugin runner is
+wired to the corresponding view model (<code>supported: false</code> otherwise).</p>
+<h3 id="error-codes"><a class="header" href="#error-codes">Error codes</a></h3>
+<p>Errors are JS <code>Error</code> objects with <code>code</code> and a clean <code>message</code>:</p>
+<p><code>NO_DEVICE</code>, <code>UNSUPPORTED_ARG</code>, <code>CANCELLED</code>, <code>TIMEOUT</code>, <code>PERMISSION_DENIED</code>,
+<code>FILE_NOT_FOUND</code>, <code>INVALID_ARGUMENT</code>, <code>DEVICE_FAIL</code>, <code>IO_ERROR</code>.</p>
+<hr>
+<h2 id="10-compatibility-notes"><a class="header" href="#10-compatibility-notes">10. Compatibility Notes</a></h2>
+<ul>
+<li><code>applicationId</code> changed to <code>io.github.rhythmcache.dioxamine.enhanced</code>,
+<code>versionName</code> 0.0.10, <code>versionCode</code> 10010. The app cannot be installed over the
+official Dioxamine; install side by side. Existing plugin data is not migrated.</li>
+<li><code>plugin.json</code> needs no new permission keys; fastboot still uses
+<code>"permissions": { "fastboot": ["fastboot"] }</code>, host paths outside the app
+sandbox also need <code>"common": ["storage"]</code>.</li>
+<li>Old methods (<code>flash</code>, <code>flashFile</code>, <code>boot</code>, <code>bootFile</code>, <code>stage</code>, <code>stageData</code>,
+<code>rawCommand</code>, <code>erase</code>, <code>reboot</code>, <code>getActiveDevice</code>, <code>get*Variable</code>, <code>fs.*</code>,
+<code>archive.*</code>, <code>http.download</code>) keep their previous signatures and behaviour.</li>
+</ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../plugins/api/network.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../plugins/api/archive.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../plugins/packaging.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../plugins/api/plugin-update.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -434,11 +629,11 @@ await dioxamine.fastboot.reboot();
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../plugins/api/network.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../plugins/api/archive.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../plugins/packaging.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../plugins/api/plugin-update.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

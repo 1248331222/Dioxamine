@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../searchindex-61cb9288.js";
+            window.path_to_searchindex_js = "../searchindex-3d560498.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-97d3260d.js"></script>
+        <script src="../toc-bdbf180a.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -218,7 +218,10 @@
 <tr><td style="text-align: left"><code>adb</code></td><td style="text-align: left"><strong>Port Forward</strong></td><td style="text-align: left"><code>"forward"</code></td><td style="text-align: left">Allows binding local host ports and forwarding traffic to target device sockets.</td><td style="text-align: left"><code>dioxamine.adb.forwardAdd()</code>, <code>dioxamine.adb.forwardRemove()</code></td></tr>
 <tr><td style="text-align: left"><code>adb</code></td><td style="text-align: left"><strong>Port Reverse</strong></td><td style="text-align: left"><code>"reverse"</code></td><td style="text-align: left">Allows binding target device ports and reversing traffic back to the host system.</td><td style="text-align: left"><code>dioxamine.adb.reverseAdd()</code>, <code>dioxamine.adb.reverseRemove()</code></td></tr>
 <tr><td style="text-align: left"><code>fastboot</code></td><td style="text-align: left"><strong>Fastboot Access</strong></td><td style="text-align: left"><code>"fastboot"</code></td><td style="text-align: left">Full access to USB Fastboot bootloader interface (variables, raw commands, flash, boot, reboot).</td><td style="text-align: left"><code>dioxamine.fastboot.*</code></td></tr>
-<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Network Access</strong></td><td style="text-align: left"><code>"network"</code></td><td style="text-align: left">Allows sending HTTP/HTTPS requests to the internet, local networks, and localhost services.</td><td style="text-align: left"><code>dioxamine.http.fetch()</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Network Access</strong></td><td style="text-align: left"><code>"network"</code></td><td style="text-align: left">Allows sending HTTP/HTTPS requests to the internet, local networks, and localhost services, and lets the plugin check/download its own updates via <code>dioxamine.plugin.*</code>.</td><td style="text-align: left"><code>dioxamine.http.fetch()</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Host Storage</strong></td><td style="text-align: left"><code>"storage"</code></td><td style="text-align: left">Allows reading and writing files on the host phone storage. Shared storage outside the app sandbox additionally requires the Android “All files access” grant.</td><td style="text-align: left"><code>dioxamine.fs.*</code>, <code>dioxamine.http.download()</code>, <code>dioxamine.fastboot.flashFile()</code>, <code>dioxamine.fastboot.bootFile()</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Archive Extraction</strong></td><td style="text-align: left"><code>"archive"</code></td><td style="text-align: left">Allows listing and extracting supported archive formats and inspecting factory image packages.</td><td style="text-align: left"><code>dioxamine.archive.*</code></td></tr>
+<tr><td style="text-align: left"><code>common</code></td><td style="text-align: left"><strong>Wireless Debugging Control</strong></td><td style="text-align: left"><code>"wireless"</code></td><td style="text-align: left">Allows discovering wireless-debugging pairing/connect ports, pairing (including notification-assisted self-pairing), connecting/disconnecting, opening Developer options and requesting notification permission. Pairing codes are never stored.</td><td style="text-align: left"><code>dioxamine.adb.wireless.*</code></td></tr>
 </tbody>
 </table>
 </div>
