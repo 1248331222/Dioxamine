@@ -20,7 +20,7 @@
 
 ## 安装
 
-1. APK 发布在 [Releases](https://github.com/1248331222/Dioxamine/releases)（若尚无 Release，可先使用 Actions 构建产物或本地构建）。
+1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.14）。
 2. 允许“安装未知应用”后安装。
 3. 官方版与增强版包名不同，可并存；增强版之间的覆盖升级必须使用同一签名。
 

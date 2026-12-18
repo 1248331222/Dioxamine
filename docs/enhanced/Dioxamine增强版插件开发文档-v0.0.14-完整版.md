@@ -1409,7 +1409,8 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
   `adb.forwardAdd` + `http.fetch`。
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
-- 增强版为 debug 签名，包名与官方版不同，不能覆盖安装，数据不迁移。
+- 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

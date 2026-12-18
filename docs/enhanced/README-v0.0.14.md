@@ -1,7 +1,7 @@
 # Dioxamine 增强版 v0.0.14（GitHub Releases 更新与云构建）
 
 包名：`io.github.rhythmcache.dioxamine.enhanced` · versionName `0.0.14` · versionCode `10014`
-基于官方 v0.0.6 + 之前全部增强补丁，debug 签名，**未在真机上验证配对与插件自更新**。
+基于官方 v0.0.6 + 之前全部增强补丁，使用固定 release 签名，**未在真机上验证配对与插件自更新**。
 
 ## v0.0.14 变更
 
@@ -122,7 +122,10 @@
 
 - `./gradlew clean :app:testDebugUnitTest :app:assembleDebug -x buildDxlsNative -x buildScrcpyServer --offline`
   成功，154 个 JVM 单测全部通过。
-- APK SHA-256：`6c701eddfedd1a981ae4aa59441b102338d2570994f31c531caf00775104a772`
+- APK SHA-256：`5a0f63489c341c2532db3a7c1eefe86394f9c772bc8b17c94d5fbb3b23c71bf3`
+- GitHub Release：[v0.0.14](https://github.com/1248331222/Dioxamine/releases/tag/v0.0.14)
+- GitHub Actions `CI Build`（debug + release）构建成功；`Release` 工作流构建成功并创建 `v0.0.14` 标签与 Release。
+- release APK 使用固定 release keystore 签名（证书 SHA-256：`9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
 - 使用 ARM64 原生 aapt2 自动构建。
 
 ## 未验证 / 限制
