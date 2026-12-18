@@ -149,6 +149,15 @@
     <string name="plugin_btn_updating">Updating…</string>
     <string name="plugin_btn_changelog">Changelog</string>
     <string name="plugin_msg_download_failed">Failed to download plugin update</string>
+    <string name="plugin_self_update_dialog_title">Install plugin update?</string>
+    <string name="plugin_self_update_dialog_current">Current: %1$s (%2$d)</string>
+    <string name="plugin_self_update_dialog_new">New: %1$s (%2$d)</string>
+    <string name="plugin_self_update_dialog_download">Download: %1$s</string>
+    <string name="plugin_self_update_dialog_new_permissions">New permissions: %1$s</string>
+    <string name="plugin_self_update_dialog_no_new_permissions">No new permissions</string>
+    <string name="plugin_self_update_dialog_confirm">Update</string>
+    <string name="plugin_self_update_dialog_cancel">Cancel</string>
+    <string name="plugin_self_update_done_toast">Updated to %1$s. Reopen the plugin to use it.</string>
     <string name="cd_more_options">More options</string>
 
     <!-- Plugin Settings & Permission Manager Strings -->

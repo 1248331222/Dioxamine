@@ -191,7 +191,7 @@ suspend fun downloadAndInstallPlugin(
 ): PluginInstallResult = withContext(Dispatchers.IO) {
     val tempZip = File(context.cacheDir, "plugin_online_${plugin.id}_${UUID.randomUUID()}.zip")
     try {
-        val downloaded = PluginUpdateChecker.downloadFile(plugin.download, tempZip)
+        val downloaded = PluginUpdateChecker.downloadFile(plugin.download, tempZip, context)
         if (!downloaded || !tempZip.exists() || tempZip.length() == 0L) {
             return@withContext PluginInstallResult.Error(
                 context.getString(R.string.plugin_msg_download_failed),

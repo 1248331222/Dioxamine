@@ -192,7 +192,31 @@ class PluginManifestTest {
         assertTrue(result.isFailure)
         val msg = result.exceptionOrNull()?.message.orEmpty()
         assertTrue(msg.contains("Invalid updateJson URL"))
-        assertTrue(msg.contains("must start with http:// or https://"))
+        assertTrue(msg.contains("must be http://, https://, file:, content:// or an absolute local path"))
+    }
+
+    @Test
+    fun testUpdateJsonAcceptsLocalSources() {
+        for (source in listOf(
+            "/sdcard/Download/update.json",
+            "file:///sdcard/Download/update.json",
+            "content://com.example.provider/update.json",
+        )) {
+            val json = """
+                {
+                    "schemaVersion": 1,
+                    "id": "com.example.updateplugin",
+                    "name": "Update Plugin",
+                    "version": "1.0.0",
+                    "versionCode": 1,
+                    "entry": "index.html",
+                    "updateJson": "$source"
+                }
+            """.trimIndent()
+            val result = parseManifest(json)
+            assertTrue("Expected supported source: $source", result.isSuccess)
+            assertEquals(source, result.getOrThrow().updateJson)
+        }
     }
 
     @Test

@@ -219,6 +219,7 @@ fun PluginRunnerScreen(
                     fastbootVm?.connectedDeviceId?.let { id -> fastbootVm.devices[id] }
                 },
                 deviceControls = deviceControls,
+                pluginRepository = repo,
                 permissionGate = permissionGate,
                 dialogGate = dialogGate,
                 safBridge = safBridge,

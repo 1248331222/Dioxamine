@@ -182,12 +182,13 @@ fun parseManifest(json: String): Result<PluginManifest> {
         return Result.failure(IllegalArgumentException("Unknown fastboot permission '$unknown' in plugin manifest"))
     }
 
-    // 11. updateJson validation: if provided, must be a valid http or https URL
+    // 11. updateJson validation: http(s), file://, content:// or an absolute local path
     manifest.updateJson?.let { updateUrl ->
-        val trimmed = updateUrl.trim()
-        if (trimmed.isBlank() || (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true))) {
+        if (!PluginUpdateSources.isSupported(updateUrl)) {
             return Result.failure(
-                IllegalArgumentException("Invalid updateJson URL '$updateUrl': must start with http:// or https://"),
+                IllegalArgumentException(
+                    "Invalid updateJson URL '$updateUrl': must be http://, https://, file:, content:// or an absolute local path",
+                ),
             )
         }
     }

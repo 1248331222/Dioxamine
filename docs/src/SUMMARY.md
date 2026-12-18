@@ -56,5 +56,6 @@
     - [Filesystem and Full Storage (dioxamine.fs)](plugins/api/filesystem.md)
     - [Archive Extraction and Flash Packages (dioxamine.archive)](plugins/api/archive.md)
     - [Fastboot Protocol Operations (dioxamine.fastboot)](plugins/api/fastboot.md)
+    - [Plugin Self-Update (dioxamine.plugin)](plugins/api/plugin-update.md)
 - [Packaging and Distribution](plugins/packaging.md)
 - [Complete Plugin Examples](plugins/examples.md)

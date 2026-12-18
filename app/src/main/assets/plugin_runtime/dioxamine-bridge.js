@@ -69,6 +69,11 @@
         if (listener) listener({ downloaded: downloaded, total: total });
     };
 
+    window.__dioxamine_plugin_update_progress = function(id, phase, current, total) {
+        var listener = window.__dioxamine_progress[id];
+        if (listener) listener({ phase: phase, current: current, total: total });
+    };
+
     function _bytesToBase64(bytes) {
         var chunk = 0x8000;
         var out = '';
@@ -493,6 +498,28 @@
         adb: adb,
         fastboot: fastboot,
         tempFile: tempFile,
+        plugin: {
+            getInfo: function() {
+                return callNative('pluginGetInfo');
+            },
+            checkUpdate: function(options) {
+                options = options || {};
+                var payload = {};
+                var source = options.source || options.url;
+                if (source) payload.source = String(source);
+                return callNative('pluginCheckUpdate', JSON.stringify(payload));
+            },
+            installUpdate: function(options) {
+                options = options || {};
+                var payload = {};
+                var source = options.source || options.url;
+                if (source) payload.source = String(source);
+                return callNativeWithProgress('pluginInstallUpdate', [JSON.stringify(payload)], options.onProgress);
+            },
+            cancelUpdate: function() {
+                return callNative('pluginCancelUpdate');
+            }
+        },
         fs: {
             roots: function() { return callNative('fsGetRoots'); },
             requestAccess: function() { return callNative('requestStorageAccess'); },

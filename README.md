@@ -5,13 +5,13 @@
 > 本仓库由 [1248331222](https://github.com/1248331222) 维护，在官方 v0.0.6 基础上加入增强功能，
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权与许可证保留不变。
 
-本增强版当前版本：**v0.0.11**（`versionCode 10011`，applicationId
+本增强版当前版本：**v0.0.12**（`versionCode 10012`，applicationId
 `io.github.rhythmcache.dioxamine.enhanced`，debug 签名，可与官方版并存安装）。
 主要增强：无线调试本机配对（仅通知栏输入）、插件 API 扩展（Fastboot 参数化执行、
 归档/文件系统/网络、权限与能力清单）、Flash Package 检查、Fastboot 取消/结构化输出等。
-v0.0.11 起内置 **天树刷机** 插件（首次启动自动导入，权限仍由用户逐项授权，可正常卸载）。
-二次开发说明与完整变更请阅读 [README-v0.0.11](docs/enhanced/README-v0.0.11.md)，
-插件开发见 [增强版插件开发文档](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.11-完整版.md)。
+v0.0.12 新增 **插件自更新 API**（`dioxamine.plugin.*`，支持 http/https、file://、content:// 和本机路径更新源），并重新内置 **天树刷机 v0.2.3**。
+二次开发说明与完整变更请阅读 [README-v0.0.12](docs/enhanced/README-v0.0.12.md)，
+插件开发见 [增强版插件开发文档](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.12-完整版.md)。
 
 # Dioxamine
 

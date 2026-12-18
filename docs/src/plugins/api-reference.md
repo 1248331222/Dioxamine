@@ -40,3 +40,4 @@ The API is organized into the following specialized modules:
 12. **[Filesystem and Full Storage (fs)](api/filesystem.md)**: Browse and modify the host phone storage directly via `dioxamine.fs.*`, including files outside the app sandbox after the user grants All files access.
 13. **[Archive Extraction and Flash Packages (archive)](api/archive.md)**: Detect, list and extract ZIP/TAR/TGZ/TAR.MD5/GZIP factory images, and inspect common 线刷包 layouts via `dioxamine.archive.*`.
 14. **[Wireless Debugging (wireless)](api/wireless.md)**: Pair this device with itself via notification input, discover ports, connect/disconnect, and request notification permission via `dioxamine.adb.wireless.*`.
+15. **[Plugin Self-Update (dioxamine.plugin)](api/plugin-update.md)**: Let the current plugin check for, download and install its own update after host confirmation.

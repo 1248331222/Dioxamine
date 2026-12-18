@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
@@ -88,6 +89,7 @@ class DioxaminePluginBridge(
     private val getActiveFastbootClient: () -> FastbootClient? = { null },
     private val getActiveFastbootDevice: () -> FastbootDevice? = { null },
     private val deviceControls: PluginDeviceControls = PluginDeviceControls(),
+    private val pluginRepository: PluginRepository,
     private val permissionGate: PluginPermissionGate,
     private val dialogGate: PluginDialogGate,
     private val safBridge: PluginSafBridge,
@@ -110,6 +112,8 @@ class DioxaminePluginBridge(
     private val activeShellSessions = mutableMapOf<String, Pair<AdbInteractiveSession, Job>>()
     @Volatile private var fastbootCancelRequested = false
     private val fastbootOperationMutex = Mutex()
+    private val selfUpdateLock = Any()
+    @Volatile private var selfUpdateJob: Job? = null
     private val tempFilesCreated = mutableListOf<File>()
 
     val tempFileBridge =
@@ -2744,12 +2748,276 @@ class DioxaminePluginBridge(
                                 put("requestPermissions", deviceControls.hasWirelessControls)
                             },
                         )
+                        put(
+                            "plugin",
+                            buildJsonObject {
+                                put("getInfo", true)
+                                put("selfUpdate", true)
+                                put("updateProgress", true)
+                                put("cancelUpdate", true)
+                                put(
+                                    "updateSources",
+                                    buildJsonArray {
+                                        add("http")
+                                        add("https")
+                                        add("file")
+                                        add("content")
+                                        add("path")
+                                    },
+                                )
+                            },
+                        )
                     },
                 )
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
         }
+    }
+
+    // -----------------------------------------------------------------
+    // Plugin self-update APIs
+    // -----------------------------------------------------------------
+
+    @JavascriptInterface
+    fun pluginGetInfo(callbackId: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val manifest = pluginRepository.getInstalledManifest(pluginId)
+                if (manifest == null) {
+                    reject(callbackId, "PLUGIN_NOT_INSTALLED", "Plugin manifest not found")
+                    return@launch
+                }
+                resolve(
+                    callbackId,
+                    buildJsonObject {
+                        put("id", manifest.id)
+                        put("name", manifest.name)
+                        put("version", manifest.version)
+                        put("versionCode", manifest.versionCode)
+                        put("hasUpdateJson", !manifest.updateJson.isNullOrBlank())
+                        manifest.updateJson?.let { put("updateJson", it) }
+                    },
+                )
+            } catch (e: Exception) {
+                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun pluginCheckUpdate(optionsJson: String, callbackId: String) {
+        val sourceResult = parseSelfUpdateSource(optionsJson)
+        if (sourceResult.isFailure) {
+            reject(callbackId, "INVALID_ARGUMENT", "Invalid update options JSON")
+            return
+        }
+        val source = sourceResult.getOrNull()
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
+                when (val result = pluginRepository.checkSelfUpdate(pluginId, source)) {
+                    is PluginSelfUpdateCheckResult.Available ->
+                        resolve(
+                            callbackId,
+                            buildJsonObject {
+                                put("available", true)
+                                put("currentVersion", result.current.version)
+                                put("currentVersionCode", result.current.versionCode)
+                                put(
+                                    "latest",
+                                    buildJsonObject {
+                                        put("id", result.info.id)
+                                        put("version", result.info.version)
+                                        put("versionCode", result.info.versionCode)
+                                        result.info.changelog?.let { put("changelog", it) }
+                                        put("download", result.info.download)
+                                        result.info.sha256?.let { put("sha256", it) }
+                                    },
+                                )
+                            },
+                        )
+                    is PluginSelfUpdateCheckResult.UpToDate ->
+                        resolve(
+                            callbackId,
+                            buildJsonObject {
+                                put("available", false)
+                                put("currentVersion", result.current.version)
+                                put("currentVersionCode", result.current.versionCode)
+                            },
+                        )
+                    is PluginSelfUpdateCheckResult.Error ->
+                        reject(callbackId, result.code, result.message)
+                }
+            } catch (e: Exception) {
+                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun pluginInstallUpdate(optionsJson: String, callbackId: String) {
+        val sourceResult = parseSelfUpdateSource(optionsJson)
+        if (sourceResult.isFailure) {
+            reject(callbackId, "INVALID_ARGUMENT", "Invalid update options JSON")
+            return
+        }
+        val source = sourceResult.getOrNull()
+        synchronized(selfUpdateLock) {
+            if (selfUpdateJob?.isActive == true) {
+                reject(callbackId, "UPDATE_IN_PROGRESS", "Another plugin update is already in progress")
+                return
+            }
+            val job =
+                scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                    val thisJob = coroutineContext[Job]
+                    var prepared: PluginSelfUpdatePrepared? = null
+                    try {
+                        if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
+                        emitSelfUpdateProgress(callbackId, PluginSelfUpdateProgress("checking"))
+                        val ready =
+                            when (val result = pluginRepository.prepareSelfUpdate(pluginId, source) { progress ->
+                                emitSelfUpdateProgress(callbackId, progress)
+                            }) {
+                                is PluginSelfUpdatePrepareResult.Ready -> result.prepared
+                                is PluginSelfUpdatePrepareResult.UpToDate -> {
+                                    reject(callbackId, "NO_UPDATE", "Plugin is already up to date")
+                                    return@launch
+                                }
+                                is PluginSelfUpdatePrepareResult.Error -> {
+                                    reject(callbackId, result.code, result.message)
+                                    return@launch
+                                }
+                            }
+                        prepared = ready
+                        emitSelfUpdateProgress(callbackId, PluginSelfUpdateProgress("confirming"))
+                        val message = buildSelfUpdateConfirmMessage(ready)
+                        val choice =
+                            dialogGate.showDialog(
+                                pluginId = pluginId,
+                                pluginName = pluginName,
+                                title = context.getString(R.string.plugin_self_update_dialog_title),
+                                message = message,
+                                buttons =
+                                    listOf(
+                                        context.getString(R.string.plugin_self_update_dialog_cancel),
+                                        context.getString(R.string.plugin_self_update_dialog_confirm),
+                                    ),
+                            )
+                        if (choice != 1) {
+                            reject(callbackId, "CANCELLED", "User cancelled plugin update")
+                            return@launch
+                        }
+                        emitSelfUpdateProgress(callbackId, PluginSelfUpdateProgress("installing"))
+                        when (val installed = pluginRepository.installSelfUpdate(pluginId, ready)) {
+                            is PluginSelfUpdateInstallResult.Success -> {
+                                val newVersion = installed.newManifest.version
+                                resolve(
+                                    callbackId,
+                                    buildJsonObject {
+                                        put("updated", true)
+                                        put("version", newVersion)
+                                        put("versionCode", installed.newManifest.versionCode)
+                                        put("restartRequired", true)
+                                    },
+                                )
+                                Handler(Looper.getMainLooper()).post {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.plugin_self_update_done_toast, newVersion),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                                scope.launch {
+                                    delay(350)
+                                    onClosePlugin()
+                                }
+                            }
+                            is PluginSelfUpdateInstallResult.Error ->
+                                reject(callbackId, installed.code, installed.message)
+                        }
+                    } catch (e: CancellationException) {
+                        reject(callbackId, "CANCELLED", "Update cancelled")
+                        throw e
+                    } catch (e: Exception) {
+                        reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+                    } finally {
+                        prepared?.cleanup()
+                        synchronized(selfUpdateLock) {
+                            if (selfUpdateJob === thisJob) selfUpdateJob = null
+                        }
+                    }
+                }
+            selfUpdateJob = job
+            job.start()
+        }
+    }
+
+    @JavascriptInterface
+    fun pluginCancelUpdate(callbackId: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
+                val job = synchronized(selfUpdateLock) { selfUpdateJob }
+                val active = job?.isActive == true
+                if (active) job?.cancel()
+                resolve(callbackId, buildJsonObject { put("cancelled", active) })
+            } catch (e: Exception) {
+                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun parseSelfUpdateSource(optionsJson: String): Result<String?> =
+        runCatching {
+            if (optionsJson.isBlank()) return@runCatching null
+            val obj = JSONObject(optionsJson)
+            obj.optString("source", "").trim().takeIf { it.isNotEmpty() }
+                ?: obj.optString("url", "").trim().takeIf { it.isNotEmpty() }
+        }
+
+    private fun emitSelfUpdateProgress(callbackId: String, progress: PluginSelfUpdateProgress) {
+        val encodedId = Json.encodeToString(String.serializer(), callbackId)
+        val encodedPhase = Json.encodeToString(String.serializer(), progress.phase)
+        evaluateJs(
+            "window.__dioxamine_plugin_update_progress && " +
+                "window.__dioxamine_plugin_update_progress($encodedId, $encodedPhase, ${progress.current}, ${progress.total})",
+        )
+    }
+
+    private fun buildSelfUpdateConfirmMessage(prepared: PluginSelfUpdatePrepared): String {
+        val message = StringBuilder()
+        message.append(
+            context.getString(
+                R.string.plugin_self_update_dialog_current,
+                prepared.current.version,
+                prepared.current.versionCode,
+            ),
+        ).append('\n')
+        message.append(
+            context.getString(
+                R.string.plugin_self_update_dialog_new,
+                prepared.newManifest.version,
+                prepared.newManifest.versionCode,
+            ),
+        ).append('\n')
+        message.append(
+            context.getString(
+                R.string.plugin_self_update_dialog_download,
+                prepared.info.download.take(160),
+            ),
+        ).append('\n')
+        if (prepared.newPermissions.isEmpty()) {
+            message.append(context.getString(R.string.plugin_self_update_dialog_no_new_permissions))
+        } else {
+            message.append(
+                context.getString(
+                    R.string.plugin_self_update_dialog_new_permissions,
+                    prepared.newPermissions.joinToString(", ") { it.name.lowercase() },
+                ),
+            )
+        }
+        return message.toString()
     }
 
     @JavascriptInterface

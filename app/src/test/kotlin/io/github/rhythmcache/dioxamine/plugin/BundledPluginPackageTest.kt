@@ -21,7 +21,9 @@ class BundledPluginPackageTest {
         val manifest = parseManifest(manifestText).getOrThrow()
         assertEquals("io.github.tianshu.flash", manifest.id)
         assertEquals("天树刷机", manifest.name)
-        assertTrue(manifest.versionCode > 0)
+        assertEquals("0.2.3", manifest.version)
+        assertEquals(5, manifest.versionCode)
+        assertTrue(manifest.permissions.common.contains("network"))
     }
 
     @Test

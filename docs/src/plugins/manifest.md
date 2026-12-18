@@ -46,7 +46,7 @@ Every Dioxamine plugin must include a valid `plugin.json` file at the root of it
 | `interceptBackButton` | `Boolean` | No | If `true`, intercepts Android Back button/gesture on plugin launch and forwards events to JavaScript. Default: `false`. |
 | `interceptVolumeButtons` | `Boolean` | No | If `true`, intercepts hardware Volume buttons on plugin launch and forwards events to JavaScript. Default: `false`. |
 | `homepage` | `String` | No | Web URL pointing to the plugin repository, source code, or documentation. |
-| `updateJson` | `String` | No | HTTP or HTTPS URL pointing to a remote JSON file used to check for plugin updates and install new releases. |
+| `updateJson` | `String` | No | Update metadata source: HTTP/HTTPS URL, `file://` URI, absolute local path, or `content://` URI. Used by the plugin list and by `dioxamine.plugin.*` self-update. |
 
 ## Validation Rules
 
@@ -67,11 +67,11 @@ When installing or loading a plugin, Dioxamine strictly enforces the following v
 4. **App Version Compatibility**:
    - If `minAppVersionCode` exceeds the running Dioxamine application version, installation will be blocked with a compatibility notice.
 5. **Update URL Validation**:
-   - If `updateJson` is specified, it must be a valid `http://` or `https://` URL. Other schemes or blank values will fail validation.
+   - If `updateJson` is specified, it must be an `http://`, `https://`, `file://`, or `content://` source, or an absolute local path. Other schemes (for example `ftp://` or `intent:`) and blank values fail validation.
 
 ## Plugin Update Format (updateJson)
 
-When `updateJson` is declared in `plugin.json`, Dioxamine queries the provided URL whenever the user enters the Plugins tab. If the remote `versionCode` is greater than the currently installed plugin `versionCode`, an **Update** option is displayed directly on the plugin tile.
+When `updateJson` is declared in `plugin.json`, Dioxamine queries the provided source whenever the user enters the Plugins tab. If the remote `versionCode` is greater than the currently installed plugin `versionCode`, an **Update** option is displayed directly on the plugin tile. Plugins can also call `dioxamine.plugin.checkUpdate()` / `installUpdate()` from their own UI (requires the `network` permission).
 
 ### Remote JSON Structure
 
@@ -81,7 +81,8 @@ When `updateJson` is declared in `plugin.json`, Dioxamine queries the provided U
   "version": "1.0.2",
   "versionCode": 3,
   "download": "https://github.com/dioxamine-plugins/xtermterminal/releases/download/v1.0.2/xtermterminal-1.0.2.zip",
-  "changelog": "https://raw.githubusercontent.com/dioxamine-plugins/xtermterminal/main/CHANGELOG.md"
+  "changelog": "https://raw.githubusercontent.com/dioxamine-plugins/xtermterminal/main/CHANGELOG.md",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }
 ```
 
@@ -90,5 +91,6 @@ When `updateJson` is declared in `plugin.json`, Dioxamine queries the provided U
 | `id` | `String` | **Yes** | Must match the plugin `id`. |
 | `version` | `String` | **Yes** | Human-readable version string of the update. |
 | `versionCode` | `Integer` | **Yes** | Integer version code. Must be greater than the installed `versionCode` to trigger an update. |
-| `download` | `String` | **Yes** | HTTP or HTTPS URL to the plugin zip file to download and install. |
+| `download` | `String` | **Yes** | Plugin zip source: HTTP/HTTPS URL, `file://`, `content://`, absolute local path, or a relative path resolved against the update JSON source. |
 | `changelog` | `String` | No | Optional HTTP or HTTPS URL pointing to release notes or changelog. |
+| `sha256` | `String` | No | Optional SHA-256 of the zip (64 lowercase hex characters). Verified by the host after download when present. |

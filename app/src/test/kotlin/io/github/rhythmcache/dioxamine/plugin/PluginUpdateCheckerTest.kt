@@ -1,8 +1,13 @@
 package io.github.rhythmcache.dioxamine.plugin
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class PluginUpdateCheckerTest {
 
@@ -92,5 +97,143 @@ class PluginUpdateCheckerTest {
         assertFalse(isHttpUrl(invalidFile))
         assertFalse(isHttpUrl(null))
         assertFalse(isHttpUrl("   "))
+    }
+
+    @Test
+    fun fetchUpdateReadsLocalFileAndResolvesRelativeDownload() = runBlocking {
+        val dir = Files.createTempDirectory("update-local").toFile()
+        try {
+            val zip = File(dir, "plugin.zip").apply { writeText("dummy") }
+            val updateJson = File(dir, "update.json").apply {
+                writeText(
+                    """
+                    {
+                      "id": "io.github.tianshu.flash",
+                      "version": "0.2.3",
+                      "versionCode": 5,
+                      "download": "plugin.zip"
+                    }
+                    """.trimIndent(),
+                )
+            }
+            val info = PluginUpdateChecker.fetchUpdate(updateJson.absolutePath)
+            assertNotNull(info)
+            assertEquals("io.github.tianshu.flash", info!!.id)
+            assertEquals(5, info.versionCode)
+            assertEquals(zip.absolutePath, info.download)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fetchUpdateRejectsInvalidSha256() = runBlocking {
+        val dir = Files.createTempDirectory("update-sha").toFile()
+        try {
+            val updateJson = File(dir, "update.json").apply {
+                writeText(
+                    """
+                    {
+                      "id": "io.github.tianshu.flash",
+                      "version": "0.2.3",
+                      "versionCode": 5,
+                      "download": "plugin.zip",
+                      "sha256": "not-a-sha"
+                    }
+                    """.trimIndent(),
+                )
+            }
+            assertNull(PluginUpdateChecker.fetchUpdate(updateJson.absolutePath))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloadFileCopiesLocalSource() = runBlocking {
+        val dir = Files.createTempDirectory("update-download").toFile()
+        try {
+            val source = File(dir, "source.zip").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+            val dest = File(dir, "dest.zip")
+            var sawProgress = false
+            val ok = PluginUpdateChecker.downloadFile(source.absolutePath, dest) { current, total ->
+                sawProgress = true
+                assertEquals(source.length(), total)
+                assertTrue(current <= total)
+            }
+            assertTrue(ok)
+            assertTrue(sawProgress)
+            assertTrue(source.readBytes().contentEquals(dest.readBytes()))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun readManifestFromZip() {
+        val dir = Files.createTempDirectory("update-zip").toFile()
+        try {
+            val zip = File(dir, "plugin.zip")
+            ZipOutputStream(zip.outputStream()).use { out ->
+                out.putNextEntry(ZipEntry("plugin.json"))
+                out.write(
+                    """
+                    {
+                      "schemaVersion": 1,
+                      "id": "io.github.tianshu.flash",
+                      "name": "天树刷机",
+                      "version": "0.2.3",
+                      "versionCode": 5,
+                      "entry": "index.html"
+                    }
+                    """.trimIndent().toByteArray(),
+                )
+                out.closeEntry()
+            }
+            val manifest = PluginUpdateChecker.readManifestFromZip(zip).getOrThrow()
+            assertEquals("io.github.tianshu.flash", manifest.id)
+            assertEquals(5, manifest.versionCode)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fetchUpdateAcceptsFileUriAndValidSha256() = runBlocking {
+        val dir = Files.createTempDirectory("update-fileuri").toFile()
+        try {
+            val zip = File(dir, "plugin.zip").apply { writeText("zip-bytes") }
+            val sha = PluginUpdateChecker.sha256Hex(zip)
+            val updateJson = File(dir, "update.json").apply {
+                writeText(
+                    """
+                    {
+                      "id": "io.github.tianshu.flash",
+                      "version": "0.2.3",
+                      "versionCode": 5,
+                      "download": "plugin.zip",
+                      "sha256": "$sha"
+                    }
+                    """.trimIndent(),
+                )
+            }
+            val info = PluginUpdateChecker.fetchUpdate(updateJson.toURI().toString())
+            assertNotNull(info)
+            val parsed = info!!
+            assertEquals(zip.absolutePath, parsed.download)
+            assertEquals(sha, parsed.sha256)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloadFileRejectsUnsupportedScheme() = runBlocking {
+        val dir = Files.createTempDirectory("update-badscheme").toFile()
+        try {
+            assertFalse(PluginUpdateChecker.downloadFile("ftp://example.com/plugin.zip", File(dir, "x.zip")))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

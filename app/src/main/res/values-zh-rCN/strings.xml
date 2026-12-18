@@ -149,6 +149,15 @@
     <string name="plugin_btn_updating">正在更新…</string>
     <string name="plugin_btn_changelog">更新日志</string>
     <string name="plugin_msg_download_failed">下载插件更新失败</string>
+    <string name="plugin_self_update_dialog_title">安装插件更新？</string>
+    <string name="plugin_self_update_dialog_current">当前版本：%1$s (%2$d)</string>
+    <string name="plugin_self_update_dialog_new">新版本：%1$s (%2$d)</string>
+    <string name="plugin_self_update_dialog_download">下载地址：%1$s</string>
+    <string name="plugin_self_update_dialog_new_permissions">新增权限：%1$s</string>
+    <string name="plugin_self_update_dialog_no_new_permissions">无新增权限</string>
+    <string name="plugin_self_update_dialog_confirm">安装更新</string>
+    <string name="plugin_self_update_dialog_cancel">取消</string>
+    <string name="plugin_self_update_done_toast">已更新到 %1$s，重新打开插件后生效。</string>
     <string name="cd_more_options">更多选项</string>
 
     <!-- 插件设置和权限管理 -->
