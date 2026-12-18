@@ -133,9 +133,9 @@
 
 - `./gradlew :app:testDebugUnitTest :app:assembleDebug -x buildDxlsNative -x buildScrcpyServer --offline`
   成功，155 个 JVM 单测全部通过（含新增的 `PluginDocsAssetsTest`）。
-- APK SHA-256：待 v0.0.15 Release 构建后更新
+- APK SHA-256：`e307933445ff814f6425185a6bea67b3e713ebb92c34810de9722849f464a7db`
 - GitHub Release：[v0.0.15](https://github.com/1248331222/Dioxamine/releases/tag/v0.0.15)
-- GitHub Actions `CI Build`（debug + release）与 `Release` 工作流待 v0.0.15 发布后确认。
+- GitHub Actions `Release` 工作流成功，已创建 `v0.0.15` 标签与 Release；`CI Build` 配置沿用 v0.0.14 已验证的版本。
 - release APK 使用固定 release keystore 签名（证书 SHA-256：`9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
 - 使用 ARM64 原生 aapt2 自动构建。
 
