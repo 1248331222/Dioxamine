@@ -6,7 +6,7 @@
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权和许可证保留不变。
 
 当前版本：**v0.0.14**（`versionCode 10014`）
-包名：`io.github.rhythmcache.dioxamine.enhanced` · debug 签名 · 可与官方版并存安装。
+包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
 
 ## 主要增强
 
