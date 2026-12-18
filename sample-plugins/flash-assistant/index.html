@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>线刷助手</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bg: #111318;
+            --card: #1b1f27;
+            --text: #e6e8ee;
+            --muted: #9aa3b2;
+            --accent: #7aa2ff;
+            --danger: #ff6b6b;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 16px;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+        h1 { font-size: 20px; margin: 0 0 4px; }
+        .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+        .card {
+            background: var(--card);
+            border-radius: 16px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+        .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+        button {
+            flex: 1 1 140px;
+            border: 1px solid #313846;
+            background: #232936;
+            color: var(--text);
+            padding: 11px 12px;
+            border-radius: 12px;
+            font-size: 14px;
+        }
+        button.primary { background: #2f4f9e; border-color: #4169c9; }
+        button:disabled { opacity: .45; }
+        #log {
+            font-family: ui-monospace, monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 220px;
+            overflow: auto;
+            color: var(--muted);
+        }
+        .images { margin-top: 10px; }
+        .image-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 0;
+            border-bottom: 1px solid #262c38;
+            font-size: 13px;
+        }
+        .tag { color: var(--accent); }
+        .warn { color: var(--danger); font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>线刷助手</h1>
+    <div class="sub">选择线刷包 → 检查镜像 → 解压 → 按分区刷入</div>
+
+    <div class="card">
+        <strong>1. 存储权限</strong>
+        <div class="row">
+            <button id="grantBtn">开启全盘访问</button>
+            <button id="pickBtn">选择线刷包</button>
+        </div>
+        <div class="sub" id="storageState">未检查</div>
+    </div>
+
+    <div class="card">
+        <strong>2. 检查与解压</strong>
+        <div class="row">
+            <button id="inspectBtn" disabled>检查包</button>
+            <button id="extractBtn" class="primary" disabled>解压</button>
+        </div>
+        <div class="sub" id="packageState">尚未选择文件</div>
+        <div class="images" id="imageList"></div>
+    </div>
+
+    <div class="card">
+        <strong>3. 刷入</strong>
+        <div class="row">
+            <button id="flashBtn" class="primary" disabled>刷入已解压镜像</button>
+            <button id="rebootBtn" disabled>重启到系统</button>
+        </div>
+        <div class="warn">刷机有变砖风险，解锁 bootloader 会清空目标机数据。</div>
+    </div>
+
+    <div class="card">
+        <strong>日志</strong>
+        <div id="log"></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

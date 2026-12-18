@@ -22,9 +22,11 @@ object PairingClient {
         ourPeerInfo: PeerInfo,
         identity: PairingIdentity,
         connectTimeoutMs: Int = 10_000,
+        onSocketCreated: ((Socket) -> Unit)? = null,
     ): Result<PairingResult> =
         withContext(Dispatchers.IO) {
             val socket = Socket()
+            onSocketCreated?.invoke(socket)
             try {
                 socket.connect(java.net.InetSocketAddress(host, port), connectTimeoutMs)
                 socket.tcpNoDelay = true

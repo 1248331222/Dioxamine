@@ -241,11 +241,45 @@ fi
 # an unmatched quote.
 #
 
+# ARM64 hosts: use the bundled native aapt2 when present, unless the user
+# already passed an explicit android.aapt2FromMavenOverride on the command line.
+if [ -z "${ANDROID_AAPT2_OVERRIDE:-}" ] && [ -z "${AAPT2_OVERRIDE:-}" ]; then
+    case "$( uname -m )" in
+        aarch64|arm64)
+            case " $* " in
+                *android.aapt2FromMavenOverride*) ;;
+                *)
+                    if [ -x "$APP_HOME/tools/aapt2-arm64/aapt2" ]; then
+                        AAPT2_GRADLE_ARG="-Pandroid.aapt2FromMavenOverride=$APP_HOME/tools/aapt2-arm64/aapt2"
+                        echo "Using bundled ARM64 aapt2: $APP_HOME/tools/aapt2-arm64/aapt2" >&2
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+elif [ -n "${ANDROID_AAPT2_OVERRIDE:-}" ]; then
+    case " $* " in
+        *android.aapt2FromMavenOverride*) ;;
+        *) AAPT2_GRADLE_ARG="-Pandroid.aapt2FromMavenOverride=$ANDROID_AAPT2_OVERRIDE" ;;
+    esac
+elif [ -n "${AAPT2_OVERRIDE:-}" ]; then
+    case " $* " in
+        *android.aapt2FromMavenOverride*) ;;
+        *) AAPT2_GRADLE_ARG="-Pandroid.aapt2FromMavenOverride=$AAPT2_OVERRIDE" ;;
+    esac
+fi
+
 eval "set -- $(
         printf '%s\n' "$DEFAULT_JVM_OPTS $JAVA_OPTS $GRADLE_OPTS" |
         xargs -n1 |
         sed ' s~[^-[:alnum:]+,./:=@_]~\\&~g; ' |
         tr '\n' ' '
     )" '"$@"'
+
+# Note: AAPT2_GRADLE_ARG is appended after "$@" below; it must not go through
+# the JAVA_OPTS word-splitting branch (those are JVM options only).
+if [ -n "${AAPT2_GRADLE_ARG:-}" ]; then
+    exec "$JAVACMD" "$@" "$AAPT2_GRADLE_ARG"
+fi
 
 exec "$JAVACMD" "$@"

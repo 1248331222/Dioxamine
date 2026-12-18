@@ -2,18 +2,30 @@
     if (window.__dioxamine_bridge_ready) return;
 
     window.__dioxamine_callbacks = {};
+    window.__dioxamine_progress = {};
 
     window.__dioxamine_resolve = function(id, result) {
         if (window.__dioxamine_callbacks[id]) {
             window.__dioxamine_callbacks[id].resolve(result);
             delete window.__dioxamine_callbacks[id];
+            delete window.__dioxamine_progress[id];
         }
     };
 
     window.__dioxamine_reject = function(id, error) {
         if (window.__dioxamine_callbacks[id]) {
-            window.__dioxamine_callbacks[id].reject(new Error(error));
+            var message = String(error == null ? "Unknown bridge error" : error);
+            var err = new Error(message);
+            var match = /^\[([A-Z0-9_]+)\]\s*([\s\S]*)$/.exec(message);
+            if (match) {
+                err.code = match[1];
+                err.message = match[2] || match[1];
+                err.detail = message;
+            }
+            window.__dioxamine_callbacks[id].reject(err);
             delete window.__dioxamine_callbacks[id];
+            delete window.__dioxamine_progress[id];
+            delete window.__dioxamine_fastboot_output[id];
         }
     };
 
@@ -28,6 +40,49 @@
                 delete window.__dioxamine_callbacks[id];
             }
         });
+    }
+
+    function callNativeWithProgress(method, args, onProgress) {
+        return new Promise(function(resolve, reject) {
+            var id = 'cb_' + Math.random().toString(36).slice(2) + Date.now();
+            window.__dioxamine_callbacks[id] = { resolve: resolve, reject: reject };
+            if (typeof onProgress === 'function') {
+                window.__dioxamine_progress[id] = onProgress;
+            }
+            if (window.DioxamineNative && typeof window.DioxamineNative[method] === 'function') {
+                window.DioxamineNative[method].apply(window.DioxamineNative, args.concat([id]));
+            } else {
+                delete window.__dioxamine_callbacks[id];
+                delete window.__dioxamine_progress[id];
+                reject(new Error("DioxamineNative interface unavailable or method '" + method + "' not found"));
+            }
+        });
+    }
+
+    window.__dioxamine_archive_progress = function(id, filesDone, bytesOut, currentEntry) {
+        var listener = window.__dioxamine_progress[id];
+        if (listener) listener({ filesDone: filesDone, bytesOut: bytesOut, currentEntry: currentEntry });
+    };
+
+    window.__dioxamine_download_progress = function(id, downloaded, total) {
+        var listener = window.__dioxamine_progress[id];
+        if (listener) listener({ downloaded: downloaded, total: total });
+    };
+
+    function _bytesToBase64(bytes) {
+        var chunk = 0x8000;
+        var out = '';
+        for (var i = 0; i < bytes.length; i += chunk) {
+            out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(out);
+    }
+
+    function _base64ToBytes(b64) {
+        var bin = atob(b64 || '');
+        var out = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
     }
 
     window.__dioxamine_shell_listeners = {};
@@ -131,10 +186,96 @@
         forwardAdd: function(local, remote) { return callNative('forwardAdd', local, remote); },
         reverseAdd: function(remote, local) { return callNative('reverseAdd', remote, local); },
         forwardRemove: function(local) { return callNative('forwardRemove', local); },
-        reverseRemove: function(remote) { return callNative('reverseRemove', remote); }
+        reverseRemove: function(remote) { return callNative('reverseRemove', remote); },
+        listDevices: function() { return callNative('adbListDevices'); },
+        selectDevice: function(id) { return callNative('adbSelectDevice', String(id)); },
+        connectTcp: function(host, port) {
+            return callNative('adbConnectTcp', String(host), port || 0);
+        },
+        disconnect: function(id) { return callNative('adbDisconnect', id || ''); },
+        waitForDevice: function(timeoutMs, target) {
+            return callNative('adbWaitForDevice', typeof timeoutMs === 'number' ? timeoutMs : 30000, target || '');
+        }
+    };
+
+
+
+    var wireless = {
+        status: function() {
+            return callNative('wirelessStatus');
+        },
+        discoverPorts: function(options) {
+            options = options || {};
+            var timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 3000;
+            var includeConnect = options.includeConnect !== false;
+            return callNative('wirelessDiscoverPorts', timeoutMs, includeConnect);
+        },
+        discoverPairing: function(options) {
+            options = options || {};
+            if (options.includeConnect === undefined) options = Object.assign({}, options, { includeConnect: false });
+            return wireless.discoverPorts(options);
+        },
+        startSession: function(options) {
+            options = options || {};
+            var host = options.host || '';
+            var port = typeof options.port === 'number' ? options.port : 0;
+            var autoConnect = options.autoConnect !== false;
+            var timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 120000;
+            return callNative('wirelessStartSession', host, port, autoConnect, timeoutMs);
+        },
+        submitCode: function(sessionId, code, port) {
+            return callNative('wirelessSubmitCode', sessionId || '', String(code || ''), typeof port === 'number' ? port : 0);
+        },
+        submitPort: function(port) {
+            return callNative('wirelessSubmitPort', Number(port));
+        },
+        getSession: function(sessionId) {
+            return callNative('wirelessGetSession', sessionId || '');
+        },
+        waitSession: function(sessionId, options) {
+            options = options || {};
+            var timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 120000;
+            return callNative('wirelessWaitSession', sessionId || '', timeoutMs);
+        },
+        cancelSession: function(sessionId) {
+            return callNative('wirelessCancelSession', sessionId || '');
+        },
+        pair: function(options) {
+            options = options || {};
+            var host = options.host || '127.0.0.1';
+            var port = typeof options.port === 'number' ? options.port : 0;
+            var code = String(options.code || '');
+            var timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 15000;
+            return callNative('wirelessPair', String(host), port, code, timeoutMs);
+        },
+        connect: function(options) {
+            options = options || {};
+            var host = options.host || '127.0.0.1';
+            var port = typeof options.port === 'number' ? options.port : 0;
+            var timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 30000;
+            return callNative('wirelessConnect', String(host), port, timeoutMs);
+        },
+        disconnect: function(id) {
+            return callNative('wirelessDisconnect', id || '');
+        },
+        openSettings: function() {
+            return callNative('wirelessOpenSettings');
+        },
+        requestPermissions: function(options) {
+            options = options || {};
+            var notification = options.notification !== false;
+            var timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 60000;
+            return callNative('wirelessRequestPermissions', notification, timeoutMs);
+        }
     };
 
     window.__dioxamine_fastboot_progress = {};
+    window.__dioxamine_fastboot_output = {};
+
+    window.__dioxamine_on_fastboot_output = function(opId, text) {
+        var fn = window.__dioxamine_fastboot_output[opId];
+        if (fn) fn(text || '');
+    };
 
     window.__dioxamine_on_fastboot_progress = function(opId, current, total, percentage, status) {
         var fn = window.__dioxamine_fastboot_progress[opId];
@@ -194,6 +335,26 @@
                 delete window.__dioxamine_fastboot_progress[opId];
             });
         },
+        flashFile: function(partition, path, onProgress, options) {
+            if (options && typeof options === 'object') {
+                return this._runOp(
+                    'fastbootFlashFileOptions',
+                    [partition, path, JSON.stringify(options)],
+                    { onProgress: onProgress }
+                );
+            }
+            return this._runOp('fastbootFlashFile', [partition, path], { onProgress: onProgress });
+        },
+        bootFile: function(path, onProgress, options) {
+            if (options && typeof options === 'object') {
+                return this._runOp(
+                    'fastbootBootFileOptions',
+                    [path, JSON.stringify(options)],
+                    { onProgress: onProgress }
+                );
+            }
+            return this._runOp('fastbootBootFile', [path], { onProgress: onProgress });
+        },
         boot: function(safRequestId, onProgress) {
             var opId = 'fb_' + Math.random().toString(36).slice(2) + Date.now();
             if (typeof onProgress === 'function') {
@@ -220,6 +381,49 @@
             return callNative('fastbootStageData', dataBase64, opId).finally(function() {
                 delete window.__dioxamine_fastboot_progress[opId];
             });
+        },
+        _runOp: function(method, args, callbacks) {
+            callbacks = callbacks || {};
+            var opId = 'fb_' + Math.random().toString(36).slice(2) + Date.now();
+            if (typeof callbacks.onProgress === 'function') {
+                window.__dioxamine_fastboot_progress[opId] = callbacks.onProgress;
+            }
+            if (typeof callbacks.onOutput === 'function') {
+                window.__dioxamine_fastboot_output[opId] = callbacks.onOutput;
+            }
+            return callNative(method, ...args, opId).finally(function() {
+                delete window.__dioxamine_fastboot_progress[opId];
+                delete window.__dioxamine_fastboot_output[opId];
+            });
+        },
+        exec: function(argv, options) {
+            options = options || {};
+            var payload = (typeof argv === 'string') ? argv : JSON.stringify(argv || []);
+            var nativeOptions = {
+                dryRun: !!options.dryRun,
+                chunkSize: options.chunkSize || 0
+            };
+            return this._runOp(
+                'fastbootExec',
+                [payload, JSON.stringify(nativeOptions)],
+                { onProgress: options.onProgress, onOutput: options.onOutput }
+            );
+        },
+        cancel: function() { return callNative('fastbootCancel'); },
+        stageFile: function(path, onProgress) {
+            return this._runOp('fastbootStageFile', [path], { onProgress: onProgress });
+        },
+        fetch: function(partition, destPath, onProgress) {
+            return this._runOp('fastbootFetch', [partition, destPath || ''], { onProgress: onProgress });
+        },
+        listDevices: function() { return callNative('fastbootListDevices'); },
+        selectDevice: function(id) { return callNative('fastbootSelectDevice', String(id)); },
+        connectTcp: function(host, port) {
+            return callNative('fastbootConnectTcp', String(host), port || 0);
+        },
+        disconnect: function(id) { return callNative('fastbootDisconnect', id || ''); },
+        waitForDevice: function(timeoutMs, target) {
+            return callNative('fastbootWaitForDevice', typeof timeoutMs === 'number' ? timeoutMs : 30000, target || '');
         }
     };
 
@@ -283,10 +487,108 @@
         }
     };
 
+    adb.wireless = wireless;
+
     window.dioxamine = {
         adb: adb,
         fastboot: fastboot,
         tempFile: tempFile,
+        fs: {
+            roots: function() { return callNative('fsGetRoots'); },
+            requestAccess: function() { return callNative('requestStorageAccess'); },
+            stat: function(path) { return callNative('fsStat', path); },
+            list: function(path) { return callNative('fsList', path); },
+            exists: function(path) {
+                return callNative('fsStat', path).then(function(res) { return !!res.exists; });
+            },
+            readText: function(path, maxBytes) {
+                return callNative('fsReadText', path, typeof maxBytes === 'number' ? maxBytes : 1048576);
+            },
+            writeText: function(path, text, options) {
+                options = options || {};
+                return callNative('fsWriteText', path, String(text), !!options.append);
+            },
+            readFile: function(path, options) {
+                options = options || {};
+                var chunkSize = options.chunkSize || 4194304;
+                var offset = options.offset || 0;
+                var parts = [];
+                function step() {
+                    return callNative('fsReadFile', path, offset, chunkSize).then(function(res) {
+                        if (res.bytesRead > 0) parts.push(_base64ToBytes(res.base64));
+                        offset = res.offset + res.bytesRead;
+                        if (!res.eof) return step();
+                        var total = 0;
+                        parts.forEach(function(part) { total += part.length; });
+                        var result = new Uint8Array(total);
+                        var position = 0;
+                        parts.forEach(function(part) {
+                            result.set(part, position);
+                            position += part.length;
+                        });
+                        return result;
+                    });
+                }
+                return step();
+            },
+            writeFile: function(path, data, options) {
+                options = options || {};
+                var append = !!options.append;
+                var bytes;
+                if (typeof data === 'string') {
+                    bytes = new TextEncoder().encode(data);
+                } else if (data instanceof ArrayBuffer) {
+                    bytes = new Uint8Array(data);
+                } else {
+                    bytes = data || new Uint8Array(0);
+                }
+                if (bytes.length === 0) {
+                    return callNative('fsWriteFile', path, '', append);
+                }
+                var chunkSize = 8 * 1024 * 1024;
+                var offset = 0;
+                function step() {
+                    var end = Math.min(offset + chunkSize, bytes.length);
+                    var chunk = bytes.subarray(offset, end);
+                    var isFirst = offset === 0;
+                    return callNative('fsWriteFile', path, _bytesToBase64(chunk), append || !isFirst).then(function(res) {
+                        offset = end;
+                        if (offset < bytes.length) return step();
+                        return res;
+                    });
+                }
+                return step();
+            },
+            mkdirs: function(path) { return callNative('fsMkdirs', path); },
+            delete: function(path, recursive) { return callNative('fsDelete', path, !!recursive); },
+            rename: function(sourcePath, destPath) { return callNative('fsRename', sourcePath, destPath); },
+            copy: function(sourcePath, destPath, options) {
+                return callNative('fsCopy', sourcePath, destPath, !(options && options.overwrite === false));
+            },
+            importUri: function(safRequestId, destPath) {
+                return callNative('fsImportUri', safRequestId, destPath);
+            },
+            exportUri: function(sourcePath, safRequestId) {
+                return callNative('fsExportUri', sourcePath, safRequestId);
+            }
+        },
+        archive: {
+            detect: function(path) { return callNative('archiveDetect', path); },
+            list: function(path) { return callNative('archiveList', path); },
+            inspect: function(path) { return callNative('archiveInspectFlashPackage', path); },
+            extract: function(path, destPath, options) {
+                options = options || {};
+                var payload = {
+                    entries: options.entries || [],
+                    overwrite: options.overwrite !== false
+                };
+                return callNativeWithProgress(
+                    'archiveExtract',
+                    [path, destPath, JSON.stringify(payload)],
+                    options.onProgress
+                );
+            }
+        },
         requestFilePicker: function(mode) { return callNative('requestFilePicker', mode); },
         utf8ToBase64: function(str) { return btoa(unescape(encodeURIComponent(str))); },
         base64ToUtf8: function(b64) { return decodeURIComponent(escape(atob(b64))); },
@@ -334,7 +636,7 @@
                 versionCode: 0,
                 version: "unknown",
                 appName: "Dioxamine",
-                applicationId: "io.github.rhythmcache.dioxamine"
+                applicationId: "io.github.rhythmcache.dioxamine.enhanced"
             };
         },
         getVersion: function() {
@@ -342,6 +644,9 @@
         },
         getAppVersionAsync: function() {
             return callNative('getAppVersionAsync');
+        },
+        getHostCapabilities: function() {
+            return callNative('getHostCapabilities');
         },
         getVersionAsync: function() {
             return this.getAppVersionAsync();
@@ -540,13 +845,22 @@
                     body: options.body != null ? String(options.body) : null,
                     timeoutMs: typeof options.timeoutMs === 'number' ? options.timeoutMs : 15000
                 };
+                if (options.responseType === 'base64') payload.encoding = 'base64';
                 return callNative('httpRequest', JSON.stringify(payload)).then(function(res) {
                     return {
                         status: res.status,
                         statusText: res.statusText || (res.status >= 200 && res.status < 300 ? 'OK' : 'Error'),
                         headers: res.headers || {},
                         data: res.data || '',
+                        encoding: res.encoding || 'text',
                         text: function() { return Promise.resolve(res.data || ''); },
+                        arrayBuffer: function() {
+                            if (res.encoding !== 'base64') {
+                                return Promise.reject(new Error("Response is not binary; pass { responseType: 'base64' }"));
+                            }
+                            var bytes = _base64ToBytes(res.data || '');
+                            return Promise.resolve(bytes.buffer);
+                        },
                         json: function() {
                             return new Promise(function(resolve, reject) {
                                 try {
@@ -558,6 +872,28 @@
                         }
                     };
                 });
+            },
+            download: function(url, destPath, options) {
+                options = options || {};
+                if (!url || typeof url !== 'string') {
+                    return Promise.reject(new Error("URL must be a non-empty string"));
+                }
+                var trimmed = url.trim().toLowerCase();
+                if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+                    return Promise.reject(new Error("Unsupported URL scheme. Only http:// and https:// URLs are allowed."));
+                }
+                if (!destPath || typeof destPath !== 'string') {
+                    return Promise.reject(new Error("destPath must be a non-empty absolute path"));
+                }
+                var payload = {
+                    url: url,
+                    destPath: destPath,
+                    method: options.method || 'GET',
+                    headers: options.headers || {},
+                    timeoutMs: typeof options.timeoutMs === 'number' ? options.timeoutMs : 30000,
+                    overwrite: options.overwrite !== false
+                };
+                return callNativeWithProgress('httpDownload', [JSON.stringify(payload)], options.onProgress);
             }
         }
     };

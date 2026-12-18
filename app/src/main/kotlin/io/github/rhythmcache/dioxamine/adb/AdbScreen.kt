@@ -26,6 +26,7 @@ import io.github.rhythmcache.dioxamine.R
 import io.github.rhythmcache.dioxamine.adb.builtin.BuiltInActionsTab
 import io.github.rhythmcache.dioxamine.adb.discovery.DiscoverySheet
 import io.github.rhythmcache.dioxamine.adb.discovery.QrPairingScreen
+import io.github.rhythmcache.dioxamine.adb.pairing.SelfWirelessPairingDialog
 import io.github.rhythmcache.dioxamine.adb.shell.ShellScreen
 import io.github.rhythmcache.dioxamine.core.*
 import io.github.rhythmcache.adb.AdbDeviceMode
@@ -89,6 +90,7 @@ fun DeviceConnectorCard(vm: AdbViewModel) {
     var showDiscoverySheet by remember { mutableStateOf(false) }
     var showAddTcpDialog by remember { mutableStateOf(false) }
     var showQrPairing by remember { mutableStateOf(false) }
+    var showSelfPairing by remember { mutableStateOf(false) }
 
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
@@ -156,6 +158,9 @@ fun DeviceConnectorCard(vm: AdbViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showQrPairing = true }) {
                         Icon(Icons.Filled.QrCode, contentDescription = stringResource(R.string.cd_pair_qr))
+                    }
+                    IconButton(onClick = { showSelfPairing = true }) {
+                        Icon(Icons.Filled.WifiTethering, contentDescription = stringResource(R.string.wireless_pairing_entry))
                     }
                     IconButton(onClick = { showDiscoverySheet = true }) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_add_device))
@@ -261,6 +266,10 @@ fun DeviceConnectorCard(vm: AdbViewModel) {
 
     if (showDiscoverySheet) {
         DiscoverySheet(vm, onDismiss = { showDiscoverySheet = false })
+    }
+
+    if (showSelfPairing) {
+        SelfWirelessPairingDialog(vm = vm, onDismiss = { showSelfPairing = false })
     }
 
     if (showQrPairing) {

@@ -38,6 +38,9 @@ Permissions must be grouped under their respective subkeys:
 | `adb` | **Port Reverse** | `"reverse"` | Allows binding target device ports and reversing traffic back to the host system. | `dioxamine.adb.reverseAdd()`, `dioxamine.adb.reverseRemove()` |
 | `fastboot` | **Fastboot Access** | `"fastboot"` | Full access to USB Fastboot bootloader interface (variables, raw commands, flash, boot, reboot). | `dioxamine.fastboot.*` |
 | `common` | **Network Access** | `"network"` | Allows sending HTTP/HTTPS requests to the internet, local networks, and localhost services. | `dioxamine.http.fetch()` |
+| `common` | **Host Storage** | `"storage"` | Allows reading and writing files on the host phone storage. Shared storage outside the app sandbox additionally requires the Android "All files access" grant. | `dioxamine.fs.*`, `dioxamine.http.download()`, `dioxamine.fastboot.flashFile()`, `dioxamine.fastboot.bootFile()` |
+| `common` | **Archive Extraction** | `"archive"` | Allows listing and extracting supported archive formats and inspecting factory image packages. | `dioxamine.archive.*` |
+| `common` | **Wireless Debugging Control** | `"wireless"` | Allows discovering wireless-debugging pairing/connect ports, pairing (including notification-assisted self-pairing), connecting/disconnecting, opening Developer options and requesting notification permission. Pairing codes are never stored. | `dioxamine.adb.wireless.*` |
 
 ## Permission Policies
 

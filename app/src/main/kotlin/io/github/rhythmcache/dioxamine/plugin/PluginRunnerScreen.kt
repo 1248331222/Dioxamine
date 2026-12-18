@@ -30,7 +30,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import io.github.rhythmcache.dioxamine.R
 import io.github.rhythmcache.dioxamine.adb.AdbViewModel
+import io.github.rhythmcache.dioxamine.adb.pairing.AdbPairingController
+import io.github.rhythmcache.dioxamine.adb.pairing.SelfPairingPermissionRequests
+import io.github.rhythmcache.dioxamine.adb.pairing.WirelessDiscoveryResult
+import io.github.rhythmcache.dioxamine.core.ConnectionState
 import io.github.rhythmcache.dioxamine.core.LocalDarkTheme
+import io.github.rhythmcache.dioxamine.fastboot.FastbootDevice
 import io.github.rhythmcache.dioxamine.fastboot.FastbootViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +107,104 @@ fun PluginRunnerScreen(
         manifest.permissions.allList().mapNotNull { PluginPermission.fromManifestString(it) }
     }
 
+    val deviceControls =
+        remember(vm, fastbootVm) {
+            PluginDeviceControls(
+                adbControlAvailable = true,
+                fastbootControlAvailable = fastbootVm != null,
+                listAdbDevices = {
+                    vm.devices.values.map { conn ->
+                        AdbDeviceSnapshot(
+                            id = conn.id,
+                            label = conn.label,
+                            serial = conn.uniqueId ?: conn.id.removePrefix("usb:"),
+                            transport = conn.transport.name.lowercase(),
+                            mode = conn.mode.name.lowercase(),
+                            state = when (conn.state) {
+                                is ConnectionState.Connected -> "connected"
+                                is ConnectionState.Connecting -> "connecting"
+                                is ConnectionState.Error -> "error"
+                                ConnectionState.Disconnected -> "disconnected"
+                            },
+                            model = conn.model,
+                            androidVersion = conn.androidVersion,
+                            apiLevel = conn.apiLevel,
+                        )
+                    }
+                },
+                getActiveAdbDeviceId = { vm.activeDeviceId },
+                selectAdbDevice = { id -> vm.setActiveDevice(id) },
+                disconnectAdbDevice = { id -> vm.disconnect(id ?: vm.activeDeviceId ?: "") },
+                connectAdbTcp = { host, port -> vm.connectTcpDirect(host, port) },
+                listFastbootDevices = {
+                    val activeId = fastbootVm?.connectedDeviceId
+                    val connected = fastbootVm?.isConnected == true
+                    (fastbootVm?.devices?.values ?: emptyList<FastbootDevice>()).map { device ->
+                        FastbootDeviceSnapshot(
+                            id = device.id,
+                            label = device.label,
+                            deviceName = device.deviceName,
+                            transport = device.transport.name.lowercase(),
+                            connected = connected && activeId == device.id,
+                            maxDownloadSize = device.maxDownloadSize,
+                        )
+                    }
+                },
+                getActiveFastbootDeviceId = { fastbootVm?.connectedDeviceId },
+                selectFastbootDevice = { id -> fastbootVm?.connect(id) },
+                disconnectFastbootDevice = { id ->
+                    if (id == null || id == fastbootVm?.connectedDeviceId) {
+                        fastbootVm?.closeSession()
+                    } else {
+                        fastbootVm?.forgetTcpDevice(id)
+                    }
+                },
+                connectFastbootTcp = { host, port -> fastbootVm?.connectTcp(host, port) },
+                wirelessControlAvailable = true,
+                wirelessStatus = {
+                    AdbPairingController.wirelessStatus(
+                        adbDevices = vm.devices.values.map { conn ->
+                            io.github.rhythmcache.dioxamine.adb.pairing.WirelessDeviceSnapshot(
+                                id = conn.id,
+                                state = when (conn.state) {
+                                    is ConnectionState.Connected -> "connected"
+                                    is ConnectionState.Connecting -> "connecting"
+                                    is ConnectionState.Error -> "error"
+                                    ConnectionState.Disconnected -> "disconnected"
+                                },
+                            )
+                        },
+                        activeAdbId = vm.activeDeviceId,
+                    )
+                },
+                hasNotificationPermission = { AdbPairingController.hasNotificationPermission() },
+                openWirelessSettings = { SelfPairingPermissionRequests.openDeveloperSettings(context) },
+                requestNotificationPermission = { SelfPairingPermissionRequests.requestNotification(context) },
+                connectWireless = { host, port -> vm.connectTcpDirect(host, port) },
+                disconnectWireless = { id ->
+                    val target = id?.takeIf { it.isNotBlank() } ?: vm.devices.keys.firstOrNull { key ->
+                        key.startsWith("127.0.0.1:") || key.startsWith("localhost:") ||
+                            key.startsWith("tls:127.0.0.1:") || key.startsWith("tls:localhost:")
+                    }
+                    if (target != null) vm.disconnect(target)
+                },
+                discoverWirelessPorts = { timeoutMs, includeConnect ->
+                    val list = AdbPairingController.discoverCandidates(timeoutMs, includeConnect = includeConnect)
+                    WirelessDiscoveryResult(
+                        pairingCandidates = list.filter { it.serviceType == "_adb-tls-pairing._tcp" },
+                        connectCandidates = list.filter {
+                            it.serviceType == "_adb-tls-connect._tcp" || it.deviceId == "Localhost"
+                        },
+                        pairingPort = list.firstOrNull { it.serviceType == "_adb-tls-pairing._tcp" && it.isSelf }?.port
+                            ?: list.firstOrNull { it.serviceType == "_adb-tls-pairing._tcp" }?.port,
+                        connectPort = list.firstOrNull { it.serviceType == "_adb-tls-connect._tcp" && it.isSelf }?.port
+                            ?: list.firstOrNull { it.deviceId == "Localhost" }?.port
+                            ?: list.firstOrNull { it.serviceType == "_adb-tls-connect._tcp" }?.port,
+                    )
+                },
+            )
+        }
+
     val bridge =
         remember(manifest.id, bridgeScope) {
             DioxaminePluginBridge(
@@ -115,6 +218,7 @@ fun PluginRunnerScreen(
                 getActiveFastbootDevice = {
                     fastbootVm?.connectedDeviceId?.let { id -> fastbootVm.devices[id] }
                 },
+                deviceControls = deviceControls,
                 permissionGate = permissionGate,
                 dialogGate = dialogGate,
                 safBridge = safBridge,

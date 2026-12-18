@@ -16,3 +16,7 @@ app/build/**
 app/src/main/assets/diox-agent.jar
 app/src/main/assets/dxls/
 app/src/main/assets/scrcpy-server.jar
+
+# Local ARM64 aapt2 (downloaded by scripts/fetch-aapt2-arm64.sh, not committed)
+tools/aapt2-arm64/aapt2-bin
+tools/aapt2-arm64/runtime/

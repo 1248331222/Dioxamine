@@ -213,5 +213,25 @@ class PluginManifestTest {
         val msg = result.exceptionOrNull()?.message.orEmpty()
         assertTrue(msg.contains("Invalid updateJson URL"))
     }
+
+    @Test
+    fun testWirelessPermissionParsing() {
+        assertEquals(PluginPermission.WIRELESS, PluginPermission.fromCommonString("wireless"))
+        assertNull(PluginPermission.fromAdbString("wireless"))
+        assertEquals(PluginPermission.WIRELESS, PluginPermission.fromManifestString("wireless"))
+    }
+
+    @Test
+    fun testWirelessPermissionMustBeDeclaredInCommon() {
+        val ok = parseManifest(validJson("""{"common": ["wireless"]}"""))
+        assertTrue(ok.isSuccess)
+        assertEquals(listOf("wireless"), ok.getOrThrow().permissions.allList())
+
+        val wrong = parseManifest(validJson("""{"adb": ["wireless"]}"""))
+        assertTrue(wrong.isFailure)
+        val message = wrong.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message.contains("belongs to 'common', not 'adb'"))
+        assertTrue(message.contains("move to permissions.common"))
+    }
 }
 

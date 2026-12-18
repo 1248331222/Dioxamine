@@ -63,6 +63,7 @@ class AdbClient private constructor(
             keyProvider: AdbKeyProvider = MemoryKeyProvider,
             identity: PairingIdentity? = null,
             connectTimeoutMs: Int = 10_000,
+            onSocketCreated: ((java.net.Socket) -> Unit)? = null,
         ): Result<PairingResult> {
             val resolvedIdentity = identity ?: buildPairingIdentity(keyProvider)
             val passwordBytes = pairingCode.toByteArray(Charsets.US_ASCII)
@@ -74,6 +75,7 @@ class AdbClient private constructor(
                 ourPeerInfo = ourPeerInfo,
                 identity = resolvedIdentity,
                 connectTimeoutMs = connectTimeoutMs,
+                onSocketCreated = onSocketCreated,
             )
         }
 

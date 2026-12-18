@@ -333,3 +333,234 @@ dioxamine.fastboot.setLockMode(mode: "lock" | "unlock" | "lock_critical" | "unlo
 ```javascript
 await dioxamine.fastboot.setLockMode("unlock");
 ```
+
+---
+
+## 7. Parameterized CLI Execution (`fastboot.exec`)
+
+Added in the enhanced build (applicationId `io.github.rhythmcache.dioxamine.enhanced`,
+version 0.0.10 / versionCode 10010). Plugins can pass AOSP-style flags and commands
+instead of fixed-arity bridge methods. Always feature-detect:
+
+```javascript
+if (typeof dioxamine.fastboot.exec !== 'function') {
+    throw new Error("This build does not support fastboot.exec");
+}
+```
+
+### Signature
+
+```typescript
+dioxamine.fastboot.exec(
+    argv: string[] | string,
+    options?: {
+        dryRun?: boolean,
+        chunkSize?: number,
+        onOutput?: (text: string) => void,
+        onProgress?: (p: { current: number, total: number, percentage: number, status: string }) => void
+    }
+): Promise<{
+    exitCode: number,
+    stdout: string,
+    stderr: string,
+    steps: string[],
+    warnings: string[]
+}>
+```
+
+- `argv` may be an array or a single command line (quotes and backslash escapes
+  are parsed, an optional leading `fastboot` token is ignored).
+- A device-reported `FAIL` sets `exitCode = 1` and puts the device message in
+  `stderr`; the promise still resolves so scripts can inspect the result.
+- Parser/permission/device/IO errors reject with an `Error` carrying a stable
+  `code` (see below) and a clean `message`.
+- `dryRun: true` returns the translated step list without touching the device.
+- `onOutput` streams `INFO`/step lines while the command runs.
+- All steps of one `exec` run serially under a host-side mutex.
+
+### Supported flags and commands
+
+Flags (must appear before the command, like AOSP fastboot):
+
+| Flag | Meaning |
+| :--- | :--- |
+| `-w` | Erase `userdata` and `cache` before the command (inserted as the first steps) |
+| `-s <serial>` | Select the fastboot device (see `listDevices`/`selectDevice`) |
+| `-S <size>` | Chunk limit, e.g. `-S 64M`, `-S 4M`; `0` is accepted with a warning (device max-download-size is still used) |
+| `--slot=a|b|all` | Apply slot suffix to slot-aware partitions; `all` expands to two steps |
+| `--set-active=a|b` / `-a` | Set active slot; with `-a` uses `--slot`; runs before a reboot step |
+| `--disable-verity` | Rewrite vbmeta flags bit0 before flashing |
+| `--disable-verification` | Rewrite vbmeta flags bit1 before flashing |
+| `--force` | Accepted with a warning (no extra effect in this client) |
+| `--skip-reboot` | Accepted with a warning (flash and reboot are separate commands) |
+
+Commands: `flash <partition> <file>`, `erase <partition>`,
+`format[:fs[:size]] <partition|userdata|cache|all>` (degrades to erase with a
+warning), `reboot [system|bootloader|recovery|fastboot]`,
+`reboot-bootloader`, `reboot-fastboot`, `set_active <slot>`, `getvar <name|all>`,
+`oem <args>`, `flashing <lock|unlock|lock_critical|unlock_critical|get_unlock_ability>`,
+`gsi <args>`, `delete-logical-partition <name>`,
+`create-logical-partition <name> <size>`,
+`resize-logical-partition <name> <size>`, `update-super <name>[:wipe]`,
+`snapshot-update <cancel|merge>`, `fetch <partition> <destPath>`,
+`stage <file>`, `boot <file>`, `continue`, `shutdown`.
+
+Explicitly unsupported (reject with `UNSUPPORTED_ARG`, never silently ignored):
+`flashall`, `update` (update.zip), `flash:raw`, `devices`, boot-repacking flags
+(`-b`, `-c`, `--base`, `--cmdline`, `--dtb`, `--ramdisk`, offset/page-size
+flags), host-only flags (`-p`, `-i`, `-n`, `-u`, `-l`, `--unbuffered`,
+`--fs-options`, `--wipe-and-use-fbe`), `--slot=other`, and any unknown option
+or command. The error message names the unsupported token.
+
+### Verity/vbmeta rewriting
+
+`--disable-verity` and `--disable-verification` are never sent to the device.
+Before flashing the host reads the image:
+
+1. `AVB0` magic at offset 0 means a standalone vbmeta image.
+2. `ANDR` (`ANDROID!`) means a boot-type image; if the last 64 bytes are an
+   `AVBf` footer, the footer's `vbmeta_offset` locates an embedded vbmeta header.
+3. The flags field (32-bit big-endian at structure offset 120, low byte at
+   offset 123; bit0 = disable-verity, bit1 = disable-verification) is modified
+   in a temporary copy under the app cache directory; the source file is never
+   modified.
+4. The temporary copy is flashed, then removed when the plugin session ends.
+
+Non-vbmeta images are flashed unchanged with a warning in `stderr`/`warnings`.
+
+### Example
+
+```javascript
+const result = await dioxamine.fastboot.exec(
+    "fastboot --disable-verity --disable-verification -S 64M flash vbmeta /sdcard/Download/vbmeta.img",
+    {
+        onOutput: text => console.log(text),
+        onProgress: p => console.log(`${p.percentage}% ${p.status}`)
+    }
+);
+if (result.exitCode !== 0) console.error(result.stderr);
+```
+
+For multi-command scripts call `exec` once per command, or combine several
+commands in one `argv` array; steps always run in order.
+
+---
+
+## 8. Parameterized `flashFile` / `bootFile`
+
+### `dioxamine.fastboot.flashFile(partition, path, onProgress, options?)`
+
+The old 3-argument call is unchanged. A 4th `options` object enables:
+
+```typescript
+{
+    maxChunkSize?: number | string,   // bytes or "64M"/"4M"/"512K"
+    prefixParams?: string | string[], // e.g. "--disable-verity --disable-verification" or ["--slot=a"]
+    disableVerity?: boolean,
+    disableVerification?: boolean,
+    slot?: "a" | "b" | "all",
+    force?: boolean
+}
+```
+
+`maxChunkSize` is passed to `FastbootClient.flash(..., maxChunkSize)`.
+`prefixParams`/verity flags use the same rewriting as `exec`. Unknown option
+keys or unsupported flags reject with `UNSUPPORTED_ARG`.
+
+```javascript
+await dioxamine.fastboot.flashFile("vbmeta", "/sdcard/Download/vbmeta.img",
+    p => console.log(p.percentage + "%"),
+    { prefixParams: ["--disable-verity", "--disable-verification"], maxChunkSize: "64M" }
+);
+```
+
+### `dioxamine.fastboot.bootFile(path, onProgress, options?)`
+
+```typescript
+options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string }
+```
+
+This build does **not** repack boot images. Passing any non-empty `base`,
+`cmdline`, `dtb` or `ramdisk` rejects with `UNSUPPORTED_ARG`. Plain
+`bootFile(path, onProgress)` works as before. `getHostCapabilities()` reports
+`fastboot.bootOptions: false`.
+
+---
+
+## 9. Cancel, Stage, Fetch, Capabilities
+
+- `fastboot.cancel()` — request cancellation of the operation in flight. Cancellation
+  is checked between chunks/commands; a single USB chunk already being written
+  cannot be rolled back, so reconnect may be required. The running call rejects
+  with code `CANCELLED`.
+- `fastboot.stageFile(path, onProgress)` — stage from a host path.
+- `fastboot.fetch(partition, destPath?, onProgress)` — fetch a partition into a
+  host file (omitted path → app cache temp file, path returned); large data never
+  passes through JavaScript.
+- `dioxamine.getHostCapabilities()` — async JSON describing what the host really
+  supports:
+
+```json
+{
+  "appVersionCode": 10010,
+  "appVersionName": "0.0.10",
+  "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
+  "fastboot": {
+    "exec": true, "flashOptions": true, "bootOptions": false,
+    "listDevices": true, "selectDevice": true, "connectTcp": true,
+    "disconnect": true, "waitForDevice": true, "cancel": true,
+    "stageFile": true, "fetch": true, "verityRewrite": true,
+    "supportedCommands": ["..."], "supportedFlags": ["..."]
+  },
+  "adb": { "listDevices": true, "selectDevice": true, "connectTcp": true,
+           "disconnect": true, "waitForDevice": true }
+}
+```
+
+`listDevices`/`selectDevice`/connection fields are `false` when the plugin runner
+was opened without the Fastboot view model.
+
+### Device connection management
+
+```javascript
+await dioxamine.fastboot.listDevices();
+// { supported: true, activeDeviceId, devices: [{id, serial, label, deviceName,
+//   transport, mode, state, connected, maxDownloadSize}] }
+
+await dioxamine.fastboot.selectDevice(id);
+await dioxamine.fastboot.connectTcp(host, port);
+await dioxamine.fastboot.disconnect(id);      // omit id → active/current
+await dioxamine.fastboot.waitForDevice(30000, target); // resolves device, rejects TIMEOUT
+
+await dioxamine.adb.listDevices();
+await dioxamine.adb.selectDevice(id);
+await dioxamine.adb.connectTcp(host, port);
+await dioxamine.adb.disconnect(id);
+await dioxamine.adb.waitForDevice(30000, target);
+```
+
+Fastboot supports one active session at a time: switching/selecting a device
+closes the previous connection. ADB supports multiple devices and switches the
+active client. Connection management is available when the plugin runner is
+wired to the corresponding view model (`supported: false` otherwise).
+
+### Error codes
+
+Errors are JS `Error` objects with `code` and a clean `message`:
+
+`NO_DEVICE`, `UNSUPPORTED_ARG`, `CANCELLED`, `TIMEOUT`, `PERMISSION_DENIED`,
+`FILE_NOT_FOUND`, `INVALID_ARGUMENT`, `DEVICE_FAIL`, `IO_ERROR`.
+
+---
+
+## 10. Compatibility Notes
+
+- `applicationId` changed to `io.github.rhythmcache.dioxamine.enhanced`,
+  `versionName` 0.0.10, `versionCode` 10010. The app cannot be installed over the
+  official Dioxamine; install side by side. Existing plugin data is not migrated.
+- `plugin.json` needs no new permission keys; fastboot still uses
+  `"permissions": { "fastboot": ["fastboot"] }`, host paths outside the app
+  sandbox also need `"common": ["storage"]`.
+- Old methods (`flash`, `flashFile`, `boot`, `bootFile`, `stage`, `stageData`,
+  `rawCommand`, `erase`, `reboot`, `getActiveDevice`, `get*Variable`, `fs.*`,
+  `archive.*`, `http.download`) keep their previous signatures and behaviour.

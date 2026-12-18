@@ -51,6 +51,22 @@ object LocalAdbDetector {
     }
 
     
+    /**
+     * Detects the local Android wireless-debugging TLS connect port only.
+     * Kept separate from [detect] so this wireless-only path does not cause the
+     * existing periodic local ADB prompt to appear while the user is away from
+     * the app.
+     */
+    fun detectTlsPort(): Int? {
+        val tlsPort = getSystemProperty("service.adb.tls.port")?.toIntOrNull()?.takeIf { it in 1..65535 }
+        return if (tlsPort != null && isPortOpen("127.0.0.1", tlsPort, 120)) {
+            AppLogger.i(TAG, "Detected local wireless ADB on port $tlsPort via service.adb.tls.port")
+            tlsPort
+        } else {
+            null
+        }
+    }
+
     private fun getSystemProperty(key: String): String? {
         return try {
             val systemProperties: Class<*> = Class.forName("android.os.SystemProperties")

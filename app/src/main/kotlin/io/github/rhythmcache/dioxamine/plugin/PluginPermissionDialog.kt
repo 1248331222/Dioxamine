@@ -12,10 +12,13 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.SyncAlt
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,7 +45,10 @@ fun pluginPermissionDescription(permission: PluginPermission): String =
         PluginPermission.FORWARD -> stringResource(R.string.plugin_perm_forward)
         PluginPermission.REVERSE -> stringResource(R.string.plugin_perm_reverse)
         PluginPermission.NETWORK -> stringResource(R.string.plugin_perm_network)
+        PluginPermission.STORAGE -> stringResource(R.string.plugin_perm_storage)
+        PluginPermission.ARCHIVE -> stringResource(R.string.plugin_perm_archive)
         PluginPermission.FASTBOOT -> stringResource(R.string.plugin_perm_fastboot)
+        PluginPermission.WIRELESS -> stringResource(R.string.plugin_perm_wireless)
     }
 
 fun pluginPermissionIcon(permission: PluginPermission): ImageVector =
@@ -54,7 +60,10 @@ fun pluginPermissionIcon(permission: PluginPermission): ImageVector =
         PluginPermission.FORWARD -> Icons.Outlined.SyncAlt
         PluginPermission.REVERSE -> Icons.Outlined.SwapHoriz
         PluginPermission.NETWORK -> Icons.Outlined.Language
+        PluginPermission.STORAGE -> Icons.Outlined.Storage
+        PluginPermission.ARCHIVE -> Icons.Outlined.Unarchive
         PluginPermission.FASTBOOT -> Icons.Outlined.FlashOn
+        PluginPermission.WIRELESS -> Icons.Outlined.Wifi
     }
 
 @Composable

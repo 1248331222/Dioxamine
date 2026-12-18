@@ -7,5 +7,6 @@ class DioxamineApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
+        io.github.rhythmcache.dioxamine.adb.pairing.AdbPairingController.init(this)
     }
 }

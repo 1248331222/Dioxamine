@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import io.github.rhythmcache.dioxamine.adb.discovery.LocalAdbDetector
 import io.github.rhythmcache.dioxamine.adb.discovery.LocalAdbTarget
+import io.github.rhythmcache.dioxamine.adb.pairing.AdbPairingController
 import io.github.rhythmcache.dioxamine.scrcpy.ScrcpyDiscoveryCache
 import java.io.File
 
@@ -93,6 +94,18 @@ class AdbViewModel(
             }
         }
 
+        context?.let { AdbPairingController.init(it) }
+        // Connect to the local wireless-debugging endpoint after a notification pairing session.
+        viewModelScope.launch(Dispatchers.IO) {
+            AdbPairingController.connectRequest.collect { request ->
+                if (request != null) {
+                    withContext(Dispatchers.Main) {
+                        connectTcpDirect(request.first, request.second)
+                    }
+                    AdbPairingController.consumeConnectRequest(request)
+                }
+            }
+        }
         // background connection health monitor (every 5s)
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {

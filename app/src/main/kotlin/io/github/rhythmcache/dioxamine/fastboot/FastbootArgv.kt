@@ -1,0 +1,787 @@
+package io.github.rhythmcache.dioxamine.fastboot
+
+/**
+ * Error raised while parsing or executing a plugin fastboot command.
+ * [code] is stable and exposed to JavaScript as `error.code`.
+ */
+class FastbootExecException(
+    val code: String,
+    message: String,
+    val detail: String? = null,
+) : Exception(message)
+
+/** Stable error codes for the plugin fastboot bridge. */
+object FastbootExecCodes {
+    const val NO_DEVICE = "NO_DEVICE"
+    const val UNSUPPORTED_ARG = "UNSUPPORTED_ARG"
+    const val CANCELLED = "CANCELLED"
+    const val TIMEOUT = "TIMEOUT"
+    const val PERMISSION_DENIED = "PERMISSION_DENIED"
+    const val FILE_NOT_FOUND = "FILE_NOT_FOUND"
+    const val INVALID_ARGUMENT = "INVALID_ARGUMENT"
+    const val DEVICE_FAIL = "DEVICE_FAIL"
+    const val IO_ERROR = "IO_ERROR"
+}
+
+enum class FastbootStepCommand(val command: String) {
+    FLASH("flash"),
+    ERASE("erase"),
+    REBOOT("reboot"),
+    SET_ACTIVE("set_active"),
+    GETVAR("getvar"),
+    OEM("oem"),
+    FLASHING("flashing"),
+    GSI("gsi"),
+    DELETE_LOGICAL_PARTITION("delete-logical-partition"),
+    CREATE_LOGICAL_PARTITION("create-logical-partition"),
+    RESIZE_LOGICAL_PARTITION("resize-logical-partition"),
+    UPDATE_SUPER("update-super"),
+    SNAPSHOT_UPDATE("snapshot-update"),
+    FETCH("fetch"),
+    STAGE("stage"),
+    BOOT("boot"),
+    CONTINUE("continue"),
+    SHUTDOWN("shutdown"),
+}
+
+/** A single translated fastboot operation. */
+sealed class FastbootStep {
+    abstract val command: FastbootStepCommand
+
+    data class Flash(
+        val partition: String,
+        val file: String,
+        val disableVerity: Boolean = false,
+        val disableVerification: Boolean = false,
+        val force: Boolean = false,
+    ) : FastbootStep() {
+        override val command = FastbootStepCommand.FLASH
+    }
+
+    /** [format] marks the compatibility fallback for the unsupported `format` command. */
+    data class Erase(
+        val partition: String,
+        val format: Boolean = false,
+    ) : FastbootStep() {
+        override val command = FastbootStepCommand.ERASE
+    }
+
+    data class Reboot(val target: String) : FastbootStep() {
+        override val command = FastbootStepCommand.REBOOT
+    }
+
+    data class SetActive(val slot: String) : FastbootStep() {
+        override val command = FastbootStepCommand.SET_ACTIVE
+    }
+
+    data class GetVar(val name: String) : FastbootStep() {
+        override val command = FastbootStepCommand.GETVAR
+    }
+
+    data class Oem(val args: String) : FastbootStep() {
+        override val command = FastbootStepCommand.OEM
+    }
+
+    data class Flashing(val arg: String) : FastbootStep() {
+        override val command = FastbootStepCommand.FLASHING
+    }
+
+    data class Gsi(val args: String) : FastbootStep() {
+        override val command = FastbootStepCommand.GSI
+    }
+
+    data class DeleteLogicalPartition(val name: String) : FastbootStep() {
+        override val command = FastbootStepCommand.DELETE_LOGICAL_PARTITION
+    }
+
+    data class CreateLogicalPartition(val name: String, val size: Long) : FastbootStep() {
+        override val command = FastbootStepCommand.CREATE_LOGICAL_PARTITION
+    }
+
+    data class ResizeLogicalPartition(val name: String, val size: Long) : FastbootStep() {
+        override val command = FastbootStepCommand.RESIZE_LOGICAL_PARTITION
+    }
+
+    data class UpdateSuper(val name: String, val wipe: Boolean) : FastbootStep() {
+        override val command = FastbootStepCommand.UPDATE_SUPER
+    }
+
+    data class SnapshotUpdate(val arg: String) : FastbootStep() {
+        override val command = FastbootStepCommand.SNAPSHOT_UPDATE
+    }
+
+    data class Fetch(val partition: String, val file: String?) : FastbootStep() {
+        override val command = FastbootStepCommand.FETCH
+    }
+
+    data class Stage(val file: String) : FastbootStep() {
+        override val command = FastbootStepCommand.STAGE
+    }
+
+    data class Boot(val file: String) : FastbootStep() {
+        override val command = FastbootStepCommand.BOOT
+    }
+
+    object Continue : FastbootStep() {
+        override val command = FastbootStepCommand.CONTINUE
+    }
+
+    object Shutdown : FastbootStep() {
+        override val command = FastbootStepCommand.SHUTDOWN
+    }
+}
+
+/** Parsed prefix flags shared by `fastboot.exec` and `flashFile` options. */
+data class FastbootFlags(
+    val slot: String? = null,
+    val chunkSize: Long? = null,
+    val serial: String? = null,
+    val wipe: Boolean = false,
+    val disableVerity: Boolean = false,
+    val disableVerification: Boolean = false,
+    val force: Boolean = false,
+    val setActive: Boolean = false,
+    val setActiveValue: String? = null,
+    val warnings: List<String> = emptyList(),
+)
+
+/** Parsed plan for one `fastboot.exec` invocation. */
+data class FastbootPlan(
+    val steps: List<FastbootStep>,
+    val slot: String? = null,
+    val chunkSize: Long? = null,
+    val serial: String? = null,
+    val warnings: List<String> = emptyList(),
+)
+
+/**
+ * Tokenizes and translates AOSP-style fastboot command lines into [FastbootPlan]s.
+ * Pure Kotlin: no Android or device dependency, safe to unit test.
+ */
+object FastbootArgvParser {
+    val SUPPORTED_COMMANDS: List<String> =
+        FastbootStepCommand.entries.map { it.command }
+
+    val SUPPORTED_FLAGS: List<String> =
+        listOf(
+            "-w",
+            "-s <serial>",
+            "-S <size>",
+            "--slot=a|b|all|other",
+            "--set-active[=a|b]",
+            "--disable-verity",
+            "--disable-verification",
+            "--force",
+            "--skip-reboot",
+            "-a",
+        )
+
+    private val KNOWN_COMMAND_NAMES: Set<String> =
+        SUPPORTED_COMMANDS.toSet() + setOf("format", "reboot-bootloader", "reboot-fastboot")
+
+    private val SLOT_SENSITIVE_FALLBACK =
+        setOf(
+            "boot",
+            "init_boot",
+            "vendor_boot",
+            "dtbo",
+            "vbmeta",
+            "vbmeta_system",
+            "vbmeta_vendor",
+            "recovery",
+            "super",
+            "system",
+            "system_ext",
+            "vendor",
+            "product",
+            "odm",
+            "vendor_dlkm",
+            "system_dlkm",
+            "odm_dlkm",
+        )
+
+    private val BOOT_ONLY_FLAGS =
+        setOf(
+            "-b",
+            "-c",
+            "--base",
+            "--cmdline",
+            "--dtb",
+            "--ramdisk",
+            "--kernel-offset",
+            "--ramdisk-offset",
+            "--tags-offset",
+            "--page-size",
+        )
+
+    private val PC_ONLY_FLAGS =
+        setOf("-p", "-i", "-n", "-u", "-l", "--unbuffered", "--fs-options", "--wipe-and-use-fbe")
+
+    fun tokenize(input: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        var quote: Char? = null
+        var hasToken = false
+        var i = 0
+        while (i < input.length) {
+            val c = input[i]
+            when {
+                quote != null -> {
+                    when {
+                        c == quote -> {
+                            quote = null
+                            i++
+                        }
+                        c == '\\' && quote == '"' && i + 1 < input.length -> {
+                            current.append(input[i + 1])
+                            i += 2
+                        }
+                        else -> {
+                            current.append(c)
+                            i++
+                        }
+                    }
+                }
+                c == '\'' || c == '"' -> {
+                    quote = c
+                    hasToken = true
+                    i++
+                }
+                c == '\\' && i + 1 < input.length -> {
+                    current.append(input[i + 1])
+                    hasToken = true
+                    i += 2
+                }
+                c.isWhitespace() -> {
+                    if (hasToken) {
+                        tokens.add(current.toString())
+                        current.clear()
+                        hasToken = false
+                    }
+                    i++
+                }
+                else -> {
+                    current.append(c)
+                    hasToken = true
+                    i++
+                }
+            }
+        }
+        if (quote != null) {
+            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Unterminated quote in fastboot command")
+        }
+        if (hasToken) {
+            tokens.add(current.toString())
+        }
+        return tokens
+    }
+
+    fun parse(input: String): FastbootPlan {
+        val tokens = tokenize(input)
+        // CLI users often paste the full line, including the "fastboot" program name.
+        return if (tokens.isNotEmpty() && tokens.first().equals("fastboot", ignoreCase = true)) {
+            parse(tokens.drop(1))
+        } else {
+            parse(tokens)
+        }
+    }
+
+    /**
+     * Parses only leading flags. Returns the flags and the index of the first
+     * non-flag token. Used by `flashFile`/`bootFile` options.
+     */
+    fun parseLeadingFlags(argv: List<String>): Pair<FastbootFlags, Int> {
+        var slot: String? = null
+        var chunkSize: Long? = null
+        var serial: String? = null
+        var wipe = false
+        var disableVerity = false
+        var disableVerification = false
+        var force = false
+        var setActive = false
+        var setActiveValue: String? = null
+        val warnings = mutableListOf<String>()
+        var i = 0
+
+        while (i < argv.size) {
+            val token = argv[i]
+            if (token == "--") {
+                i++
+                break
+            }
+            if (!token.startsWith("-") || token == "-") break
+            i++
+
+            fun valueFor(option: String, inline: String?): String {
+                if (inline != null) {
+                    if (inline.isEmpty()) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.INVALID_ARGUMENT,
+                            "Option $option requires a non-empty value",
+                        )
+                    }
+                    return inline
+                }
+                if (i >= argv.size) {
+                    throw FastbootExecException(
+                        FastbootExecCodes.INVALID_ARGUMENT,
+                        "Option $option requires a value",
+                    )
+                }
+                return argv[i++]
+            }
+
+            when {
+                token.startsWith("--") -> {
+                    val eq = token.indexOf('=')
+                    val name = if (eq >= 0) token.substring(0, eq) else token
+                    val inline = if (eq >= 0) token.substring(eq + 1) else null
+                    if (BOOT_ONLY_FLAGS.contains(name)) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.UNSUPPORTED_ARG,
+                            "Unsupported fastboot option '$name': boot image repacking is not supported",
+                        )
+                    }
+                    if (PC_ONLY_FLAGS.contains(name)) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.UNSUPPORTED_ARG,
+                            "Unsupported fastboot option '$name': not applicable on an Android host",
+                        )
+                    }
+                    when (name) {
+                        "--slot" -> {
+                            val value = valueFor(name, inline).lowercase()
+                            if (value == "other") {
+                                throw FastbootExecException(
+                                    FastbootExecCodes.UNSUPPORTED_ARG,
+                                    "--slot=other is not supported: the active slot cannot be resolved reliably",
+                                )
+                            }
+                            if (value !in setOf("a", "b", "all")) {
+                                throw FastbootExecException(
+                                    FastbootExecCodes.INVALID_ARGUMENT,
+                                    "Invalid --slot suffix '$value'; expected a, b or all",
+                                )
+                            }
+                            slot = value
+                        }
+                        "--set-active" -> {
+                            setActive = true
+                            if (inline != null) {
+                                if (inline.isEmpty()) {
+                                    throw FastbootExecException(
+                                        FastbootExecCodes.INVALID_ARGUMENT,
+                                        "--set-active requires a slot suffix (a or b) or --slot",
+                                    )
+                                }
+                                setActiveValue = inline.lowercase()
+                            }
+                        }
+                        "--disable-verity" -> {
+                            requireNoValue(name, inline)
+                            disableVerity = true
+                        }
+                        "--disable-verification" -> {
+                            requireNoValue(name, inline)
+                            disableVerification = true
+                        }
+                        "--force" -> {
+                            requireNoValue(name, inline)
+                            force = true
+                            warnings += "--force is accepted and has no additional effect in this client"
+                        }
+                        "--skip-reboot" -> {
+                            requireNoValue(name, inline)
+                            warnings += "--skip-reboot has no additional effect because flash and reboot are separate commands"
+                        }
+                        else ->
+                            throw FastbootExecException(
+                                FastbootExecCodes.UNSUPPORTED_ARG,
+                                "Unsupported fastboot option '$name'",
+                            )
+                    }
+                }
+                token.startsWith("-S") -> {
+                    val inline = token.substring(2).ifEmpty { null }
+                    val raw = valueFor("-S", inline)
+                    val parsed = parseSize(raw)
+                    if (parsed == 0L) {
+                        chunkSize = null
+                        warnings += "-S 0 disables chunk splitting in AOSP fastboot; this client always uses the device max-download-size"
+                    } else {
+                        chunkSize = parsed
+                    }
+                }
+                token.startsWith("-s") -> {
+                    val inline = token.substring(2).ifEmpty { null }
+                    val value = valueFor("-s", inline)
+                    if (value.isBlank()) {
+                        throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "-s requires a device serial")
+                    }
+                    serial = value
+                }
+                token == "-w" -> wipe = true
+                token == "-a" -> setActive = true
+                else -> {
+                    if (BOOT_ONLY_FLAGS.contains(token)) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.UNSUPPORTED_ARG,
+                            "Unsupported fastboot option '$token': boot image repacking is not supported",
+                        )
+                    }
+                    if (PC_ONLY_FLAGS.contains(token)) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.UNSUPPORTED_ARG,
+                            "Unsupported fastboot option '$token': not applicable on an Android host",
+                        )
+                    }
+                    throw FastbootExecException(
+                        FastbootExecCodes.UNSUPPORTED_ARG,
+                        "Unsupported fastboot option '$token'",
+                    )
+                }
+            }
+        }
+
+        return FastbootFlags(
+            slot = slot,
+            chunkSize = chunkSize,
+            serial = serial,
+            wipe = wipe,
+            disableVerity = disableVerity,
+            disableVerification = disableVerification,
+            force = force,
+            setActive = setActive,
+            setActiveValue = setActiveValue,
+            warnings = warnings,
+        ) to i
+    }
+
+    fun parse(argv: List<String>): FastbootPlan {
+        if (argv.isEmpty()) {
+            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "No fastboot command specified")
+        }
+
+        val (flags, startIndex) = parseLeadingFlags(argv)
+        val steps = mutableListOf<FastbootStep>()
+        val warnings = flags.warnings.toMutableList()
+        var i = startIndex
+
+        fun nextArg(command: String): String {
+            if (i >= argv.size) {
+                throw FastbootExecException(
+                    FastbootExecCodes.INVALID_ARGUMENT,
+                    "Missing argument for '$command'",
+                )
+            }
+            val value = argv[i]
+            if (value.startsWith("-") && value != "-") {
+                if (value in BOOT_ONLY_FLAGS || value.startsWith("--dtb") || value.startsWith("--ramdisk") ||
+                    value.startsWith("--base") || value.startsWith("--cmdline")
+                ) {
+                    throw FastbootExecException(
+                        FastbootExecCodes.UNSUPPORTED_ARG,
+                        "Unsupported fastboot option '$value': boot image repacking is not supported",
+                    )
+                }
+                throw FastbootExecException(
+                    FastbootExecCodes.UNSUPPORTED_ARG,
+                    "Option '$value' must be placed before the command",
+                )
+            }
+            i++
+            return value
+        }
+
+        while (i < argv.size) {
+            val rawCommand = argv[i++]
+            if (rawCommand.startsWith("-") && rawCommand != "-") {
+                throw FastbootExecException(
+                    FastbootExecCodes.UNSUPPORTED_ARG,
+                    "Option '$rawCommand' must be placed before the command",
+                )
+            }
+            val command = rawCommand.lowercase()
+            val baseCommand =
+                when {
+                    command.startsWith("format") -> "format"
+                    command.startsWith("flash:") -> "flash:raw"
+                    else -> command
+                }
+            when {
+                baseCommand == "flash:raw" ->
+                    throw FastbootExecException(
+                        FastbootExecCodes.UNSUPPORTED_ARG,
+                        "Unsupported command '$rawCommand': boot image generation is not supported",
+                    )
+                baseCommand == "flash" -> {
+                    val partition = nextArg("flash")
+                    val file = nextArg("flash")
+                    steps += FastbootStep.Flash(
+                        partition = partition,
+                        file = file,
+                        disableVerity = flags.disableVerity,
+                        disableVerification = flags.disableVerification,
+                        force = flags.force,
+                    )
+                }
+                baseCommand == "erase" -> {
+                    steps += FastbootStep.Erase(nextArg("erase"))
+                }
+                baseCommand == "format" -> {
+                    val partition = nextArg(rawCommand)
+                    if (rawCommand.contains(':')) {
+                        warnings += "format filesystem/size options in '$rawCommand' are ignored; format degrades to erase"
+                    }
+                    warnings += "format is not supported by this client; erasing partition instead"
+                    if (partition.equals("all", ignoreCase = true)) {
+                        steps += FastbootStep.Erase("userdata", format = true)
+                        steps += FastbootStep.Erase("cache", format = true)
+                    } else {
+                        steps += FastbootStep.Erase(partition, format = true)
+                    }
+                }
+                command == "reboot" -> {
+                    var target = "system"
+                    if (i < argv.size) {
+                        val candidate = argv[i]
+                        if (!candidate.startsWith("-") && !KNOWN_COMMAND_NAMES.contains(candidate.lowercase())) {
+                            target = candidate
+                            i++
+                        }
+                    }
+                    steps += FastbootStep.Reboot(target)
+                }
+                command == "reboot-bootloader" -> steps += FastbootStep.Reboot("bootloader")
+                command == "reboot-fastboot" -> steps += FastbootStep.Reboot("fastboot")
+                command == "set_active" -> {
+                    steps += FastbootStep.SetActive(nextArg("set_active").lowercase())
+                }
+                command == "getvar" -> {
+                    steps += FastbootStep.GetVar(nextArg("getvar"))
+                }
+                command == "oem" -> {
+                    if (i >= argv.size) {
+                        throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Missing arguments for 'oem'")
+                    }
+                    val args = argv.subList(i, argv.size).joinToString(" ")
+                    i = argv.size
+                    steps += FastbootStep.Oem(args)
+                }
+                command == "gsi" -> {
+                    if (i >= argv.size) {
+                        throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Missing arguments for 'gsi'")
+                    }
+                    val args = argv.subList(i, argv.size).joinToString(" ")
+                    i = argv.size
+                    steps += FastbootStep.Gsi(args)
+                }
+                command == "flashing" -> {
+                    val arg = nextArg("flashing").lowercase()
+                    if (arg !in setOf("lock", "unlock", "lock_critical", "unlock_critical", "get_unlock_ability")) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.UNSUPPORTED_ARG,
+                            "Unsupported 'flashing' argument '$arg'",
+                        )
+                    }
+                    steps += FastbootStep.Flashing(arg)
+                }
+                command == "delete-logical-partition" -> {
+                    steps += FastbootStep.DeleteLogicalPartition(nextArg("delete-logical-partition"))
+                }
+                command == "create-logical-partition" -> {
+                    val name = nextArg("create-logical-partition")
+                    val size = parseSize(nextArg("create-logical-partition"))
+                    steps += FastbootStep.CreateLogicalPartition(name, size)
+                }
+                command == "resize-logical-partition" -> {
+                    val name = nextArg("resize-logical-partition")
+                    val size = parseSize(nextArg("resize-logical-partition"))
+                    steps += FastbootStep.ResizeLogicalPartition(name, size)
+                }
+                command == "update-super" -> {
+                    val spec = nextArg("update-super")
+                    val idx = spec.indexOf(':')
+                    if (idx < 0) {
+                        if (spec.isBlank()) {
+                            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "update-super requires a partition name")
+                        }
+                        steps += FastbootStep.UpdateSuper(spec, wipe = false)
+                    } else {
+                        val name = spec.substring(0, idx)
+                        val suffix = spec.substring(idx + 1).lowercase()
+                        if (suffix != "wipe") {
+                            throw FastbootExecException(
+                                FastbootExecCodes.INVALID_ARGUMENT,
+                                "Invalid update-super option '$suffix'; expected ':wipe'",
+                            )
+                        }
+                        if (name.isEmpty()) {
+                            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "update-super requires a partition name")
+                        }
+                        steps += FastbootStep.UpdateSuper(name, wipe = true)
+                    }
+                }
+                command == "snapshot-update" -> {
+                    val arg = nextArg("snapshot-update").lowercase()
+                    if (arg != "cancel" && arg != "merge") {
+                        throw FastbootExecException(
+                            FastbootExecCodes.INVALID_ARGUMENT,
+                            "Invalid snapshot-update argument '$arg'; expected cancel or merge",
+                        )
+                    }
+                    steps += FastbootStep.SnapshotUpdate(arg)
+                }
+                command == "fetch" -> {
+                    val partition = nextArg("fetch")
+                    var file: String? = null
+                    if (i < argv.size) {
+                        val candidate = argv[i]
+                        if (!candidate.startsWith("-") && !KNOWN_COMMAND_NAMES.contains(candidate.lowercase())) {
+                            file = candidate
+                            i++
+                        }
+                    }
+                    steps += FastbootStep.Fetch(partition, file)
+                }
+                command == "stage" -> steps += FastbootStep.Stage(nextArg("stage"))
+                command == "boot" -> steps += FastbootStep.Boot(nextArg("boot"))
+                command == "continue" -> steps += FastbootStep.Continue
+                command == "shutdown" -> steps += FastbootStep.Shutdown
+                command == "flashall" || command == "update" ->
+                    throw FastbootExecException(
+                        FastbootExecCodes.UNSUPPORTED_ARG,
+                        "Unsupported command '$rawCommand': update.zip / flashall handling is not supported",
+                    )
+                command == "devices" ->
+                    throw FastbootExecException(
+                        FastbootExecCodes.UNSUPPORTED_ARG,
+                        "Unsupported command 'devices': use dioxamine.fastboot.listDevices()",
+                    )
+                else ->
+                    throw FastbootExecException(
+                        FastbootExecCodes.UNSUPPORTED_ARG,
+                        "Unsupported fastboot command '$rawCommand'",
+                    )
+            }
+        }
+
+        if (flags.wipe) {
+            steps.add(0, FastbootStep.Erase("userdata"))
+            steps.add(1, FastbootStep.Erase("cache"))
+        }
+
+        if (flags.setActive) {
+            val suffix =
+                flags.setActiveValue
+                    ?: when (flags.slot) {
+                        "a", "b" -> flags.slot
+                        else -> throw FastbootExecException(
+                            FastbootExecCodes.INVALID_ARGUMENT,
+                            "--set-active requires a slot suffix (a or b), for example --set-active=a",
+                        )
+                    }
+            if (suffix == "all" || suffix == "other" || suffix.isEmpty()) {
+                throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Invalid --set-active suffix '$suffix'")
+            }
+            val setActiveStep = FastbootStep.SetActive(suffix)
+            val firstReboot = steps.indexOfFirst { it is FastbootStep.Reboot }
+            if (firstReboot >= 0) {
+                steps.add(firstReboot, setActiveStep)
+            } else {
+                steps.add(setActiveStep)
+            }
+        }
+
+        if (steps.isEmpty()) {
+            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "No fastboot command specified")
+        }
+
+        val expanded =
+            if (flags.slot == null) {
+                steps
+            } else {
+                val slot = flags.slot
+                val out = mutableListOf<FastbootStep>()
+                steps.forEach { step ->
+                    when (step) {
+                        is FastbootStep.Flash -> applySlot(step.partition, slot).forEach { out += step.copy(partition = it) }
+                        is FastbootStep.Erase -> applySlot(step.partition, slot).forEach { out += step.copy(partition = it) }
+                        is FastbootStep.CreateLogicalPartition -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
+                        is FastbootStep.DeleteLogicalPartition -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
+                        is FastbootStep.ResizeLogicalPartition -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
+                        is FastbootStep.UpdateSuper -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
+                        else -> out += step
+                    }
+                }
+                out
+            }
+
+        return FastbootPlan(
+            steps = expanded,
+            slot = flags.slot,
+            chunkSize = flags.chunkSize,
+            serial = flags.serial,
+            warnings = warnings,
+        )
+    }
+
+    fun parseSize(raw: String): Long {
+        val text = raw.trim()
+        if (text.isEmpty()) {
+            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Empty size value")
+        }
+        val last = text.last().uppercaseChar()
+        val multiplier =
+            when (last) {
+                'K' -> 1024L
+                'M' -> 1024L * 1024L
+                'G' -> 1024L * 1024L * 1024L
+                else -> 1L
+            }
+        val number = if (multiplier == 1L) text else text.substring(0, text.length - 1)
+        val value =
+            number.toLongOrNull()
+                ?: throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Invalid size '$raw'")
+        if (value < 0) {
+            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Size cannot be negative: '$raw'")
+        }
+        if (multiplier > 1 && value > Long.MAX_VALUE / multiplier) {
+            throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Size is too large: '$raw'")
+        }
+        return value * multiplier
+    }
+
+    fun isKnownCommand(token: String): Boolean = KNOWN_COMMAND_NAMES.contains(token.lowercase())
+
+    fun applySlot(partition: String, slot: String?): List<String> {
+        if (slot == null) return listOf(partition)
+        if (slot == "other") {
+            throw FastbootExecException(FastbootExecCodes.UNSUPPORTED_ARG, "--slot=other is not supported")
+        }
+        if (!fallbackHasSlot(partition)) return listOf(partition)
+        val (base, _) = stripSlotSuffix(partition)
+        return if (slot == "all") listOf("${base}_a", "${base}_b") else listOf("${base}_$slot")
+    }
+
+    fun fallbackHasSlot(partition: String): Boolean {
+        val base = stripSlotSuffix(partition).first
+        return SLOT_SENSITIVE_FALLBACK.contains(base)
+    }
+
+    fun stripSlotSuffix(partition: String): Pair<String, String?> =
+        when {
+            partition.endsWith("_a") -> partition.dropLast(2) to "a"
+            partition.endsWith("_b") -> partition.dropLast(2) to "b"
+            else -> partition to null
+        }
+
+    private fun requireNoValue(option: String, inline: String?) {
+        if (inline != null) {
+            throw FastbootExecException(
+                FastbootExecCodes.INVALID_ARGUMENT,
+                "Option $option does not take a value",
+            )
+        }
+    }
+}

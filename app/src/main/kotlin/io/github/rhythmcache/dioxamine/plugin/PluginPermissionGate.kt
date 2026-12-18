@@ -15,7 +15,10 @@ enum class PluginPermission {
     FORWARD,
     REVERSE,
     NETWORK,
-    FASTBOOT;
+    STORAGE,
+    ARCHIVE,
+    FASTBOOT,
+    WIRELESS;
 
     companion object {
         fun fromAdbString(s: String): PluginPermission? =
@@ -32,6 +35,9 @@ enum class PluginPermission {
         fun fromCommonString(s: String): PluginPermission? =
             when (s.lowercase().trim()) {
                 "network", "internet" -> NETWORK
+                "storage", "files", "all_files", "storage.full" -> STORAGE
+                "archive", "extract", "unzip" -> ARCHIVE
+                "wireless", "adb.wireless", "wifi_debugging", "pairing" -> WIRELESS
                 else -> null
             }
 

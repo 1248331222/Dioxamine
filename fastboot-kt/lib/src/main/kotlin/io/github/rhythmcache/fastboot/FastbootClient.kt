@@ -461,6 +461,9 @@ class FastbootClient(
         onInfo: ((String) -> Unit)? = null,
     ): FastbootResult = connection.rawCommand(cmd, onInfo = onInfo)
 
+    /** Requests cancellation of the operation currently in flight. */
+    fun cancelCurrentOperation() = connection.cancelCurrentOperation()
+
     /** Blocks until the device disconnects */
     fun waitForDisconnect() = connection.waitForDisconnect()
 

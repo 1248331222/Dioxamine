@@ -17,7 +17,26 @@ class FastbootConnection(
     @Volatile
     private var closed = false
 
+    @Volatile
+    private var cancelRequested = false
+
     val isClosed: Boolean get() = closed
+
+    /** Requests cancellation of the operation currently in flight. */
+    fun cancelCurrentOperation() {
+        cancelRequested = true
+    }
+
+    private fun resetCancelLocked() {
+        cancelRequested = false
+    }
+
+    private fun checkCancelled() {
+        if (cancelRequested) {
+            cancelRequested = false
+            throw FastbootException.Cancelled()
+        }
+    }
 
     suspend fun rawCommand(
         cmd: String,
@@ -26,17 +45,22 @@ class FastbootConnection(
     ): FastbootResult =
         mutex.withLock {
             withContext(Dispatchers.IO) {
+                checkCancelled()
                 writeCommand(cmd)
                 val infoLines = mutableListOf<String>()
                 val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
                 while (true) {
+                    checkCancelled()
                     when (val resp = readOneResponse(buf)) {
                         is RawResponse.Info -> {
                             onInfo?.invoke(resp.message)
                             infoLines += resp.message
                         }
                         is RawResponse.Text -> onText?.invoke(resp.message)
-                        is RawResponse.Okay -> return@withContext FastbootResult(resp.message, infoLines)
+                        is RawResponse.Okay -> {
+                            resetCancelLocked()
+                            return@withContext FastbootResult(resp.message, infoLines)
+                        }
                         is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
                         is RawResponse.Data -> throw FastbootException.Protocol(
                             "Unexpected DATA response in rawCommand (no data phase handler)",
@@ -65,6 +89,7 @@ class FastbootConnection(
         }
         return mutex.withLock {
             withContext(Dispatchers.IO) {
+                checkCancelled()
                 writeCommand(Commands.download(size))
                 val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
                 when (val resp = readOneResponse(buf)) {
@@ -73,7 +98,10 @@ class FastbootConnection(
                     else -> throw FastbootException.Protocol("Expected DATA response to download")
                 }
                 sendChunked(size, source, chunkSize, onProgress)
-                readTerminalLocked(buf)
+                checkCancelled()
+                val terminal = readTerminalLocked(buf)
+                resetCancelLocked()
+                terminal
             }
         }
     }
@@ -89,6 +117,7 @@ class FastbootConnection(
     ): FastbootResult =
         mutex.withLock {
             withContext(Dispatchers.IO) {
+                checkCancelled()
                 writeCommand(cmd)
                 val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
                 val size =
@@ -101,7 +130,10 @@ class FastbootConnection(
                     throw FastbootException.Protocol("$cmd request failed, device reports $size bytes available")
                 }
                 recvChunked(size, chunkSize, sink, onProgress)
-                readTerminalLocked(buf)
+                checkCancelled()
+                val terminal = readTerminalLocked(buf)
+                resetCancelLocked()
+                terminal
             }
         }
 
@@ -114,6 +146,7 @@ class FastbootConnection(
         val chunk = ByteArray(chunkSize)
         var received = 0L
         while (received < size) {
+            checkCancelled()
             val want = minOf(chunkSize.toLong(), size - received).toInt()
             val n =
                 try {
@@ -197,6 +230,7 @@ class FastbootConnection(
         val chunk = ByteArray(chunkSize)
         var sent = 0L
         while (sent < total) {
+            checkCancelled()
             val want = minOf(chunkSize.toLong(), total - sent).toInt()
             val n = source(sent, chunk, 0, want)
             if (n <= 0) throw FastbootException.Io("Source produced no data at offset $sent")

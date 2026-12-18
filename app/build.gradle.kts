@@ -34,11 +34,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.rhythmcache.dioxamine"
+        applicationId = "io.github.rhythmcache.dioxamine.enhanced"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10006
-        versionName = "0.0.6"
+        versionCode = 10010
+        versionName = "0.0.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {

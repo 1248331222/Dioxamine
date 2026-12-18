@@ -10,4 +10,6 @@ sealed class FastbootException(message: String, cause: Throwable? = null) : Exce
     class Timeout(message: String = "fastboot operation timed out") : FastbootException(message)
 
     class BadArgument(message: String) : FastbootException(message)
+
+    class Cancelled(message: String = "fastboot operation cancelled") : FastbootException(message)
 }

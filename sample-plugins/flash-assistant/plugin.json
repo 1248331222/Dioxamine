@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.flashassistant",
+  "name": "线刷助手",
+  "description": "解压线刷包、识别分区并按分区刷入 Fastboot 设备",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "author": "Dioxamine user",
+  "entry": "index.html",
+  "permissions": {
+    "adb": [],
+    "common": [
+      "storage",
+      "archive"
+    ],
+    "fastboot": [
+      "fastboot"
+    ]
+  }
+}

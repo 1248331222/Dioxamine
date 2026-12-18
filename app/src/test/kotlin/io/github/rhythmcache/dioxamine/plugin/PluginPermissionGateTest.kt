@@ -205,4 +205,11 @@ class PluginPermissionGateTest {
         executor.shutdown()
         assertTrue("Encountered errors during concurrent access: $errors", errors.isEmpty())
     }
+
+    @Test
+    fun wirelessPermissionIsGated() {
+        val gate = PluginPermissionGate()
+        assertFalse(gate.isSessionGranted("test.plugin", PluginPermission.WIRELESS))
+        assertFalse(gate.isSessionDenied("test.plugin", PluginPermission.WIRELESS))
+    }
 }

@@ -119,3 +119,39 @@ console.log("Device service status:", res.data);
 2. **Protocol Whitelist**: Only `http://` and `https://` URLs are permitted. Internal Android `file://`, `content://`, and `jar://` schemes are strictly prohibited to prevent unauthorized access to local device files.
 3. **Cloud Metadata Protection**: Requests directed to link-local cloud metadata endpoints (`169.254.169.254` and `metadata.google.internal`) are blocked to safeguard cloud-hosted testing environments.
 4. **Streaming Transmission**: Request payloads are streamed using fixed-length encoding to prevent memory bloat during large transfers.
+
+---
+
+## Streaming Downloads (`dioxamine.http.download`)
+
+`fetch()` buffers the whole body in memory because it returns a string. For
+factory images, OTA packages or any large file, use `download()` instead: the
+native side streams the response directly to a host file and reports progress.
+
+**Required permissions**: `"network"`. Writing outside the app sandbox also
+requires `"storage"` and the Android **All files access** grant.
+
+```javascript
+await dioxamine.http.download(
+    "https://example.com/firmware.zip",
+    "/sdcard/Download/firmware.zip",
+    {
+        headers: { "User-Agent": "Dioxamine-Plugin" },
+        overwrite: true,
+        onProgress: function (p) {
+            console.log(`${p.downloaded}/${p.total} bytes`);
+        }
+    }
+);
+```
+
+Resolves with `{ status, path, bytes, total, sha256, contentType }`. The SHA-256
+digest is computed while streaming, so plugins can verify a published checksum
+without re-reading the file.
+
+Binary responses can also be requested from `fetch()`:
+
+```javascript
+const res = await dioxamine.http.fetch(url, { responseType: "base64" });
+const bytes = new Uint8Array(await res.arrayBuffer());
+```

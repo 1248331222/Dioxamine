@@ -31,7 +31,7 @@ data class RecordingInfo(
 object RecordingsManager {
     private const val TAG = "SCRCPY_CLIENT"
     private const val RECORDINGS_DIR = "scrcpy_recordings"
-    const val FILE_PROVIDER_AUTHORITY = "io.github.rhythmcache.dioxamine.fileprovider"
+    const val FILE_PROVIDER_AUTHORITY = "io.github.rhythmcache.dioxamine.enhanced.fileprovider"
 
     val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 

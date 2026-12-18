@@ -37,3 +37,6 @@ The API is organized into the following specialized modules:
 9. **[App Language and Localization](api/localization.md)**: Detect Dioxamine's active app language, text direction (RTL/LTR), and build multi-language plugins.
 10. **[Network HTTP Client (http.fetch)](api/network.md)**: Perform asynchronous HTTP/HTTPS network requests with native CORS-free execution and permission gating.
 11. **[Fastboot Protocol Operations](api/fastboot.md)**: Inspect bootloader variables, execute raw commands, flash partitions, live boot images, switch slots, and reboot devices via `dioxamine.fastboot.*`.
+12. **[Filesystem and Full Storage (fs)](api/filesystem.md)**: Browse and modify the host phone storage directly via `dioxamine.fs.*`, including files outside the app sandbox after the user grants All files access.
+13. **[Archive Extraction and Flash Packages (archive)](api/archive.md)**: Detect, list and extract ZIP/TAR/TGZ/TAR.MD5/GZIP factory images, and inspect common 线刷包 layouts via `dioxamine.archive.*`.
+14. **[Wireless Debugging (wireless)](api/wireless.md)**: Pair this device with itself via notification input, discover ports, connect/disconnect, and request notification permission via `dioxamine.adb.wireless.*`.
