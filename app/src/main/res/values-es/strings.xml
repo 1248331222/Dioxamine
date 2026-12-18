@@ -65,6 +65,13 @@
     <string name="plugins_description">"Instala plugins personalizados creados por ti o por otros desarrolladores."</string>
     <string name="plugins_docs_prompt">"Para más información, consulta la "</string>
     <string name="plugins_docs_link">"documentación de plugins"</string>
+    <string name="plugin_docs_dialog_title">Documentación de plugins</string>
+    <string name="plugin_docs_copy_all">Copiar todo</string>
+    <string name="plugin_docs_copied">Texto completo copiado</string>
+    <string name="plugin_docs_exported">Exportado</string>
+    <string name="plugin_docs_loading">Cargando documentación…</string>
+    <string name="plugin_docs_load_failed">No se pudo cargar la documentación de plugins: %1$s</string>
+    <string name="plugin_docs_export_file_name">Dioxamine-documentacion-plugins-v%1$s.txt</string>
     <string name="plugins_submission_prompt">"Para enviar tus propios plugins, consulta la "</string>
     <string name="plugins_submission_link">"guía de envío de plugins"</string>
     <string name="plugins_coming_soon">Próximamente podrás crear tus propios plugins.</string>

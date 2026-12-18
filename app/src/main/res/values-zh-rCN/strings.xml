@@ -65,6 +65,13 @@
     <string name="plugins_description">插件功能允许你安装自己或其他开发者编写的自定义插件。</string>
     <string name="plugins_docs_prompt">有关插件的说明，请参阅</string>
     <string name="plugins_docs_link">插件文档</string>
+    <string name="plugin_docs_dialog_title">插件开发文档</string>
+    <string name="plugin_docs_copy_all">全文复制</string>
+    <string name="plugin_docs_copied">已复制全文</string>
+    <string name="plugin_docs_exported">已导出</string>
+    <string name="plugin_docs_loading">正在加载文档…</string>
+    <string name="plugin_docs_load_failed">无法加载插件文档：%1$s</string>
+    <string name="plugin_docs_export_file_name">Dioxamine插件开发文档-v%1$s.txt</string>
     <string name="plugins_submission_prompt">如需提交自己的插件，请参阅</string>
     <string name="plugins_submission_link">插件提交指南</string>
     <string name="plugins_coming_soon">编写自定义插件功能即将推出。</string>

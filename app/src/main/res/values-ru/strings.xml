@@ -67,6 +67,13 @@
     <string name="plugins_description">"Плагины позволяют устанавливать сторонние дополнения, написанные вами или другими разработчиками."</string>
     <string name="plugins_docs_prompt">"Документацию по плагинам см. в разделе "</string>
     <string name="plugins_docs_link">"Документация к плагинам"</string>
+    <string name="plugin_docs_dialog_title">Документация по плагинам</string>
+    <string name="plugin_docs_copy_all">Копировать всё</string>
+    <string name="plugin_docs_copied">Полный текст скопирован</string>
+    <string name="plugin_docs_exported">Экспортировано</string>
+    <string name="plugin_docs_loading">Загрузка документации…</string>
+    <string name="plugin_docs_load_failed">Не удалось загрузить документацию по плагинам: %1$s</string>
+    <string name="plugin_docs_export_file_name">Dioxamine-dokumentaciya-plaginov-v%1$s.txt</string>
     <string name="plugins_submission_prompt">"Чтобы отправить свои собственные плагины, см. "</string>
     <string name="plugins_submission_link">"Руководство по отправке плагинов"</string>
     <string name="plugins_coming_soon">Создание собственных плагинов скоро будет доступно.</string>

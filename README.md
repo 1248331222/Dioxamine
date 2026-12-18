@@ -5,7 +5,7 @@
 > 本仓库由 [1248331222](https://github.com/1248331222) 维护，基于官方 v0.0.6 二次开发；
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权和许可证保留不变。
 
-当前版本：**v0.0.14**（`versionCode 10014`）
+当前版本：**v0.0.15**（`versionCode 10015`）
 包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
 
 ## 主要增强
@@ -16,28 +16,29 @@
 - **插件自更新 API**：`dioxamine.plugin.*`，支持 http/https、file://、content:// 和本机路径更新源；安装前宿主确认。
 - **Flash Package 检查**：识别、列出和检查常见线刷包结构。
 - **内置插件**：天树刷机 v0.2.5（versionCode 7），首次启动自动导入，权限仍由用户逐项授权。
+- **应用内插件文档**：插件页“插件文档”改为离线弹窗，支持全文复制和导出纯文本。
 - 其它：仅通知栏无线配对、内置包指纹更新、Fastboot 取消与流式输出等。
 
 ## 安装
 
-1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.14）。
+1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.15）。
 2. 允许“安装未知应用”后安装。
 3. 官方版与增强版包名不同，可并存；增强版之间的覆盖升级必须使用同一签名。
 
 ## 文档
 
 - [增强版文档索引](docs/enhanced/README.md)
-- [插件开发文档 v0.0.14 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.14-完整版.md)
+- [插件开发文档 v0.0.15 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.15-完整版.md)
 - [插件自更新 API](docs/src/plugins/api/plugin-update.md)
 - [Manifest 规范](docs/src/plugins/manifest.md)
-- [v0.0.14 发布说明](docs/enhanced/README-v0.0.14.md)
+- [v0.0.15 发布说明](docs/enhanced/README-v0.0.15.md)
 - [上游官方 README（参考）](docs/upstream/README.md)
 
 ## 软件更新
 
 设置 → 关于 → 检查更新 会查询本仓库的 GitHub Releases 最新版本，并打开 APK 下载链接。
 发布 Release 时需使用固定 release keystore 签名；同一签名才能覆盖升级。
-v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次。
+v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.14 可直接升级到 v0.0.15。
 
 ## 构建
 
@@ -58,6 +59,9 @@ git submodule update --init --recursive
 > 可执行 `bash scripts/fetch-aapt2-arm64.sh` 下载 Termux 原生 aapt2；`gradlew` 会在 ARM64 上自动检测并使用它。
 > 已有预编译 `scrcpy-server.jar`、`dxls` 时，也可用
 > `-x buildScrcpyServer -x buildDxlsNative` 跳过原生构建（仅本地开发加速）。
+>
+> 更新当前插件开发文档后，运行 `python3 scripts/render-plugin-docs.py` 重新生成 APK 内置的
+> HTML 与纯文本（需要 `markdown` 和 `beautifulsoup4`）。构建时还会自动同步 Markdown 源。
 
 ## 云构建与发布
 

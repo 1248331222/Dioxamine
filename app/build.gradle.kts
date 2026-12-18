@@ -38,8 +38,8 @@ android {
         applicationId = "io.github.rhythmcache.dioxamine.enhanced"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10014
-        versionName = "0.0.14"
+        versionCode = 10015
+        versionName = "0.0.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
@@ -58,7 +58,6 @@ android {
         buildConfigField("String", "DONATE_URL", "\"https://buymeacoffee.com/triple_fault\"")
         buildConfigField("String", "GITHUB_RELEASES_API_URL", "\"https://api.github.com/repos/1248331222/Dioxamine/releases/latest\"")
         buildConfigField("String", "TERMINAL_PLUGIN_URL", "\"https://github.com/rhythmcache/Terminal\"")
-        buildConfigField("String", "PLUGIN_DOCS_URL", "\"https://rhythmcache.github.io/Dioxamine/book/plugins/overview.html\"")
         buildConfigField("String", "PLUGIN_SUBMISSION_URL", "\"https://github.com/Dioxamine-plugins-repo/plugin-submission\"")
         buildConfigField("String", "TRANSLATION_URL", "\"https://github.com/rhythmcache/Dioxamine#translations\"")
         buildConfigField(
@@ -163,6 +162,7 @@ val androidComponents =
 
 val scrcpyDir = rootProject.file("scrcpy")
 val assetsDir = layout.projectDirectory.dir("src/main/assets")
+val pluginDocsSource = rootProject.file("docs/enhanced/Dioxamine增强版插件开发文档-v0.0.15-完整版.md")
 
 // -----------------------------------------------------------------------------
 // Helpers
@@ -726,6 +726,17 @@ val buildDxlsNative =
     }
 
 // -----------------------------------------------------------------------------
+// Keep the in-app plugin documentation asset in sync with the repository docs.
+// -----------------------------------------------------------------------------
+
+val syncPluginDocs =
+    tasks.register<Copy>("syncPluginDocs") {
+        from(pluginDocsSource)
+        into(assetsDir.dir("docs"))
+        rename { "plugin-development.md" }
+    }
+
+// -----------------------------------------------------------------------------
 // Hook everything into preBuild.
 // -----------------------------------------------------------------------------
 
@@ -734,5 +745,6 @@ tasks.named("preBuild") {
         buildScrcpyServer,
         buildDioxAgentJar,
         buildDxlsNative,
+        syncPluginDocs,
     )
 }

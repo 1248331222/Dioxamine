@@ -1,0 +1,1926 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Dioxamine 增强版插件开发文档</title>
+<!-- source-sha256: d88fd702c53ef7f3129ef540b56c963158372b4b655983d3af9c349661329474 -->
+<style>
+:root {
+  --text: #1b1b1f;
+  --link: #6750A4;
+  --code-bg: #ece6f0;
+  --border: #cac4d0;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  padding: 16px 16px 24px;
+  background: transparent;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", "MiSans", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, h4, h5, h6 { line-height: 1.3; margin: 1.25em 0 0.5em; font-weight: 700; }
+h1 { font-size: 1.55em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+h2 { font-size: 1.3em; padding-bottom: 0.25em; border-bottom: 1px solid var(--border); }
+h3 { font-size: 1.12em; }
+p { margin: 0.65em 0; }
+a { color: var(--link); text-decoration: underline; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono", monospace;
+  font-size: 0.9em;
+  background: var(--code-bg);
+  padding: 0.12em 0.32em;
+  border-radius: 4px;
+}
+pre {
+  background: var(--code-bg);
+  padding: 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 0.8em 0;
+}
+pre code {
+  display: block;
+  padding: 0;
+  background: transparent;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.table-wrap { overflow-x: auto; margin: 0.8em 0; }
+table { border-collapse: collapse; min-width: 100%; font-size: 0.9em; }
+th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--code-bg); font-weight: 600; }
+blockquote { margin: 0.8em 0; padding: 0.2em 0.9em; border-left: 4px solid var(--border); color: var(--text); opacity: 0.85; }
+ul, ol { padding-left: 1.5em; margin: 0.6em 0; }
+li { margin: 0.2em 0; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
+img { max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+<h1 id="dioxamine-v0015">Dioxamine 增强版插件开发文档（v0.0.15 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.15</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>包名</td>
+<td><code>io.github.rhythmcache.dioxamine.enhanced</code></td>
+</tr>
+<tr>
+<td>versionName</td>
+<td><code>0.0.15</code></td>
+</tr>
+<tr>
+<td>versionCode</td>
+<td><code>10015</code></td>
+</tr>
+<tr>
+<td>签名</td>
+<td>固定 release（与官方版签名不同，不能互相覆盖）</td>
+</tr>
+<tr>
+<td>权限声明</td>
+<td>分组仍为 <code>adb</code> / <code>common</code> / <code>fastboot</code>；<code>common: ["wireless"]</code> 自 v0.0.8 起可用</td>
+</tr>
+</tbody>
+</table></div>
+<p>本文档覆盖插件结构、清单、权限、WebView 沙箱，以及完整的 Bridge API：
+<code>adb</code>、<code>fastboot</code>、<code>fs</code>、<code>archive</code>、<code>http</code>、<code>tempFile</code>、UI/主题/语言/日志。
+v0.0.8 起新增：<strong>本机无线调试配对（v0.0.10 起仅通知栏输入）、自动探测配对与连接端口、
+<code>dioxamine.adb.wireless</code> 插件 API、<code>common: ["wireless"]</code> 权限</strong>。
+v0.0.10 变更：<strong>彻底移除悬浮窗配对方式，只保留通知栏配对</strong>。不再声明
+<code>SYSTEM_ALERT_WINDOW</code>，不再申请「显示在其他应用上层」，也不再读取开发者选项
+「允许在“设置”上重叠显示」；<code>startSession()</code> 不再接受 <code>mode</code>，会话状态改用
+<code>inputMethod: "notification"</code>。Android 设置页默认隐藏第三方悬浮窗，通知栏输入
+在系统配对弹窗保持打开时更可靠。
+v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></strong>（<code>getInfo</code>/<code>checkUpdate</code>/
+<code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本。</p>
+<p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
+设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
+<blockquote>
+<p>增强版与官方版包名、签名不同，可并存安装，但设置、设备记录、插件、权限互不迁移。
+新 API 请做特性探测，不要只依赖 <code>versionCode</code>：</p>
+<p><code>javascript
+const hasExec = typeof dioxamine.fastboot.exec === "function";
+const hasFs = !!(dioxamine.fs &amp;&amp; dioxamine.fs.roots);
+const caps = await dioxamine.getHostCapabilities();</code></p>
+</blockquote>
+<hr/>
+<h2 id="_1">目录</h2>
+<ol>
+<li><a href="#1-版本与新增能力总览">版本与新增能力总览</a></li>
+<li><a href="#2-插件包结构">插件包结构</a></li>
+<li><a href="#3-pluginjson-清单">plugin.json 清单</a></li>
+<li><a href="#4-权限与授权">权限与授权</a></li>
+<li><a href="#5-运行环境与沙箱">运行环境与沙箱</a></li>
+<li><a href="#6-bridge-api-总览">Bridge API 总览</a></li>
+<li><a href="#7-存储-apidioxaminefs">存储 API：dioxamine.fs</a></li>
+<li><a href="#8-压缩包-apidioxaminearchive">压缩包 API：dioxamine.archive</a></li>
+<li><a href="#9-网络-apidioxaminehttp">网络 API：dioxamine.http</a></li>
+<li><a href="#10-fastboot-api">Fastboot API</a></li>
+<li><a href="#11-adb-api">ADB API</a></li>
+<li><a href="#12-临时文件dioxaminetempfile">临时文件：dioxamine.tempFile</a></li>
+<li><a href="#13-ui主题语言与日志">UI、主题、语言与日志</a></li>
+<li><a href="#14-错误处理与错误码">错误处理与错误码</a></li>
+<li><a href="#15-实战脚本式线刷与线刷助手">实战：脚本式线刷与线刷助手</a></li>
+<li><a href="#16-大文件与性能">大文件与性能</a></li>
+<li><a href="#17-安全与审核建议">安全与审核建议</a></li>
+<li><a href="#18-打包安装与更新">打包、安装与更新</a></li>
+<li><a href="#19-调试">调试</a></li>
+<li><a href="#20-已知限制与未验证项">已知限制与未验证项</a></li>
+<li><a href="#附录最小可用插件模板">附录：最小可用插件模板</a></li>
+</ol>
+<hr/>
+<h2 id="1">1. 版本与新增能力总览</h2>
+<h3 id="11">1.1 与官方版的差异</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>官方版</th>
+<th>增强版 v0.0.15</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>包名</td>
+<td><code>io.github.rhythmcache.dioxamine</code></td>
+<td><code>io.github.rhythmcache.dioxamine.enhanced</code></td>
+</tr>
+<tr>
+<td>versionName</td>
+<td>0.0.6</td>
+<td>0.0.15</td>
+</tr>
+<tr>
+<td>versionCode</td>
+<td>10006</td>
+<td>10015</td>
+</tr>
+<tr>
+<td>签名</td>
+<td>release</td>
+<td>release（不同 keystore）</td>
+</tr>
+<tr>
+<td>插件数据</td>
+<td>独立</td>
+<td>独立，不迁移</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="12">1.2 增强能力</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>能力</th>
+<th>权限</th>
+<th>主要 API</th>
+<th>额外条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>真实文件系统读写</td>
+<td><code>storage</code></td>
+<td><code>dioxamine.fs.*</code></td>
+<td>共享存储需系统「所有文件访问」</td>
+</tr>
+<tr>
+<td>压缩包解压 / 线刷包识别</td>
+<td><code>archive</code></td>
+<td><code>dioxamine.archive.*</code></td>
+<td>读写共享存储需系统授权</td>
+</tr>
+<tr>
+<td>流式下载 / 二进制响应</td>
+<td><code>network</code></td>
+<td><code>http.download()</code>、<code>fetch({responseType})</code></td>
+<td>写共享存储还需 <code>storage</code></td>
+</tr>
+<tr>
+<td>参数化 Fastboot CLI 执行</td>
+<td><code>fastboot</code></td>
+<td><code>fastboot.exec()</code></td>
+<td>需 Fastboot 设备</td>
+</tr>
+<tr>
+<td>参数化刷写 / vbmeta 改写</td>
+<td><code>fastboot</code>（+ <code>storage</code>）</td>
+<td><code>flashFile(..., options)</code>、<code>--disable-verity</code> 等</td>
+<td>沙盒外路径需存储授权</td>
+</tr>
+<tr>
+<td>设备连接管理</td>
+<td>Fastboot：<code>fastboot</code>；ADB：<code>shell</code></td>
+<td><code>listDevices</code> / <code>selectDevice</code> / <code>connectTcp</code> / <code>disconnect</code> / <code>waitForDevice</code></td>
+<td>运行页需绑定对应 ViewModel</td>
+</tr>
+<tr>
+<td>本机无线调试配对与控制</td>
+<td><code>common: ["wireless"]</code></td>
+<td><code>dioxamine.adb.wireless.*</code>（仅通知栏输入、端口探测、配对、连接、断开）</td>
+<td>Android 11+；通知权限；运行页需绑定 ViewModel</td>
+</tr>
+<tr>
+<td>取消 / 暂存 / 读取</td>
+<td><code>fastboot</code></td>
+<td><code>cancel</code>、<code>stageFile</code>、<code>fetch</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>宿主能力查询</td>
+<td>无</td>
+<td><code>getHostCapabilities()</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>结构化错误</td>
+<td>无</td>
+<td>新 API 的 <code>Error.code</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p>旧 API 的签名与行为保持不变。</p>
+<hr/>
+<h2 id="2">2. 插件包结构</h2>
+<p>插件是一个 ZIP 包，<code>plugin.json</code> 必须位于压缩包<strong>根目录</strong>：</p>
+<pre><code>com.example.myplugin.zip
+├── plugin.json         必需
+├── index.html          必需（entry 指向它）
+├── app.js
+├── styles.css
+└── icon.png            可选，建议 512×512
+</code></pre>
+<p>安装包限制：</p>
+<ul>
+<li>解压后总大小 ≤ <strong>500 MB</strong>；</li>
+<li>条目数 ≤ <strong>5000</strong>；</li>
+<li>只引用包内相对路径，禁止 <code>..</code> 和开头 <code>/</code>。</li>
+</ul>
+<p>HTML 只能引用包内资源：</p>
+<pre><code class="language-html">&lt;link rel="stylesheet" href="styles.css"&gt;
+&lt;script src="app.js"&gt;&lt;/script&gt;
+&lt;img src="icon.png"&gt;
+</code></pre>
+<p>插件 WebView 会拦截外部资源加载、<code>window.fetch()</code> 和 <code>XMLHttpRequest</code>；
+远程脚本、图片、样式一律不可用，联网必须走 <code>dioxamine.http.*</code>。</p>
+<hr/>
+<h2 id="3-pluginjson">3. plugin.json 清单</h2>
+<pre><code class="language-json">{
+  "schemaVersion": 1,
+  "id": "com.example.flashscript",
+  "name": "Fastboot 脚本执行器",
+  "description": "执行参数化 fastboot 命令",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "author": "Your Name",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "minAppVersionCode": 10015,
+  "permissions": {
+    "adb": ["shell"],
+    "common": ["storage", "archive", "network"],
+    "fastboot": ["fastboot"]
+  },
+  "fullscreen": false,
+  "interceptBackButton": false,
+  "interceptVolumeButtons": false,
+  "homepage": "https://example.com",
+  "updateJson": "https://example.com/update.json"
+}
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型</th>
+<th>必需</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>schemaVersion</code></td>
+<td>int</td>
+<td>是</td>
+<td>固定 <code>1</code></td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td>string</td>
+<td>是</td>
+<td>反向域名，小写；正则 <code>^[a-z0-9]+(\.[a-z0-9_]+)+$</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>是</td>
+<td>显示名称，最多 <strong>100</strong> 字符</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>否</td>
+<td>最多 <strong>1000</strong> 字符</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>string</td>
+<td>是</td>
+<td>语义版本字符串</td>
+</tr>
+<tr>
+<td><code>versionCode</code></td>
+<td>int</td>
+<td>是</td>
+<td>递增整数，<code>&gt;= 1</code></td>
+</tr>
+<tr>
+<td><code>author</code></td>
+<td>string</td>
+<td>否</td>
+<td>最多 <strong>100</strong> 字符</td>
+</tr>
+<tr>
+<td><code>entry</code></td>
+<td>string</td>
+<td>是</td>
+<td>入口 HTML，相对路径，禁止 <code>..</code> 和开头 <code>/</code></td>
+</tr>
+<tr>
+<td><code>icon</code></td>
+<td>string</td>
+<td>否</td>
+<td>图标相对路径，规则同 <code>entry</code></td>
+</tr>
+<tr>
+<td><code>minAppVersionCode</code></td>
+<td>int</td>
+<td>否</td>
+<td>最低 App versionCode，不满足会拒绝安装</td>
+</tr>
+<tr>
+<td><code>permissions</code></td>
+<td>object</td>
+<td>否</td>
+<td>只允许 <code>adb</code> / <code>common</code> / <code>fastboot</code> 三个子键</td>
+</tr>
+<tr>
+<td><code>fullscreen</code></td>
+<td>bool</td>
+<td>否</td>
+<td>隐藏顶栏</td>
+</tr>
+<tr>
+<td><code>interceptBackButton</code></td>
+<td>bool</td>
+<td>否</td>
+<td>拦截返回键并转发 JS</td>
+</tr>
+<tr>
+<td><code>interceptVolumeButtons</code></td>
+<td>bool</td>
+<td>否</td>
+<td>拦截音量键并转发 JS</td>
+</tr>
+<tr>
+<td><code>homepage</code></td>
+<td>string</td>
+<td>否</td>
+<td>项目主页</td>
+</tr>
+<tr>
+<td><code>updateJson</code></td>
+<td>string</td>
+<td>否</td>
+<td>更新检查 JSON，必须 http/https</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="31">3.1 权限取值</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>分组</th>
+<th>允许值（含别名）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>adb</code></td>
+<td><code>shell</code>、<code>push</code>、<code>pull</code>、<code>install</code>、<code>forward</code>、<code>reverse</code></td>
+</tr>
+<tr>
+<td><code>common</code></td>
+<td><code>network</code>（<code>internet</code>）、<code>storage</code>（<code>files</code>、<code>all_files</code>、<code>storage.full</code>）、<code>archive</code>（<code>extract</code>、<code>unzip</code>）、<code>wireless</code>（<code>adb.wireless</code>、<code>wifi_debugging</code>、<code>pairing</code>）</td>
+</tr>
+<tr>
+<td><code>fastboot</code></td>
+<td><code>fastboot</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>权限放错分组或拼写错误会在安装时报错并给出提示。
+<code>plugin.json</code> 的权限分组仍为 <code>adb</code> / <code>common</code> / <code>fastboot</code>。使用本机无线调试 API 时需要新增 <code>common: ["wireless"]</code>；不使用该 API 的插件无需改动。Fastboot 连接管理仍沿用 <code>fastboot</code>，原有 ADB 连接管理仍沿用 <code>shell</code>。</p>
+<hr/>
+<h2 id="4">4. 权限与授权</h2>
+<h3 id="41">4.1 两层权限</h3>
+<ol>
+<li><strong>插件权限</strong>（清单声明 + 用户弹窗）
+   - <code>storage</code>：<code>dioxamine.fs.*</code>
+   - <code>archive</code>：<code>dioxamine.archive.*</code>
+   - <code>network</code>：<code>http.fetch</code> / <code>http.download</code> / <code>dioxamine.plugin.*</code> 自更新
+   - <code>fastboot</code>：所有 <code>fastboot.*</code>
+   - <code>shell</code>：ADB shell、交互 shell、原有 ADB 连接管理
+   - <code>wireless</code>：本机无线调试配对、端口探测、连接/断开、权限请求（<code>dioxamine.adb.wireless.*</code>）
+   - 用户可选「仅本次允许」「始终允许」「拒绝」，可在设置 → 插件权限里撤销。</li>
+<li><strong>系统权限</strong>
+   - Android 11+：<code>MANAGE_EXTERNAL_STORAGE</code>（所有文件访问）
+   - Android 7–10：<code>WRITE_EXTERNAL_STORAGE</code></li>
+</ol>
+<p>即使声明了 <code>storage</code>，系统「所有文件访问」未开启时，<code>fs</code> 也只可访问
+App 沙盒（私有目录、缓存、应用专属外部目录）。</p>
+<h3 id="42">4.2 请求系统存储授权</h3>
+<pre><code class="language-javascript">const roots = await dioxamine.fs.roots();
+console.log(roots.allFilesAccess); // 系统级授权是否已开启
+
+if (!roots.allFilesAccess) {
+    await dioxamine.fs.requestAccess(); // 打开系统授权页
+}
+</code></pre>
+<p><code>requestAccess()</code> 在 Android 11+ 打开「所有文件访问」页面，旧版本打开应用详情页；
+用户打开开关返回后，重新调用 <code>roots()</code> 确认。</p>
+<h3 id="43">4.3 授权建议</h3>
+<ul>
+<li>在用户点击「选择文件」「导出」「解压」「下载到 Download」时再请求权限。</li>
+<li>删除、覆盖、刷写前使用 <code>showDialog</code> 二次确认。</li>
+<li>刷机类操作先展示 <code>dryRun</code> 的步骤列表，再让用户确认。</li>
+</ul>
+<hr/>
+<h2 id="5">5. 运行环境与沙箱</h2>
+<ul>
+<li>独立 WebView，资源通过
+  <code>https://appassets.androidplatform.net/plugin/...</code> 加载。</li>
+<li><code>allowFileAccess</code> / <code>allowContentAccess</code> 为 <code>false</code>；除本地插件资源外的请求被拦截。</li>
+<li>Bridge 就绪后执行插件逻辑：</li>
+</ul>
+<pre><code class="language-javascript">function init() {
+    // ...
+}
+
+if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
+    init();
+} else {
+    window.addEventListener("dioxamine-bridge-ready", init, { once: true });
+}
+</code></pre>
+<ul>
+<li><code>console.log/warn/error/info/debug</code> 转发到 Logcat，标签如 <code>Plugin:&lt;插件ID&gt;/Console</code>。</li>
+<li>主题变化：<code>dioxamine.onThemeChange(fn)</code>；语言变化：<code>dioxamine.onLanguageChange(fn)</code>。</li>
+</ul>
+<h3 id="51-css">5.1 CSS 主题变量</h3>
+<pre><code class="language-css">body {
+    background: var(--dioxamine-bg, #121212);
+    color: var(--dioxamine-fg, #ffffff);
+}
+.card {
+    background: var(--dioxamine-card-bg, #1e1e1e);
+    border: 1px solid var(--dioxamine-outline-variant, #333);
+}
+.muted {
+    color: var(--dioxamine-on-surface-variant, #9aa3b2);
+}
+</code></pre>
+<hr/>
+<h2 id="6-bridge-api">6. Bridge API 总览</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>命名空间</th>
+<th>作用</th>
+<th>关键方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dioxamine.adb</code></td>
+<td>已连接 ADB 设备</td>
+<td><code>getActiveDevice</code>、<code>shellExec</code>、<code>openInteractiveShell</code>、<code>pull</code>、<code>push</code>、<code>forward*</code>、<code>reverse*</code>、<code>listDevices</code>、<code>selectDevice</code>、<code>connectTcp</code>、<code>disconnect</code>、<code>waitForDevice</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.adb.wireless</code></td>
+<td>本机无线调试</td>
+<td><code>status</code>、<code>discoverPorts</code>、<code>discoverPairing</code>、<code>startSession</code>、<code>submitCode</code>、<code>submitPort</code>、<code>getSession</code>、<code>waitSession</code>、<code>cancelSession</code>、<code>pair</code>、<code>connect</code>、<code>disconnect</code>、<code>openSettings</code>、<code>requestPermissions</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.fastboot</code></td>
+<td>Fastboot 设备</td>
+<td><code>getActiveDevice</code>、<code>getVariable</code>、<code>rawCommand</code>、<code>flash</code>、<code>flashFile</code>、<code>boot</code>、<code>bootFile</code>、<code>exec</code>、<code>erase</code>、<code>reboot</code>、<code>stage*</code>、<code>fetch</code>、<code>cancel</code>、<code>listDevices</code>、<code>selectDevice</code>、<code>connectTcp</code>、<code>disconnect</code>、<code>waitForDevice</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.fs</code></td>
+<td>宿主文件系统</td>
+<td><code>roots</code>、<code>requestAccess</code>、<code>list</code>、<code>readFile</code>、<code>writeFile</code>、<code>copy</code>、<code>delete</code>、<code>importUri</code>、<code>exportUri</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.archive</code></td>
+<td>压缩包 / 线刷包</td>
+<td><code>detect</code>、<code>list</code>、<code>extract</code>、<code>inspect</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.http</code></td>
+<td>HTTP 客户端</td>
+<td><code>fetch</code>、<code>download</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.plugin</code></td>
+<td>插件自更新</td>
+<td><code>getInfo</code>、<code>checkUpdate</code>、<code>installUpdate</code>、<code>cancelUpdate</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.tempFile</code></td>
+<td>会话级临时文件</td>
+<td><code>create()</code> → <code>write/read/seek/delete</code></td>
+</tr>
+<tr>
+<td><code>dioxamine.*</code></td>
+<td>UI / 能力 / 主题 / 语言 / 日志</td>
+<td><code>getHostCapabilities</code>、<code>showToast</code>、<code>showDialog</code>、<code>openBrowser</code>、<code>getTheme</code>、<code>buttons</code>、<code>haptics</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>约定：除同步 UI 方法外，均返回 <code>Promise</code>；失败 reject <code>Error</code>。新 API 的
+<code>Error</code> 带 <code>code</code>（见第 14 节）。</p>
+<hr/>
+<h2 id="7-apidioxaminefs">7. 存储 API：dioxamine.fs</h2>
+<p><strong>权限</strong>：<code>common: ["storage"]</code>
+<strong>系统条件</strong>：访问 App 沙盒外路径需「所有文件访问」</p>
+<h3 id="71">7.1 路径规则</h3>
+<ul>
+<li>必须是<strong>绝对路径</strong>，如 <code>/sdcard/Download/rom.zip</code>。</li>
+<li>允许根：</li>
+<li>App 沙盒：<code>filesDir</code>、<code>cacheDir</code>、<code>noBackupFilesDir</code>、应用外部目录；</li>
+<li>共享存储：<code>/sdcard</code>、<code>/storage/**</code>、<code>/mnt/media_rw/**</code>（需系统授权）。</li>
+<li>路径先 canonical 化再校验；<code>..</code>、符号链接无法逃逸。</li>
+<li>其他 App 私有目录 <code>/data/data/...</code> 不可访问。</li>
+</ul>
+<h3 id="72">7.2 方法表</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>说明</th>
+<th>返回</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>roots()</code></td>
+<td>列出存储根与权限状态</td>
+<td><code>{ allFilesAccess, storageDeclared, roots: [{path,label,kind,readable,writable}] }</code></td>
+</tr>
+<tr>
+<td><code>requestAccess()</code></td>
+<td>打开系统授权页</td>
+<td><code>{ granted, openedSettings }</code></td>
+</tr>
+<tr>
+<td><code>stat(path)</code></td>
+<td>查看文件/目录</td>
+<td><code>{ exists, entry }</code></td>
+</tr>
+<tr>
+<td><code>exists(path)</code></td>
+<td>是否存在</td>
+<td><code>boolean</code></td>
+</tr>
+<tr>
+<td><code>list(path)</code></td>
+<td>列目录，目录在前，最多 5000 项</td>
+<td><code>{ path, count, entries }</code></td>
+</tr>
+<tr>
+<td><code>readText(path, maxBytes)</code></td>
+<td>读 UTF-8，默认 1 MB，上限 4 MB</td>
+<td><code>{ text, size, truncated }</code></td>
+</tr>
+<tr>
+<td><code>writeText(path, text, {append})</code></td>
+<td>写/追加文本</td>
+<td><code>{ path, size }</code></td>
+</tr>
+<tr>
+<td><code>readFile(path, {chunkSize})</code></td>
+<td>读为 <code>Uint8Array</code>，按 4 MB 分块</td>
+<td><code>Uint8Array</code></td>
+</tr>
+<tr>
+<td><code>writeFile(path, data, {append})</code></td>
+<td>写 <code>Uint8Array</code>/<code>ArrayBuffer</code>/字符串</td>
+<td><code>{ path, bytesWritten, size }</code></td>
+</tr>
+<tr>
+<td><code>mkdirs(path)</code></td>
+<td>创建目录</td>
+<td><code>{ path, created, isDirectory }</code></td>
+</tr>
+<tr>
+<td><code>delete(path, recursive)</code></td>
+<td>删除文件/目录</td>
+<td><code>{ deleted, path }</code></td>
+</tr>
+<tr>
+<td><code>rename(src, dst)</code></td>
+<td>同文件系统重命名/移动</td>
+<td><code>{ renamed, path }</code></td>
+</tr>
+<tr>
+<td><code>copy(src, dst, {overwrite})</code></td>
+<td>复制文件</td>
+<td><code>{ path, bytes }</code></td>
+</tr>
+<tr>
+<td><code>importUri(requestId, destPath)</code></td>
+<td>SAF 选择结果复制到真实路径</td>
+<td><code>{ path, bytes }</code></td>
+</tr>
+<tr>
+<td><code>exportUri(sourcePath, requestId)</code></td>
+<td>真实文件复制到 SAF 目标</td>
+<td><code>{ bytes, name }</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><code>entry</code> 字段：<code>name</code>、<code>path</code>、<code>isDirectory</code>、<code>isFile</code>、<code>size</code>、<code>lastModified</code>、
+<code>readable</code>、<code>writable</code>。</p>
+<h3 id="73">7.3 示例</h3>
+<pre><code class="language-javascript">const listing = await dioxamine.fs.list("/sdcard/Download");
+listing.entries.forEach(e =&gt; console.log(e.isDirectory ? "[D]" : e.size, e.name));
+
+await dioxamine.fs.writeText("/sdcard/Download/plugin.log", "step 1\n", { append: true });
+
+const bytes = await dioxamine.fs.readFile("/sdcard/Download/boot.img");
+await dioxamine.fs.writeFile("/sdcard/Download/boot-copy.img", bytes);
+
+await dioxamine.fs.copy("/sdcard/Download/a.zip", "/sdcard/Download/b.zip", { overwrite: true });
+await dioxamine.fs.rename("/sdcard/Download/b.zip", "/sdcard/Download/c.zip");
+await dioxamine.fs.delete("/sdcard/Download/tmp", true);
+</code></pre>
+<h3 id="74-saf">7.4 SAF 导入导出</h3>
+<pre><code class="language-javascript">// 导入
+const picked = await dioxamine.requestFilePicker("open");
+const imported = await dioxamine.fs.importUri(
+    picked.requestId,
+    "/sdcard/Download/imported.bin"
+);
+
+// 导出
+const target = await dioxamine.requestFilePicker("create");
+await dioxamine.fs.exportUri(imported.path, target.requestId);
+</code></pre>
+<p><code>requestId</code> 一次性使用，过期或重复使用报 <code>Invalid or expired safRequestId</code>。</p>
+<hr/>
+<h2 id="8-apidioxaminearchive">8. 压缩包 API：dioxamine.archive</h2>
+<p><strong>权限</strong>：<code>common: ["archive"]</code>
+<strong>系统条件</strong>：读写共享存储需系统授权</p>
+<h3 id="81">8.1 支持格式</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>格式</th>
+<th>识别</th>
+<th>典型来源</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ZIP</td>
+<td><code>PK\x03\x04</code></td>
+<td>小米 fastboot、OTA、通用 zip</td>
+</tr>
+<tr>
+<td>TAR</td>
+<td><code>ustar</code>/校验和</td>
+<td>通用</td>
+</tr>
+<tr>
+<td>TAR.GZ / TGZ</td>
+<td>GZIP + TAR</td>
+<td>Google 工厂镜像</td>
+</tr>
+<tr>
+<td>TAR.MD5</td>
+<td>文件名</td>
+<td>三星 Odin 包</td>
+</tr>
+<tr>
+<td>GZIP（单文件）</td>
+<td><code>1f 8b</code></td>
+<td><code>super.img.gz</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>不支持：7z、RAR、XZ、加密 ZIP。</p>
+<h3 id="82">8.2 方法表</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>说明</th>
+<th>返回</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>detect(path)</code></td>
+<td>识别格式</td>
+<td><code>{ format, label, supported }</code></td>
+</tr>
+<tr>
+<td><code>list(path)</code></td>
+<td>索引条目，最多 20000 项</td>
+<td><code>{ format, path, count, entries:[{name,size,isDirectory}] }</code></td>
+</tr>
+<tr>
+<td><code>extract(path, dest, options)</code></td>
+<td>解压</td>
+<td><code>{ format, destDir, files, directories, skipped, bytes }</code></td>
+</tr>
+<tr>
+<td><code>inspect(path)</code></td>
+<td>线刷包识别</td>
+<td><code>{ format, packageType, device, images, scripts, nestedArchives, warnings }</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><code>extract</code> 选项：</p>
+<pre><code class="language-javascript">{
+  entries: ["images/boot.img"], // 可选，精确匹配条目名
+  overwrite: true,              // 默认 true
+  onProgress: p =&gt; {}            // { filesDone, bytesOut, currentEntry }
+}
+</code></pre>
+<p><code>inspect</code> 的镜像项：<code>{ entry, partition, size }</code>。
+包型：<code>google_factory</code>、<code>xiaomi_fastboot</code>、<code>mtk_scatter</code>、
+<code>qualcomm_rawprogram</code>、<code>odin_tar</code>、<code>generic</code>。</p>
+<h3 id="83">8.3 示例</h3>
+<pre><code class="language-javascript">const info = await dioxamine.archive.inspect("/sdcard/Download/rom.tgz");
+console.log(info.packageType, info.device, info.images.length);
+
+const stats = await dioxamine.archive.extract(
+    "/sdcard/Download/rom.tgz",
+    "/sdcard/Download/rom",
+    {
+        overwrite: true,
+        onProgress: p =&gt; console.log(p.filesDone, p.currentEntry)
+    }
+);
+</code></pre>
+<h3 id="84">8.4 安全规则</h3>
+<ul>
+<li>条目名规范化，canonical 路径必须位于目标目录内，ZIP-slip 被阻止。</li>
+<li>TAR 符号链接/硬链接跳过，不创建。</li>
+<li>损坏或截断的包抛错；不要自动继续刷写。</li>
+</ul>
+<hr/>
+<h2 id="9-apidioxaminehttp">9. 网络 API：dioxamine.http</h2>
+<p><strong>权限</strong>：<code>common: ["network"]</code></p>
+<h3 id="91-fetchurl-options">9.1 <code>fetch(url, options)</code></h3>
+<pre><code class="language-javascript">const res = await dioxamine.http.fetch("https://api.example.com/data", {
+    method: "GET",                       // GET/POST/PUT/PATCH/DELETE/HEAD
+    headers: { "User-Agent": "Dioxamine-Plugin" },
+    body: JSON.stringify({ a: 1 }),      // POST/PUT/PATCH
+    timeoutMs: 15000,                    // 1s–60s
+    responseType: "base64"               // 可选，二进制响应
+});
+const data = await res.json();          // text() / json() / arrayBuffer()
+</code></pre>
+<p>返回：<code>status</code>、<code>statusText</code>、<code>headers</code>、<code>data</code>、<code>encoding</code>、<code>text()</code>、<code>json()</code>、
+<code>arrayBuffer()</code>。二进制响应上限 32 MB；更大文件用 <code>download()</code>。</p>
+<ul>
+<li>仅允许 <code>http://</code> / <code>https://</code>；</li>
+<li>允许局域网和 <code>127.0.0.1</code>；</li>
+<li>禁止云元数据地址（<code>169.254.169.254</code> 等）。</li>
+</ul>
+<h3 id="92-downloadurl-destpath-options">9.2 <code>download(url, destPath, options)</code></h3>
+<pre><code class="language-javascript">const result = await dioxamine.http.download(
+    "https://example.com/firmware.zip",
+    "/sdcard/Download/firmware.zip",
+    {
+        headers: { "User-Agent": "Dioxamine-Plugin" },
+        overwrite: true,
+        timeoutMs: 30000,               // 1s–300s
+        onProgress: p =&gt; console.log(p.downloaded, "/", p.total)
+    }
+);
+console.log(result.path, result.bytes, result.sha256);
+</code></pre>
+<p>返回 <code>{ status, path, bytes, total, sha256, contentType }</code>。流式写入 <code>.part</code>
+临时文件，完成后改名；SHA-256 边下边算。沙盒外路径需 <code>storage</code> 与系统授权。</p>
+<hr/>
+<h2 id="10-fastboot-api">10. Fastboot API</h2>
+<p><strong>权限</strong>：<code>fastboot: ["fastboot"]</code>；沙盒外文件路径还需 <code>storage</code>。</p>
+<h3 id="101">10.1 基础方法</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>说明</th>
+<th>返回</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>getActiveDevice()</code></td>
+<td>当前连接状态</td>
+<td><code>{ connected:false }</code> 或 <code>{ connected:true, id, label, deviceName }</code></td>
+</tr>
+<tr>
+<td><code>getVariable(name)</code> / <code>getVar</code></td>
+<td>读取单个变量（JS 已解包）</td>
+<td><code>string</code></td>
+</tr>
+<tr>
+<td><code>getAllVariables()</code> / <code>getAllVars</code></td>
+<td>全部变量</td>
+<td><code>{ [name]: value }</code></td>
+</tr>
+<tr>
+<td><code>rawCommand(cmd)</code></td>
+<td>原始 wire 命令</td>
+<td><code>{ response, info[] }</code></td>
+</tr>
+<tr>
+<td><code>erase(partition)</code></td>
+<td>擦除</td>
+<td>同 <code>rawCommand</code></td>
+</tr>
+<tr>
+<td><code>setActiveSlot(slot)</code></td>
+<td>切换槽位</td>
+<td>同 <code>rawCommand</code></td>
+</tr>
+<tr>
+<td><code>continueBoot()</code> / <code>shutdown()</code></td>
+<td>继续启动 / 关机</td>
+<td>同 <code>rawCommand</code></td>
+</tr>
+<tr>
+<td><code>setLockMode(mode)</code></td>
+<td><code>lock/unlock/lock_critical/unlock_critical</code></td>
+<td>同 <code>rawCommand</code></td>
+</tr>
+<tr>
+<td><code>reboot(target)</code></td>
+<td>重启</td>
+<td><code>{ success:true }</code></td>
+</tr>
+<tr>
+<td><code>flash(partition, requestId, onProgress)</code></td>
+<td>SAF 文件刷写</td>
+<td><code>{ success, bytesTransferred, info[] }</code></td>
+</tr>
+<tr>
+<td><code>flashFile(partition, path, onProgress, options?)</code></td>
+<td>宿主路径刷写</td>
+<td><code>{ success, bytesTransferred, warnings }</code>（带 options 时）或旧返回</td>
+</tr>
+<tr>
+<td><code>boot(requestId, onProgress)</code></td>
+<td>SAF 临时启动</td>
+<td><code>{ success, bytesTransferred, info[] }</code></td>
+</tr>
+<tr>
+<td><code>bootFile(path, onProgress, options?)</code></td>
+<td>宿主路径临时启动</td>
+<td><code>{ success, bytesTransferred }</code></td>
+</tr>
+<tr>
+<td><code>stage(requestId)</code> / <code>stageData(base64)</code></td>
+<td>暂存到 RAM</td>
+<td><code>{ success, bytesTransferred, response, info[] }</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>进度回调：<code>{ current, total, percentage, status }</code>。
+旧版 3 参数 <code>flashFile</code> 和 2 参数 <code>bootFile</code> 行为不变。</p>
+<h3 id="102-fastbootexecargv-options">10.2 <code>fastboot.exec(argv, options)</code></h3>
+<p>AOSP fastboot CLI 语义：</p>
+<pre><code class="language-typescript">dioxamine.fastboot.exec(
+    argv: string[] | string,
+    options?: {
+        dryRun?: boolean,
+        chunkSize?: number,
+        onOutput?: (text: string) =&gt; void,
+        onProgress?: (p: { current:number, total:number, percentage:number, status:string }) =&gt; void
+    }
+): Promise&lt;{
+    exitCode: number,
+    stdout: string,
+    stderr: string,
+    steps: string[],
+    warnings: string[],
+    dryRun?: boolean
+}&gt;
+</code></pre>
+<ul>
+<li><code>argv</code> 为数组或一行命令；支持单/双引号、反斜杠转义；开头 <code>fastboot</code> 可省略。</li>
+<li><code>dryRun: true</code> 仅解析并返回步骤，不连接、不修改设备。</li>
+<li>设备返回 FAIL 时 <code>exitCode = 1</code>，设备消息进 <code>stderr</code>，Promise 仍 resolve。</li>
+<li>解析/权限/设备/IO 错误 reject，带稳定 <code>code</code>。</li>
+<li>一条 <code>exec</code> 内步骤串行执行，并占用宿主 Fastboot 操作互斥锁。</li>
+<li><code>onOutput</code> 流式接收步骤、INFO 和设备输出；<code>onProgress</code> 接收刷写/读取进度。</li>
+</ul>
+<pre><code class="language-javascript">const result = await dioxamine.fastboot.exec(
+  "fastboot --disable-verity --disable-verification -S 64M flash vbmeta /sdcard/Download/vbmeta.img",
+  { onOutput: t =&gt; console.log(t), onProgress: p =&gt; console.log(p.percentage + "%") }
+);
+if (result.exitCode !== 0) console.error(result.stderr);
+</code></pre>
+<h4 id="flag">支持的 flag（必须写在命令前）</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-w</code></td>
+<td>在步骤开头插入 <code>erase userdata</code>、<code>erase cache</code></td>
+</tr>
+<tr>
+<td><code>-s &lt;serial&gt;</code></td>
+<td>按 id/deviceName/label 选择 Fastboot 设备</td>
+</tr>
+<tr>
+<td><code>-S &lt;size&gt;</code></td>
+<td>分块大小（<code>64M</code>/<code>4M</code>/<code>512K</code>/数字）；<code>0</code> 给出警告并按设备最大块</td>
+</tr>
+<tr>
+<td><code>--slot=a</code> / <code>--slot=b</code></td>
+<td>给支持槽位的分区加 <code>_a</code> / <code>_b</code></td>
+</tr>
+<tr>
+<td><code>--slot=all</code></td>
+<td>展开为 <code>_a</code> 和 <code>_b</code> 两步</td>
+</tr>
+<tr>
+<td><code>--set-active=a</code> / <code>b</code></td>
+<td>插入 <code>set_active</code>，位置在第一个 <code>reboot</code> 之前</td>
+</tr>
+<tr>
+<td><code>-a</code></td>
+<td>等价 <code>--set-active</code>，槽位取 <code>--slot</code></td>
+</tr>
+<tr>
+<td><code>--disable-verity</code></td>
+<td>刷前改写 vbmeta flags bit0</td>
+</tr>
+<tr>
+<td><code>--disable-verification</code></td>
+<td>刷前改写 vbmeta flags bit1</td>
+</tr>
+<tr>
+<td><code>--force</code></td>
+<td>接受并警告，不绕过 bootloader 限制</td>
+</tr>
+<tr>
+<td><code>--skip-reboot</code></td>
+<td>接受并警告，flash 与 reboot 本身是独立步骤</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>--slot=other</code> 不支持，明确报 <code>UNSUPPORTED_ARG</code>。</p>
+<h4 id="_2">支持的命令</h4>
+<p><code>flash &lt;partition&gt; &lt;file&gt;</code>、<code>erase &lt;partition&gt;</code>、
+<code>format[:fs[:size]] &lt;partition|userdata|cache|all&gt;</code>（降级为 erase + 警告）、
+<code>reboot [system|bootloader|recovery|fastboot]</code>、<code>reboot-bootloader</code>、
+<code>reboot-fastboot</code>、<code>set_active &lt;slot&gt;</code>、<code>getvar &lt;name|all&gt;</code>、<code>oem &lt;args&gt;</code>、
+<code>flashing &lt;lock|unlock|lock_critical|unlock_critical|get_unlock_ability&gt;</code>、
+<code>gsi &lt;args&gt;</code>、<code>delete-logical-partition &lt;name&gt;</code>、
+<code>create-logical-partition &lt;name&gt; &lt;size&gt;</code>、
+<code>resize-logical-partition &lt;name&gt; &lt;size&gt;</code>、<code>update-super &lt;name&gt;[:wipe]</code>、
+<code>snapshot-update &lt;cancel|merge&gt;</code>、<code>fetch &lt;partition&gt; &lt;destPath&gt;</code>、
+<code>stage &lt;file&gt;</code>、<code>boot &lt;file&gt;</code>、<code>continue</code>、<code>shutdown</code>。</p>
+<h4 id="unsupported_arg">明确不支持（报 <code>UNSUPPORTED_ARG</code>，错误带名称）</h4>
+<ul>
+<li><code>flashall</code>、<code>update</code>（update.zip）、<code>flash:raw</code></li>
+<li><code>devices</code>（用 <code>fastboot.listDevices()</code>）</li>
+<li>boot 重打包：<code>-b</code>、<code>-c</code>、<code>--base</code>、<code>--cmdline</code>、<code>--dtb</code>、<code>--ramdisk</code>、
+  <code>--kernel-offset</code>、<code>--ramdisk-offset</code>、<code>--tags-offset</code>、<code>--page-size</code></li>
+<li>PC 专属：<code>-p</code>、<code>-i</code>、<code>-n</code>、<code>-u</code>、<code>-l</code>、<code>--unbuffered</code>、<code>--fs-options</code>、
+  <code>--wipe-and-use-fbe</code></li>
+<li><code>--slot=other</code></li>
+<li>任何未知 option/command</li>
+</ul>
+<h4 id="-disable-verity-disable-verification"><code>--disable-verity</code> / <code>--disable-verification</code> 的真实行为</h4>
+<ol>
+<li>文件头 <code>AVB0</code> → 独立 vbmeta。</li>
+<li>文件头 <code>ANDROID!</code> → boot 类镜像；若末尾 64 字节是 <code>AVBf</code> footer，
+   读取 <code>vbmeta_offset</code> / <code>vbmeta_size</code> 定位内嵌 vbmeta。</li>
+<li>修改 vbmeta 头 offset 120 的 32 位 flags 低字节：bit0=disable-verity，
+   bit1=disable-verification。</li>
+<li>改写后的副本放在 App <code>cacheDir/plugin-fb-tmp/</code>，源文件不变；
+   副本在插件会话结束时清理。</li>
+<li>非 vbmeta/boot 或无 AVB 头：按原文件刷写，并通过 <code>warnings</code>/<code>stderr</code>
+   说明未改写。</li>
+</ol>
+<h3 id="103-flashfile-bootfile">10.3 参数化 flashFile / bootFile</h3>
+<p><code>fastboot.flashFile(partition, path, onProgress, options?)</code></p>
+<pre><code class="language-javascript">{
+  maxChunkSize?: number | string,   // 字节或 "64M"/"4M"/"512K"
+  prefixParams?: string | string[], // 例如 "--disable-verity --disable-verification"
+  disableVerity?: boolean,
+  disableVerification?: boolean,
+  slot?: "a" | "b" | "all",
+  serial?: string,
+  force?: boolean
+}
+</code></pre>
+<ul>
+<li>未知 option 键报 <code>UNSUPPORTED_ARG</code>，不会忽略。</li>
+<li><code>maxChunkSize</code> 透传到 <code>FastbootClient.flash</code> 的分块上限。</li>
+<li><code>prefixParams</code> 与 <code>exec</code> 共用解析。</li>
+<li><code>serial</code> 选择 Fastboot 设备。</li>
+<li>大镜像按路径分块读取，不把内容传进 JS。</li>
+</ul>
+<p><code>fastboot.bootFile(path, onProgress, options?)</code></p>
+<pre><code class="language-javascript">{
+  base?: string,      // 不支持
+  cmdline?: string,   // 不支持
+  dtb?: string,       // 不支持
+  ramdisk?: string,   // 不支持
+  serial?: string     // 支持，用于选择设备
+}
+</code></pre>
+<p>传入非空 <code>base</code>/<code>cmdline</code>/<code>dtb</code>/<code>ramdisk</code> 报 <code>UNSUPPORTED_ARG</code>；
+<code>getHostCapabilities().fastboot.bootOptions</code> 为 <code>false</code>。</p>
+<h3 id="104">10.4 取消</h3>
+<p><code>fastboot.cancel()</code></p>
+<ul>
+<li>取消正在进行的 <code>exec</code>、<code>flashFile</code>、<code>bootFile</code>、<code>stageFile</code>、<code>fetch</code>；</li>
+<li>在分块/命令之间检查取消；</li>
+<li>已写入设备的单个 USB chunk 无法回滚，设备可能需要重连；</li>
+<li>当前调用 reject，<code>code = "CANCELLED"</code>；</li>
+<li>操作结束后取消标志清除，下一次操作正常。</li>
+</ul>
+<h3 id="105">10.5 暂存与读取</h3>
+<ul>
+<li><code>fastboot.stageFile(path, onProgress)</code> → <code>{ success, bytesTransferred }</code>，不经过 Base64。</li>
+<li><code>fastboot.fetch(partition, destPath?, onProgress)</code> →
+  <code>{ success, path, bytes }</code>；省略 <code>destPath</code> 时写到 App 缓存并返回路径；
+  写共享存储需 <code>storage</code> 与系统授权。</li>
+</ul>
+<h3 id="106">10.6 设备连接管理</h3>
+<p>Fastboot：</p>
+<pre><code class="language-javascript">await dioxamine.fastboot.listDevices();
+await dioxamine.fastboot.selectDevice(id);
+await dioxamine.fastboot.connectTcp(host, port?); // 默认 5554
+await dioxamine.fastboot.disconnect(id?);
+await dioxamine.fastboot.waitForDevice(30000, target?);
+</code></pre>
+<ul>
+<li><code>listDevices()</code> 返回
+  <code>{ supported, activeDeviceId, devices: [{id,serial,label,deviceName,transport,mode,state,connected,maxDownloadSize}] }</code>。</li>
+<li><code>selectDevice(id)</code> 按 id/deviceName/label 匹配。</li>
+<li><code>disconnect</code> 不传 id 关闭当前会话；传 id 断开/移除指定设备。</li>
+<li><code>waitForDevice</code> 等待设备连接成功，超时 reject <code>TIMEOUT</code>。</li>
+<li><strong>限制</strong>：Fastboot 同时只维护一个活动会话；切换设备会关闭旧会话，
+  新设备未连接时后续刷写报 <code>NO_DEVICE</code>。</li>
+<li>运行页未绑定 Fastboot 控制时，这些方法返回 <code>{ supported:false, reason }</code>，
+  能力清单对应字段为 <code>false</code>。</li>
+</ul>
+<h3 id="107">10.7 宿主能力清单</h3>
+<p><code>await dioxamine.getHostCapabilities()</code>：</p>
+<pre><code class="language-json">{
+  "appVersionCode": 10015,
+  "appVersionName": "0.0.15",
+  "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
+  "fastboot": {
+    "exec": true,
+    "flashOptions": true,
+    "bootOptions": false,
+    "listDevices": true,
+    "selectDevice": true,
+    "connectTcp": true,
+    "disconnect": true,
+    "waitForDevice": true,
+    "cancel": true,
+    "stageFile": true,
+    "fetch": true,
+    "verityRewrite": true,
+    "supportedCommands": ["..."],
+    "supportedFlags": ["..."]
+  },
+  "adb": {
+    "listDevices": true,
+    "selectDevice": true,
+    "connectTcp": true,
+    "disconnect": true,
+    "waitForDevice": true
+  },
+  "wireless": {
+    "pairing": true,
+    "pairingSession": true,
+    "notificationInput": true,
+    "discoverPairing": true,
+    "selfConnect": true,
+    "openSettings": true,
+    "requestPermissions": true
+  }
+}
+</code></pre>
+<p>请优先用方法存在性和该能力对象做降级；连接控制字段可能因运行页绑定情况为 <code>false</code>。</p>
+<hr/>
+<h2 id="11-adb-api">11. ADB API</h2>
+<p><strong>权限</strong>：按方法分别需要 <code>shell</code> / <code>push</code> / <code>pull</code> / <code>install</code> / <code>forward</code> /
+<code>reverse</code>；原有 ADB 连接管理方法需要 <code>shell</code>。
+本机无线调试 API 位于 <code>dioxamine.adb.wireless</code>，需要 <code>common: ["wireless"]</code>，
+不需要 <code>shell</code>。详见 11.4。</p>
+<h3 id="111">11.1 基础方法</h3>
+<pre><code class="language-javascript">const device = await dioxamine.adb.getActiveDevice();
+// { connected:true, id, label, model, androidVersion, apiLevel, uniqueId, isRoot,
+//   transport, mode, supportsShellV2 } 或 null
+
+const result = await dioxamine.adb.shellExec("getprop ro.product.model");
+// { exitCode, stdout, stderr }
+
+const session = await dioxamine.adb.openInteractiveShell();
+// { sessionId, onData(fn), onClose(fn), write(base64), resize(cols, rows), close() }
+
+await session.write(dioxamine.utf8ToBase64("ls\n"));
+</code></pre>
+<ul>
+<li><code>pull(remotePath, requestId)</code> → <code>{ bytesTransferred }</code></li>
+<li><code>push(localRequestId, remotePath)</code> → <code>{ bytesTransferred }</code></li>
+<li><code>forwardAdd(local, remote)</code> / <code>reverseAdd(remote, local)</code></li>
+<li><code>forwardRemove(local)</code> / <code>reverseRemove(remote)</code></li>
+</ul>
+<p>端口转发与 SAF 文件流都可用；<code>requestId</code> 来自 <code>requestFilePicker</code>。</p>
+<h3 id="112">11.2 连接管理</h3>
+<pre><code class="language-javascript">await dioxamine.adb.listDevices();
+// { supported, activeDeviceId, devices:[{id,serial,label,deviceName,transport,mode,state,model?,androidVersion?,apiLevel?}] }
+
+await dioxamine.adb.selectDevice(id);
+await dioxamine.adb.connectTcp(host, port?); // 默认 5555
+await dioxamine.adb.disconnect(id?);
+await dioxamine.adb.waitForDevice(30000, target?);
+</code></pre>
+<ul>
+<li>ADB 支持多设备并存，<code>selectDevice</code> 只切换 active client；</li>
+<li>未绑定 ADB 控制时返回 <code>{ supported:false, reason }</code>；</li>
+<li><code>waitForDevice</code> 超时 reject <code>TIMEOUT</code>。</li>
+</ul>
+<h3 id="113">11.3 端口转发示例</h3>
+<pre><code class="language-javascript">await dioxamine.adb.forwardAdd("tcp:8080", "tcp:8080");
+const res = await dioxamine.http.fetch("http://127.0.0.1:8080/status");
+</code></pre>
+<p>插件会话结束时端口映射自动清理。</p>
+<h3 id="114-dioxamineadbwireless">11.4 本机无线调试：<code>dioxamine.adb.wireless</code></h3>
+<p><strong>权限</strong>：<code>common: ["wireless"]</code>。<code>plugin.json</code> 示例：</p>
+<pre><code class="language-json">{
+  "permissions": {
+    "common": ["wireless"]
+  }
+}
+</code></pre>
+<p><strong>输入方式：仅通知栏</strong>。v0.0.10 起 App 不再创建悬浮窗，也不再声明/申请
+<code>SYSTEM_ALERT_WINDOW</code>（显示在其他应用上层）。Android 11+ 设置页会隐藏第三方
+悬浮窗，因此本 App 不使用悬浮窗，请使用通知栏输入并保持开发者选项和系统配对弹窗在前台。</p>
+<p><strong>适用系统</strong>：Android 11（API 30）及以上。传输基于系统无线调试的 TLS 配对协议
+（SPAKE2 + TLS），与手动配对共用 App 的 ADB 密钥。</p>
+<p><strong>重要前提</strong>：配对码和配对端口由系统页面
+「设置 → 开发者选项 → 无线调试 → 使用配对码配对设备」临时生成。
+<strong>该弹窗必须保持打开，并在此后提交配对码</strong>；离开页面、关闭弹窗或超时后配对码失效。
+普通 App 无法读取、延长或重开系统配对弹窗。通知栏方式只是让你无需切回本 App 输入，
+避免弹窗被销毁；不能使过期配对码继续有效。配对码只用于本次内存会话，不写日志、不落盘。</p>
+<p><strong>能力探测</strong>：</p>
+<pre><code class="language-javascript">const w = dioxamine.adb.wireless;
+if (w &amp;&amp; typeof w.startSession === "function") {
+    // 使用 v0.0.10 无线调试 API
+}
+const caps = await dioxamine.getHostCapabilities();
+if (caps.wireless &amp;&amp; caps.wireless.pairingSession) { /* ... */ }
+</code></pre>
+<h4 id="1141-status">11.4.1 <code>status()</code></h4>
+<pre><code class="language-javascript">const status = await dioxamine.adb.wireless.status();
+// {
+//   supported: true,
+//   notificationPermission: true,
+//   wifiIp: "192.168.1.23",        // 可能缺省
+//   localhostConnected: false,
+//   connectPort: 37123,             // 可能缺省
+//   pairingPort: 41235,             // 仅活跃会话探测到时存在
+//   sessionActive: true,
+//   sessionId: "pair_ab12cd34"      // 活跃会话时存在
+// }
+</code></pre>
+<ul>
+<li><code>notificationPermission</code> 是 Android 13+ 通知权限状态；Android 12 及以下视为已授予。</li>
+<li><code>connectPort</code> 可能来自活跃会话，也可能来自本机探测（<code>service.adb.tls.port</code>、
+  <code>service.adb.tcp.port</code>、5555、5557–5585）。</li>
+<li><code>pairingPort</code> 只在活跃配对会话中曾经探测到时才有值，不会永久保存。</li>
+<li>同一时间只有一个配对会话；启动新会话会取消旧会话。</li>
+</ul>
+<h4 id="1142-discoverportsoptions-discoverpairingoptions">11.4.2 <code>discoverPorts(options?)</code> / <code>discoverPairing(options?)</code></h4>
+<pre><code class="language-javascript">const result = await dioxamine.adb.wireless.discoverPorts({
+    timeoutMs: 3000,       // 500–15000，默认 3000
+    includeConnect: true   // false 时只扫描配对服务
+});
+// {
+//   candidates: [{ host, port, serviceName, serviceType, deviceId, isSelf }],
+//   connectCandidates: [{ ... }],
+//   pairingPort: 41235,    // 可能缺省
+//   connectPort: 37123     // 可能缺省
+// }
+</code></pre>
+<ul>
+<li><code>candidates</code> 只包含 <code>_adb-tls-pairing._tcp</code> 的配对候选。</li>
+<li><code>connectCandidates</code> 包含 <code>_adb-tls-connect._tcp</code> 以及本机 TCP 探测结果。</li>
+<li><code>isSelf</code> 表示候选地址是否属于本机；自连只应使用 <code>isSelf: true</code> 的候选。</li>
+<li><code>discoverPairing(options?)</code> 等同于 <code>discoverPorts({...options, includeConnect:false})</code>。</li>
+<li>只通过 mDNS 与已发现的本机端口探测，<strong>不做全端口扫描</strong>。</li>
+<li>部分设备/ROM 可能发现不到本机自身广播；此时用户需在通知栏输入端口。</li>
+</ul>
+<h4 id="1143">11.4.3 通知栏交互式配对</h4>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.requestPermissions({
+    notification: true,
+    timeoutMs: 60000
+});
+
+const started = await dioxamine.adb.wireless.startSession({
+    port: 0,               // 0/省略 = 自动探测；也可直接指定系统弹窗显示的端口
+    autoConnect: true,     // 配对成功后自动连接
+    timeoutMs: 120000      // 10s–600s，默认 120s
+});
+// { sessionId: "pair_...", inputMethod: "notification", status: "waiting" }
+
+await dioxamine.adb.wireless.openSettings();
+// 用户手动打开「使用配对码配对设备」，保持弹窗打开，
+// 然后下拉通知栏输入 6 位配对码（端口未探测到时同时输入端口）。
+const result = await dioxamine.adb.wireless.waitSession(started.sessionId, {
+    timeoutMs: 120000
+});
+// {
+//   success: true, sessionId: "pair_...",
+//   host: "127.0.0.1", requestedHost: "...",   // host 有值时
+//   port: 41235, connectPort: 37123,
+//   connectHost: "127.0.0.1", deviceId: "...",
+//   codeReceived: true, connected: true, autoConnectRequested: true
+// }
+</code></pre>
+<ul>
+<li><code>startSession()</code> <strong>没有 <code>mode</code> 参数</strong>；JS 传入任何 <code>mode</code> 都会被忽略。</li>
+<li>必须先有通知权限；无权限时 <code>startSession()</code> reject <code>PERMISSION_DENIED</code>。</li>
+<li>通知栏会显示「输入配对码」；端口未探测到时另显示「输入配对端口」动作。</li>
+<li>通知栏输入框只在会话处于 <code>waiting</code> 时出现；开始配对后输入动作消失。</li>
+<li>同一时间只能有一个会话。<code>waitSession()</code> 超时只停止等待，不会取消会话，需要时调用
+  <code>cancelSession(sessionId)</code>。配对码格式合法不代表配对码正确。</li>
+</ul>
+<p><strong>插件自定义输入界面</strong>：</p>
+<pre><code class="language-javascript">// 提交 6 位数字配对码；端口可同时给出
+const accepted = await dioxamine.adb.wireless.submitCode(started.sessionId, "123456", 41235);
+// { accepted: true, sessionId: "pair_..." }
+
+// 只补配对端口（例如配对码已在通知栏输入，但端口尚未探测到）
+const portAccepted = await dioxamine.adb.wireless.submitPort(41235);
+// { accepted: true, sessionId: "pair_...", port: 41235 }
+</code></pre>
+<ul>
+<li><code>submitCode()</code> 的配对码/端口格式错误时 reject <code>INVALID_ARGUMENT</code>。</li>
+<li>配对码已接受但端口未知时，会话保持 <code>waiting</code>；后续 mDNS、通知栏端口输入、
+  <code>submitPort(port)</code> 或再次 <code>submitCode(..., port)</code> 可继续会话。</li>
+<li><code>submitPort()</code> 只提交活跃 <code>waiting</code> 会话的端口，不重复提交配对码。</li>
+</ul>
+<p><strong>会话状态</strong>：</p>
+<pre><code class="language-javascript">const state = await dioxamine.adb.wireless.getSession(started.sessionId);
+// {
+//   sessionId, inputMethod, status,   // waiting / pairing / success / failed / cancelled
+//   host, requestedHost,
+//   pairingPort, connectPort, connectHost,
+//   pairingCandidates: [...], connectCandidates: [...],
+//   message, errorCode, deviceId, isSelf, autoConnect,
+//   codeReceived, active,             // active=false 表示已结束
+//   createdAt, finishedAt
+// }
+</code></pre>
+<p><code>getSession(sessionId?)</code> 省略或传空字符串返回当前会话；ID 不匹配返回 <code>null</code>。
+<code>waitSession(sessionId, {timeoutMs})</code>：</p>
+<ul>
+<li><code>status = success</code> → resolve 成功对象（见上）。</li>
+<li><code>status = failed</code> → reject，<code>error.code</code> 为会话错误码。</li>
+<li><code>status = cancelled</code> → reject <code>CANCELLED</code>。</li>
+<li>等待超时 → reject <code>TIMEOUT</code>，<strong>不会取消会话</strong>。</li>
+<li><code>connected</code> 是返回时是否已观察到 ADB 连接；即使 <code>autoConnect</code> 为 <code>true</code>，
+  连接可能还在进行，插件可稍后调用 <code>connect()</code> 或等待 ADB 设备列表出现已连接项。</li>
+</ul>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.cancelSession(started.sessionId);
+// { cancelled: true }（没有匹配会话时也不会报错）
+</code></pre>
+<h4 id="1144-pairoptions">11.4.4 直接配对：<code>pair(options)</code></h4>
+<p>不经过 App 通知栏，由插件自己的界面收集信息：</p>
+<pre><code class="language-javascript">const paired = await dioxamine.adb.wireless.pair({
+    host: "127.0.0.1",   // 默认 127.0.0.1
+    port: 41235,         // 必填，系统配对弹窗显示的配对端口
+    code: "123456",      // 必填，6 位数字
+    timeoutMs: 15000     // 1s–60s，默认 15s
+});
+// { success: true, host, port, deviceId }
+</code></pre>
+<ul>
+<li><code>pair()</code> <strong>不会</strong>探测端口；<code>port</code> 必须由调用者提供。</li>
+<li>配对失败 reject，错误码见下文；配对成功后不会自动连接，需要调用 <code>connect()</code>。</li>
+</ul>
+<h4 id="1145">11.4.5 连接与断开</h4>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.connect({
+    host: "127.0.0.1",  // 省略默认本机；其他设备需显式传入
+    port: 0,            // 0/省略 = 使用 status 的 connectPort
+    timeoutMs: 30000    // 0.5s–60s，默认 30s
+});
+// { success: true, host, port, deviceId }
+
+await dioxamine.adb.wireless.disconnect();       // 默认查找并断开本机条目
+await dioxamine.adb.wireless.disconnect(id);     // 或指定 ADB 设备 id
+// { disconnected: "..." }；未找到时为空字符串
+</code></pre>
+<ul>
+<li><code>connect()</code> 等待对应 host:port 出现在已连接 ADB 设备列表，超时 reject <code>TIMEOUT</code>；
+  只匹配目标 host 和端口，不会误判其他 localhost 端口。</li>
+<li><code>connect()</code> 不改变 <code>activeDeviceId</code>；切换 active device 用
+  <code>dioxamine.adb.selectDevice(id)</code>（需要 <code>shell</code>）。</li>
+<li><code>disconnect(id?)</code> 不传 id 时只查找本机条目，不会断开其他手机。</li>
+</ul>
+<h4 id="1146">11.4.6 设置与权限</h4>
+<pre><code class="language-javascript">await dioxamine.adb.wireless.openSettings();
+// { opened: true }；打开开发者选项（失败时回退系统设置）
+
+const permissions = await dioxamine.adb.wireless.requestPermissions({
+    notification: true,
+    timeoutMs: 60000
+});
+// { notificationPermission: true }（超时时另含 timedOut:true）
+</code></pre>
+<ul>
+<li><code>openSettings()</code> 只打开开发者选项；「使用配对码配对设备」弹窗需要用户手动点击。</li>
+<li><code>requestPermissions()</code> 只处理通知权限。<strong>不支持悬浮窗权限</strong>，不要传 <code>overlay</code>。</li>
+<li>权限不足时 <code>startSession()</code> reject <code>PERMISSION_DENIED</code>；<code>pair()</code> 只需插件已获
+  <code>wireless</code> 权限。</li>
+</ul>
+<h4 id="1147">11.4.7 自连与连接其他设备</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th><code>startSession</code> / <code>connect</code> 的 host</th>
+<th>端口选择规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本机自连</td>
+<td>省略、<code>127.0.0.1</code>、<code>localhost</code> 或 <code>::1</code></td>
+<td>只接受 <code>isSelf: true</code> 的配对/连接候选；连接端口还可回退到本机探测</td>
+</tr>
+<tr>
+<td>连接其他手机</td>
+<td>显式非回环 host</td>
+<td>只匹配该 host 的 mDNS 结果；<strong>不使用</strong>本机探测端口</td>
+</tr>
+<tr>
+<td>显式指定端口</td>
+<td><code>port &gt; 0</code></td>
+<td>该端口优先于自动探测，但仍需与所选 host 匹配</td>
+</tr>
+</tbody>
+</table></div>
+<p>原有连接其他手机的二维码配对、手动配对码流程保持不变，不使用本 API。</p>
+<h4 id="1148">11.4.8 错误码</h4>
+<p><code>wireless.*</code> 的 reject 使用统一错误格式（<code>error.code</code> / <code>error.message</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>code</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PERMISSION_DENIED</code></td>
+<td>插件未声明/被拒绝 <code>wireless</code>，或缺少通知权限</td>
+</tr>
+<tr>
+<td><code>INVALID_ARGUMENT</code></td>
+<td>主机、端口或 6 位配对码格式错误，或未探测到配对端口</td>
+</tr>
+<tr>
+<td><code>UNSUPPORTED_ARG</code></td>
+<td>宿主未绑定无线控制能力，或请求了已移除的悬浮窗输入</td>
+</tr>
+<tr>
+<td><code>TIMEOUT</code></td>
+<td>等待配对/连接/通知权限授权超时</td>
+</tr>
+<tr>
+<td><code>CANCELLED</code></td>
+<td>会话被取消</td>
+</tr>
+<tr>
+<td><code>PAIR_CODE_REJECTED</code></td>
+<td>设备拒绝配对码（错误或已失效）</td>
+</tr>
+<tr>
+<td><code>PORT_CLOSED</code></td>
+<td>配对端口未监听，通常是系统配对弹窗已关闭</td>
+</tr>
+<tr>
+<td><code>PAIR_FAILED</code></td>
+<td>其他配对失败（协议/TLS/PeerInfo 交换）</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><code>waitSession</code> 超时不等于取消会话；<code>cancelSession</code> 不会回滚已写入设备的 ADB 授权结果。</p>
+</blockquote>
+<h4 id="1149">11.4.9 安全建议</h4>
+<ul>
+<li>只在用户明确点击「本机无线调试配对」时启动会话；不要自动弹通知或请求权限。</li>
+<li>不持久化配对码、不打印日志、不发送网络或写文件。</li>
+<li>默认只连本机；显式连接其他 host 时请让用户确认。</li>
+<li>检测到 <code>PORT_CLOSED</code> / <code>PAIR_CODE_REJECTED</code> 时，提示用户重新打开
+  「使用配对码配对设备」获取新配对码和端口。</li>
+<li>调用前做能力探测：<code>status().supported</code> 与 <code>getHostCapabilities().wireless.*</code>。</li>
+</ul>
+<h3 id="115-dioxamineplugin">11.5 插件自更新：<code>dioxamine.plugin</code></h3>
+<p><strong>权限</strong>：<code>common: ["network"]</code>。只允许当前插件更新自己，不能更新/卸载其他插件。
+更新源支持 <code>http://</code>、<code>https://</code>、<code>file://</code>、<code>content://</code> 和绝对本机路径
+（例如 <code>/sdcard/1/1d/天树刷机/update.json</code>）。不传 <code>source</code> 时使用当前插件
+<code>plugin.json</code> 的 <code>updateJson</code>。</p>
+<pre><code class="language-javascript">const info = await dioxamine.plugin.getInfo();
+// { id, name, version, versionCode, hasUpdateJson, updateJson? }
+
+const check = await dioxamine.plugin.checkUpdate({
+    source: "/sdcard/1/1d/天树刷机/update.json" // 可省略
+});
+// available=true:
+// { available: true, currentVersion, currentVersionCode,
+//   latest: { id, version, versionCode, download, changelog?, sha256? } }
+// available=false:
+// { available: false, currentVersion, currentVersionCode }
+
+const result = await dioxamine.plugin.installUpdate({
+    source: "/sdcard/1/1d/天树刷机/update.json", // 可省略
+    onProgress: p =&gt; console.log(p.phase, p.current, p.total)
+});
+// { updated: true, version: "0.2.5", versionCode: 7, restartRequired: true }
+
+await dioxamine.plugin.cancelUpdate();
+// { cancelled: true }（没有进行中的更新时为 false）
+</code></pre>
+<p><code>installUpdate</code> 的流程：</p>
+<ol>
+<li>读取更新 JSON，要求 <code>id</code> 与当前插件一致且 <code>versionCode</code> 更高。</li>
+<li>下载 zip；若 JSON 提供 <code>sha256</code>（64 位小写十六进制）则校验。</li>
+<li>读取 zip 根目录 <code>plugin.json</code>，再次要求 <code>id</code> 一致、<code>versionCode</code> 更高。</li>
+<li><strong>宿主弹出确认框</strong>，显示当前版本、新版本、下载地址和新增权限；用户取消则
+   reject <code>CANCELLED</code>，不会安装。</li>
+<li>复用 <code>PluginInstaller</code> 安装（路径穿越、500 MB/5000 条目限制、失败回退旧版本）。</li>
+<li>成功后提示并退出插件页；<code>restartRequired</code> 为 <code>true</code>，重新打开插件后加载新版本。</li>
+</ol>
+<p>进度回调的 <code>phase</code>：<code>checking</code>、<code>downloading</code>、<code>verifying</code>、<code>confirming</code>、<code>installing</code>。
+<code>current</code>/<code>total</code> 为下载字节数（未知时为 <code>-1</code>）。</p>
+<p><strong>更新 JSON</strong>：</p>
+<pre><code class="language-json">{
+  "id": "io.github.tianshu.flash",
+  "version": "0.2.5",
+  "versionCode": 7,
+  "download": "plugin.zip",
+  "sha256": "2d4f83cdb849852ae54b9074e2ac80a276d974490b3e303ac4f2ba3d8e5af8eb",
+  "changelog": "https://example.com/CHANGELOG.md"
+}
+</code></pre>
+<ul>
+<li><code>download</code> 可以是绝对 http/https/file/content 地址、绝对本机路径，或相对更新
+  JSON 所在位置的路径（相对路径会基于更新源解析）。</li>
+<li><code>sha256</code> 可选；<code>changelog</code> 可选且仅返回 http/https 链接。</li>
+</ul>
+<p><strong>错误码</strong>：<code>PERMISSION_DENIED</code>、<code>PLUGIN_NOT_INSTALLED</code>、<code>NO_UPDATE_SOURCE</code>、
+<code>INVALID_SOURCE</code>、<code>UPDATE_CHECK_FAILED</code>、<code>UPDATE_ID_MISMATCH</code>、<code>DOWNLOAD_FAILED</code>、
+<code>CHECKSUM_MISMATCH</code>、<code>INVALID_UPDATE_PACKAGE</code>、<code>NO_UPDATE</code>、<code>VERSION_CHANGED</code>、
+<code>INSTALL_FAILED</code>、<code>UPDATE_IN_PROGRESS</code>、<code>CANCELLED</code>。</p>
+<p><strong>能力探测</strong>：<code>getHostCapabilities().plugin.selfUpdate</code>；更新源类型在
+<code>getHostCapabilities().plugin.updateSources</code>。</p>
+<hr/>
+<h2 id="12-dioxaminetempfile">12. 临时文件：dioxamine.tempFile</h2>
+<p><strong>无权限要求</strong>，首次创建会弹用户确认；会话结束时自动清理。</p>
+<pre><code class="language-javascript">const temp = await dioxamine.tempFile.create();
+await temp.write(dioxamine.utf8ToBase64("hello"));
+await temp.write(dioxamine.utf8ToBase64(" world"));
+const size = await temp.size();
+const b64 = await temp.read(0, size);
+temp.seek(0);
+const next = await temp.readNext(1024);
+await temp.delete();
+</code></pre>
+<p>句柄方法：<code>write(base64)</code>、<code>read(offset, length)</code>、<code>size()</code>、<code>delete()</code>、
+<code>seek(pos)</code>、<code>tell()</code>、<code>readNext(length)</code>。</p>
+<p>小数据中转可用；GB 级镜像请用 <code>http.download</code> / <code>archive.extract</code> /
+<code>fastboot.flashFile</code>，不要走 Base64。</p>
+<hr/>
+<h2 id="13-ui">13. UI、主题、语言与日志</h2>
+<h3 id="131-toast">13.1 Toast、对话框、全屏、退出</h3>
+<pre><code class="language-javascript">dioxamine.showToast("已解压", "short"); // short | long
+
+const choice = await dioxamine.showDialog({
+    title: "确认删除",
+    message: "删除后不可恢复",
+    buttons: ["取消", "删除"]          // 1–3 个，标题 ≤100，消息 ≤1000，按钮 ≤30 字符
+});
+if (choice.buttonIndex === 1) {
+    await dioxamine.fs.delete(path, true);
+}
+
+dioxamine.setFullScreen(true);         // 别名 fullScreen
+dioxamine.exitPlugin();                // 别名 closePlugin
+dioxamine.openBrowser("https://example.com"); // 会先弹原生确认
+</code></pre>
+<p><code>buttonIndex</code> 从 0 开始，取消/返回 -1。</p>
+<h3 id="132">13.2 主题与语言</h3>
+<pre><code class="language-javascript">const theme = dioxamine.getTheme();    // { isDark }
+dioxamine.onThemeChange(t =&gt; console.log(t.isDark));
+
+const lang = dioxamine.getLanguage();  // { language, languageTag, isRtl, displayName }
+const lang2 = await dioxamine.getLanguageAsync();
+dioxamine.onLanguageChange(info =&gt; console.log(info.languageTag));
+
+const info = dioxamine.getAppVersion();
+// { versionName, versionCode, version, appName, applicationId }
+</code></pre>
+<p>HTML 根节点带 <code>lang</code>、<code>dir</code>、<code>data-dioxamine-lang</code>、<code>data-dioxamine-theme</code> 属性。</p>
+<h3 id="133">13.3 返回键 / 音量键</h3>
+<p>清单可设 <code>interceptBackButton</code> / <code>interceptVolumeButtons</code>，或运行时：</p>
+<pre><code class="language-javascript">dioxamine.onBackButton(event =&gt; {
+    // event: { button, direction, action, key, keyCode, repeatCount }
+});
+dioxamine.onVolumeButton(event =&gt; {});
+dioxamine.buttons.setIntercept({ back: true, volume: true });
+const status = await dioxamine.buttons.getStatusAsync();
+dioxamine.defaultBack();
+</code></pre>
+<p>DOM 事件：<code>dioxamine-back-button</code>、<code>dioxamine-volume-button</code>、<code>dioxamine-button</code>。
+设置 <code>onBackButton(null)</code> / <code>onVolumeButton(null)</code> 关闭拦截。</p>
+<h3 id="134">13.4 震动 / 触觉</h3>
+<pre><code class="language-javascript">dioxamine.vibrate(100);               // 1–3000 ms，默认 50
+dioxamine.haptics.selection();
+dioxamine.haptics.impact("medium");   // light | medium | heavy
+dioxamine.haptics.notification("error"); // success | warning | error
+dioxamine.haptics.cancel();
+</code></pre>
+<h3 id="135">13.5 日志</h3>
+<pre><code class="language-javascript">dioxamine.log.v("Tag", "message");
+dioxamine.log.d("Tag", "message");
+dioxamine.log.i("Tag", "message");
+dioxamine.log.w("Tag", "message");
+dioxamine.log.e("Tag", "message");
+</code></pre>
+<p>每秒最多 50 条，单条最多 2000 字符，超出的截断/丢弃。</p>
+<hr/>
+<h2 id="14">14. 错误处理与错误码</h2>
+<p>新 API（<code>fs</code>、<code>archive</code>、<code>http.download</code>、<code>fastboot.exec/flashFile(options)/bootFile(options)/连接管理/...</code>、<code>wireless.*</code>）
+的 reject 是 <code>Error</code>：</p>
+<ul>
+<li><code>error.code</code>：稳定错误码</li>
+<li><code>error.message</code>：可读消息（不含前缀）</li>
+<li><code>error.detail</code>：原始文本，含 <code>[CODE]</code> 前缀</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>code</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NO_DEVICE</code></td>
+<td>无活动设备，或指定 serial/设备不存在</td>
+</tr>
+<tr>
+<td><code>UNSUPPORTED_ARG</code></td>
+<td>不支持的参数/命令/选项</td>
+</tr>
+<tr>
+<td><code>CANCELLED</code></td>
+<td>操作被取消</td>
+</tr>
+<tr>
+<td><code>TIMEOUT</code></td>
+<td>等待设备或响应超时</td>
+</tr>
+<tr>
+<td><code>PERMISSION_DENIED</code></td>
+<td>插件权限未声明/被拒绝，或存储授权不足</td>
+</tr>
+<tr>
+<td><code>FILE_NOT_FOUND</code></td>
+<td>文件不存在、空文件或路径无效</td>
+</tr>
+<tr>
+<td><code>INVALID_ARGUMENT</code></td>
+<td>参数格式错误</td>
+</tr>
+<tr>
+<td><code>DEVICE_FAIL</code></td>
+<td>设备返回 FAIL</td>
+</tr>
+<tr>
+<td><code>IO_ERROR</code></td>
+<td>传输/文件/协议 IO 失败</td>
+</tr>
+<tr>
+<td><code>PAIR_CODE_REJECTED</code></td>
+<td>配对码被设备拒绝（通常是配对码错误或已失效）</td>
+</tr>
+<tr>
+<td><code>PORT_CLOSED</code></td>
+<td>配对端口未监听，通常是系统配对弹窗已关闭</td>
+</tr>
+<tr>
+<td><code>PAIR_FAILED</code></td>
+<td>其他配对失败（协议、TLS 或 PeerInfo 交换失败）</td>
+</tr>
+</tbody>
+</table></div>
+<p>旧 API 仍可能返回纯字符串错误，旧插件可只读 <code>error.message</code>。统一兜底：</p>
+<pre><code class="language-javascript">async function guard(fn) {
+    try {
+        return await fn();
+    } catch (e) {
+        dioxamine.showToast(`[${e.code || "ERROR"}] ${e.message}`, "long");
+        throw e;
+    }
+}
+</code></pre>
+<hr/>
+<h2 id="15">15. 实战：脚本式线刷与线刷助手</h2>
+<h3 id="151">15.1 预览并执行脚本</h3>
+<pre><code class="language-javascript">const plan = await dioxamine.fastboot.exec(
+  "fastboot --disable-verity --disable-verification -S 64M flash vbmeta /sdcard/Download/vbmeta.img",
+  { dryRun: true }
+);
+console.log(plan.steps, plan.warnings);
+
+const caps = await dioxamine.getHostCapabilities();
+if (caps.fastboot.exec) {
+  const res = await dioxamine.fastboot.exec(
+    ["--slot=a", "flash", "boot", "/sdcard/Download/boot.img"],
+    { onOutput: t =&gt; console.log(t) }
+  );
+  if (res.exitCode !== 0) console.error(res.stderr);
+}
+</code></pre>
+<h3 id="152">15.2 解压线刷包后按分区刷写</h3>
+<pre><code class="language-javascript">const roots = await dioxamine.fs.roots();
+const appRoot = roots.roots.find(r =&gt; r.label === "App private files").path;
+
+const picked = await dioxamine.requestFilePicker("open");
+const pkg = await dioxamine.fs.importUri(picked.requestId, appRoot + "/package.bin");
+
+const info = await dioxamine.archive.inspect(pkg.path);
+const stats = await dioxamine.archive.extract(pkg.path, appRoot + "/extracted", {
+  overwrite: true,
+  onProgress: p =&gt; console.log(p.currentEntry)
+});
+
+const choice = await dioxamine.showDialog({
+  title: "确认刷写",
+  message: "请确认机型匹配、设备已在 Fastboot 模式连接。",
+  buttons: ["取消", "开始"]
+});
+if (choice.buttonIndex === 1) {
+  for (const image of info.images) {
+    if (!image.partition) continue;
+    await dioxamine.fastboot.flashFile(
+      image.partition,
+      stats.destDir + "/" + image.entry,
+      p =&gt; console.log(image.partition, p.percentage + "%")
+    );
+  }
+  await dioxamine.fastboot.reboot("system");
+}
+</code></pre>
+<p>对应示例插件：<code>sample-plugins/flash-assistant/</code>。</p>
+<h3 id="153">15.3 注意事项</h3>
+<ul>
+<li>Google 工厂包外层 <code>.tgz</code> 内含 <code>image-*.zip</code>，需二次解压；<code>inspect()</code> 会在
+  <code>nestedArchives</code> 提示。</li>
+<li>小米包通常是 <code>images/*.img</code>。</li>
+<li><code>super.img</code> 等 GB 级镜像必须用 <code>flashFile</code>，不能读进 JS。</li>
+<li>分区表、A/B 槽、vbmeta 校验因机型而异；通用插件只适合按文件名一一对应，
+  复杂机型建议引导用官方脚本。</li>
+<li><code>--disable-verity</code> / <code>--disable-verification</code> 会改写 vbmeta flags；
+  刷前展示 <code>dryRun.steps</code> 并让用户确认。</li>
+</ul>
+<hr/>
+<h2 id="16">16. 大文件与性能</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>推荐 API</th>
+<th>避免</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>下载镜像/OTA</td>
+<td><code>http.download</code></td>
+<td><code>fetch</code> 取文本再转 Base64</td>
+</tr>
+<tr>
+<td>解压线刷包</td>
+<td><code>archive.extract</code></td>
+<td>在 JS 中自己实现解压</td>
+</tr>
+<tr>
+<td>刷写镜像</td>
+<td><code>fastboot.flashFile</code> / <code>exec flash</code></td>
+<td><code>stageData</code> 传 Base64</td>
+</tr>
+<tr>
+<td>读取大文件</td>
+<td><code>fs.readFile</code>（分块）</td>
+<td>一次性 <code>readText</code></td>
+</tr>
+<tr>
+<td>写入大文件</td>
+<td><code>fs.writeFile</code>（8 MB 分块）</td>
+<td>循环 <code>writeText</code></td>
+</tr>
+<tr>
+<td>设备分区读回</td>
+<td><code>fastboot.fetch(partition, destPath)</code></td>
+<td>返回字节到 JS</td>
+</tr>
+</tbody>
+</table></div>
+<p>原生单次调用上限：读文件 16 MB、写文件 32 MB、<code>fsReadText</code> 4 MB。
+超过请用分块 API。</p>
+<hr/>
+<h2 id="17">17. 安全与审核建议</h2>
+<ul>
+<li><code>storage</code>、<code>archive</code>、<code>fastboot</code> 能力较强，只在用户明确触发的操作中使用。</li>
+<li>删除、覆盖、<code>-w</code>、<code>erase</code>、<code>format</code>、<code>flashing unlock</code> 前必须二次确认。</li>
+<li>不要静默扫描整机或上传文件；不要绕过权限弹窗。</li>
+<li>下载后校验 SHA-256 再解压/刷写。</li>
+<li>展示目标机型与分区，不要一键「盲刷」。</li>
+<li>对不支持的参数直接报 <code>UNSUPPORTED_ARG</code>，不要假装执行。</li>
+<li>上架官方仓库时，<code>storage</code> / <code>archive</code> 属于敏感权限，需在描述中说明用途。</li>
+</ul>
+<hr/>
+<h2 id="18">18. 打包、安装与更新</h2>
+<h3 id="181">18.1 打包</h3>
+<pre><code class="language-bash">cd com.example.myplugin
+zip -r ../com.example.myplugin.zip .
+</code></pre>
+<ul>
+<li><code>plugin.json</code> 位于压缩包根目录；</li>
+<li>只使用相对路径；</li>
+<li>命名建议 <code>&lt;插件ID&gt;.zip</code>；</li>
+<li>解压后 ≤ 500 MB、≤ 5000 项。</li>
+</ul>
+<h3 id="182">18.2 安装</h3>
+<p>App → 插件页 → <code>+</code> → 选择 ZIP → 校验清单并解压 → 出现在插件列表。</p>
+<h3 id="183">18.3 更新</h3>
+<p><code>updateJson</code> 示例：</p>
+<pre><code class="language-json">{
+  "id": "com.example.flashscript",
+  "version": "1.0.1",
+  "versionCode": 2,
+  "download": "https://example.com/com.example.flashscript-1.0.1.zip",
+  "changelog": "https://example.com/CHANGELOG.md"
+}
+</code></pre>
+<p>仅当远端 <code>versionCode</code> 大于已安装值时显示更新按钮。</p>
+<hr/>
+<h2 id="19">19. 调试</h2>
+<ul>
+<li>用 <code>console.log</code> / <code>dioxamine.log.*</code>，Logcat 过滤 <code>Plugin:&lt;插件ID&gt;</code>。</li>
+<li>设置中开启 <strong>WebView 调试</strong>，用 <code>chrome://inspect</code> 检查 DOM / 网络 / JS 错误。</li>
+<li>先用小数据验证流程（如只解压一个 <code>boot.img</code>），再处理整包。</li>
+<li>失败时打印 <code>archive.list()</code> 的条目名，确认路径与分区映射。</li>
+<li>构建时可用 <code>getHostCapabilities()</code> 和 <code>getAppVersionAsync()</code> 核对宿主能力。</li>
+</ul>
+<hr/>
+<h2 id="20">20. 已知限制与未验证项</h2>
+<ul>
+<li><strong>未在真机 OTG 上实际刷写，也未在真机上实际完成无线调试配对</strong>：
+  已有 JVM 单测覆盖参数解析、槽位、vbmeta 改写、无线端口规则和会话状态；
+  真机刷写与通知栏配对需按清单验收。</li>
+<li>无线调试仅支持 Android 11+；系统「使用配对码配对设备」弹窗和配对码由目标机
+  生成，<strong>必须保持弹窗打开并在有效期内提交</strong>。离开弹窗、关闭弹窗或超时后
+  配对码失效；App 没有 root/无障碍，无法延长期限、读取或重开系统配对弹窗。</li>
+<li>本机无线调试 API 默认只配对/连接本机（回环地址或 <code>isSelf</code> 候选）。
+  显式传入其他 <code>host</code> 才匹配该主机的 mDNS 候选，且不使用本机的端口兜底。</li>
+<li>本机自连可能无法通过 mDNS 发现自己广播的配对端口；此时必须由用户在
+  通知栏补填系统弹窗显示的配对端口。不会进行全端口扫描。</li>
+<li><strong>通知栏配对需要 Android 13+ 通知权限</strong>（Android 12 及以下视为已授予）。
+  App 不再提供通知栏配对，也不声明 <code>SYSTEM_ALERT_WINDOW</code>；Android 11+ 设置页
+  会隐藏第三方通知栏，这不是本 App 能解决的权限问题。</li>
+<li>部分厂商 ROM 可能需要开启原生通知样式或悬浮通知权限；通知栏 RemoteInput
+  的样式与可用性以系统实际表现为准。</li>
+<li><code>startSession()</code> 若未获得通知权限会失败；插件应先检查 <code>status()</code> 或调用
+  <code>requestPermissions()</code>，且必须由用户手动确认系统授权。</li>
+<li><code>wireless.waitSession()</code> 超时只停止等待，不会自动取消会话；需要清理时
+  显式调用 <code>cancelSession(sessionId)</code>。</li>
+<li>配对码和临时端口只保存在内存会话中，不写入日志、配置或磁盘；
+  App 不保证在极端情况下系统日志完全不出现网络/系统事件。</li>
+<li>配对成功后的首次 ADB 连接可能仍需要目标机确认调试授权（是否弹出授权框
+  取决于系统与已有授权状态）。</li>
+<li>不支持 <code>flashall</code>、<code>update.zip</code>、<code>flash:raw</code>、boot 镜像重打包；
+  <code>bootFile</code> 的 <code>base/cmdline/dtb/ramdisk</code> 报 <code>UNSUPPORTED_ARG</code>。</li>
+<li><code>format</code> 降级为 <code>erase</code> 并给警告；<code>--slot=other</code> 不支持；<code>--force</code> 仅警告。</li>
+<li>Fastboot 同时只保持一个活动会话；切换设备会断开旧设备。</li>
+<li>取消不能回滚已写入设备的一个 USB chunk。</li>
+<li>不支持 7z、RAR、XZ、加密 ZIP。</li>
+<li>没有原始 TCP/UDP/WebSocket API；本地服务请用
+  <code>adb.forwardAdd</code> + <code>http.fetch</code>。</li>
+<li><code>archive.extract</code> 不创建符号链接/硬链接。</li>
+<li>WebView 禁止远程脚本、图片、<code>fetch</code>；所有联网走 Bridge。</li>
+<li>增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。</li>
+<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.15 沿用同一固定 release 签名，可从 v0.0.14 正常覆盖升级。</li>
+<li>OEM 对 <code>Android/data</code>、<code>Android/obb</code> 可能还有额外限制。</li>
+<li>错误码与能力字段以 <code>getHostCapabilities()</code> 与实际运行环境为准。</li>
+</ul>
+<hr/>
+<h2 id="_3">附录：最小可用插件模板</h2>
+<p><code>plugin.json</code>：</p>
+<pre><code class="language-json">{
+  "schemaVersion": 1,
+  "id": "com.example.fastbootexec",
+  "name": "Fastboot 参数执行器",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "entry": "index.html",
+  "permissions": {
+    "common": ["storage"],
+    "fastboot": ["fastboot"]
+  }
+}
+</code></pre>
+<p><code>index.html</code>：</p>
+<pre><code class="language-html">&lt;!DOCTYPE html&gt;
+&lt;html lang="zh-CN"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport" content="width=device-width, initial-scale=1"&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;h1&gt;Fastboot 参数执行器&lt;/h1&gt;
+  &lt;button id="dry"&gt;预览&lt;/button&gt;
+  &lt;button id="run"&gt;执行&lt;/button&gt;
+  &lt;pre id="out"&gt;&lt;/pre&gt;
+  &lt;script&gt;
+    const cmd =
+      "fastboot -S 64M flash boot /sdcard/Download/boot.img";
+    const out = document.getElementById("out");
+
+    document.getElementById("dry").onclick = async () =&gt; {
+      const res = await dioxamine.fastboot.exec(cmd, { dryRun: true });
+      out.textContent = res.steps.join("\n");
+    };
+
+    document.getElementById("run").onclick = async () =&gt; {
+      try {
+        const res = await dioxamine.fastboot.exec(cmd, {
+          onOutput: t =&gt; { out.textContent += t; },
+          onProgress: p =&gt; console.log(p.percentage + "%")
+        });
+        out.textContent += "\nexitCode=" + res.exitCode + "\n" + res.stderr;
+      } catch (e) {
+        out.textContent += "\n[" + (e.code || "ERROR") + "] " + e.message;
+      }
+    };
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</code></pre>
+</body>
+</html>

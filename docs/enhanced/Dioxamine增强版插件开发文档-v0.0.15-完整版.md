@@ -1,13 +1,13 @@
-# Dioxamine 增强版插件开发文档（v0.0.14 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.15 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.14**
+适用版本：**Dioxamine 增强版 v0.0.15**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.14` |
-| versionCode | `10014` |
-| 签名 | debug（不可覆盖官方 release 版） |
+| versionName | `0.0.15` |
+| versionCode | `10015` |
+| 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
 本文档覆盖插件结构、清单、权限、WebView 沙箱，以及完整的 Bridge API：
@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -67,12 +67,12 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.14 |
+| 项目 | 官方版 | 增强版 v0.0.15 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.14 |
-| versionCode | 10006 | 10014 |
-| 签名 | release | debug |
+| versionName | 0.0.6 | 0.0.15 |
+| versionCode | 10006 | 10015 |
+| 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
 ### 1.2 增强能力
@@ -139,7 +139,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10014,
+  "minAppVersionCode": 10015,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -666,8 +666,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10014,
-  "appVersionName": "0.0.14",
+  "appVersionCode": 10015,
+  "appVersionName": "0.0.15",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1410,7 +1410,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
 - 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.15 沿用同一固定 release 签名，可从 v0.0.14 正常覆盖升级。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

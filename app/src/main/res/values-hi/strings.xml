@@ -65,6 +65,13 @@
     <string name="plugins_description">"प्लगइन्स आपको अपने या अन्य डेवलपर्स द्वारा बनाए गए कस्टम प्लगइन्स इंस्टॉल करने की सुविधा देते हैं।"</string>
     <string name="plugins_docs_prompt">"प्लगइन दस्तावेज़ के लिए, देखें: "</string>
     <string name="plugins_docs_link">"प्लगइन दस्तावेज़"</string>
+    <string name="plugin_docs_dialog_title">प्लगइन दस्तावेज़</string>
+    <string name="plugin_docs_copy_all">सभी कॉपी करें</string>
+    <string name="plugin_docs_copied">पूरा टेक्स्ट कॉपी हो गया</string>
+    <string name="plugin_docs_exported">निर्यात किया गया</string>
+    <string name="plugin_docs_loading">दस्तावेज़ लोड हो रहा है…</string>
+    <string name="plugin_docs_load_failed">प्लगइन दस्तावेज़ लोड नहीं हो सका: %1$s</string>
+    <string name="plugin_docs_export_file_name">Dioxamine-plugin-docs-v%1$s.txt</string>
     <string name="plugins_submission_prompt">"अपने स्वयं के प्लगइन्स सबमिट करने के लिए, देखें: "</string>
     <string name="plugins_submission_link">"प्लगइन सबमिशन गाइड"</string>
     <string name="plugins_coming_soon">अपने प्लगइन्स लिखना - जल्द आ रहा है।</string>

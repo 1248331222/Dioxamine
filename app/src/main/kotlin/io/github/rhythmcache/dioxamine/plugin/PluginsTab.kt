@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -87,6 +88,7 @@ fun PluginsTab(
     var infoDialogManifest by remember { mutableStateOf<PluginManifest?>(null) }
     var permissionsDialogManifest by remember { mutableStateOf<PluginManifest?>(null) }
     var uninstallConfirmManifest by remember { mutableStateOf<PluginManifest?>(null) }
+    var showPluginDocsDialog by rememberSaveable { mutableStateOf(false) }
 
     val linkColor = MaterialTheme.colorScheme.primary
     val docsPrompt = stringResource(R.string.plugins_docs_prompt)
@@ -99,8 +101,8 @@ fun PluginsTab(
                 append(" ")
             }
             withLink(
-                LinkAnnotation.Url(
-                    url = BuildConfig.PLUGIN_DOCS_URL,
+                LinkAnnotation.Clickable(
+                    tag = "plugin-docs",
                     styles = TextLinkStyles(
                         style = SpanStyle(
                             color = linkColor,
@@ -108,6 +110,12 @@ fun PluginsTab(
                             fontWeight = FontWeight.SemiBold,
                         ),
                     ),
+                    linkInteractionListener =
+                        object : LinkInteractionListener {
+                            override fun onClick(link: LinkAnnotation) {
+                                showPluginDocsDialog = true
+                            }
+                        },
                 ),
             ) {
                 append(docsLink)
@@ -855,6 +863,10 @@ fun PluginsTab(
             permissionGate = permissionGate,
             onDismiss = { permissionsDialogManifest = null },
         )
+    }
+
+    if (showPluginDocsDialog) {
+        PluginDocsDialog(onDismiss = { showPluginDocsDialog = false })
     }
 }
 
