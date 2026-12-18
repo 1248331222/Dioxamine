@@ -29,6 +29,7 @@ class PluginRepository(
     }
 
     private val installer = PluginInstaller(context)
+    private val bundledPluginSeeder = BundledPluginSeeder(context, installer)
     private val _installedPlugins = MutableStateFlow<List<PluginManifest>>(emptyList())
     val installedPlugins: StateFlow<List<PluginManifest>> = _installedPlugins.asStateFlow()
 
@@ -38,6 +39,7 @@ class PluginRepository(
 
     init {
         scope.launch {
+            bundledPluginSeeder.seedInstalledPlugins()
             refresh()
         }
     }
