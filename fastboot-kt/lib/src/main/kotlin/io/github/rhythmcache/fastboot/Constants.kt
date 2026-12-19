@@ -4,6 +4,7 @@ internal object FastbootConst {
     const val MAX_COMMAND_SIZE = 4096
     const val RESPONSE_MAX_SIZE = 256
     const val RESPONSE_TIMEOUT_MS = 30_000L
+    const val LONG_OPERATION_TIMEOUT_MS = 10 * 60_000L
     const val MAX_DOWNLOAD_SIZE = 0xFFFFFFFFL
 }
 

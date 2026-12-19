@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: d88fd702c53ef7f3129ef540b56c963158372b4b655983d3af9c349661329474 -->
+<!-- source-sha256: d7961ad00bc951aaf543d3b6c567f76ce3254254d4cc9e69082ef7af1b3322bd -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0015">Dioxamine 增强版插件开发文档（v0.0.15 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.15</strong></p>
+<h1 id="dioxamine-v0016">Dioxamine 增强版插件开发文档（v0.0.16 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.16</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.15</code></td>
+<td><code>0.0.16</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10015</code></td>
+<td><code>10016</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -108,7 +108,7 @@ v0.0.10 变更：<strong>彻底移除悬浮窗配对方式，只保留通知栏�
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></strong>（<code>getInfo</code>/<code>checkUpdate</code>/
 <code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本。</p>
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。</p>
 <p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
 <blockquote>
@@ -152,7 +152,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.15</th>
+<th>增强版 v0.0.16</th>
 </tr>
 </thead>
 <tbody>
@@ -164,12 +164,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.15</td>
+<td>0.0.16</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10015</td>
+<td>10016</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -292,7 +292,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10015,
+  "minAppVersionCode": 10016,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -1038,10 +1038,12 @@ if (result.exitCode !== 0) console.error(result.stderr);
    读取 <code>vbmeta_offset</code> / <code>vbmeta_size</code> 定位内嵌 vbmeta。</li>
 <li>修改 vbmeta 头 offset 120 的 32 位 flags 低字节：bit0=disable-verity，
    bit1=disable-verification。</li>
-<li>改写后的副本放在 App <code>cacheDir/plugin-fb-tmp/</code>，源文件不变；
-   副本在插件会话结束时清理。</li>
-<li>非 vbmeta/boot 或无 AVB 头：按原文件刷写，并通过 <code>warnings</code>/<code>stderr</code>
-   说明未改写。</li>
+<li>v0.0.16 起只在发送过程中替换这几个字节，不再把整份镜像复制到缓存目录，
+   也不修改源文件。</li>
+<li>v0.0.16 起作用范围与 AOSP 对齐：只有分区名包含 <code>vbmeta</code>（如 <code>vbmeta</code>、
+   <code>vbmeta_a</code>、<code>vbmeta_system</code>）才改写；设备没有 vbmeta 分区时，才回退改写
+   <code>boot</code>/<code>boot_a</code>/<code>boot_b</code> 的内嵌 vbmeta。其它分区带这两个参数会忽略并按原文件
+   刷写，并通过 <code>warnings</code>/<code>stderr</code> 说明未改写。</li>
 </ol>
 <h3 id="103-flashfile-bootfile">10.3 参数化 flashFile / bootFile</h3>
 <p><code>fastboot.flashFile(partition, path, onProgress, options?)</code></p>
@@ -1077,8 +1079,8 @@ if (result.exitCode !== 0) console.error(result.stderr);
 <p><code>fastboot.cancel()</code></p>
 <ul>
 <li>取消正在进行的 <code>exec</code>、<code>flashFile</code>、<code>bootFile</code>、<code>stageFile</code>、<code>fetch</code>；</li>
-<li>在分块/命令之间检查取消；</li>
-<li>已写入设备的单个 USB chunk 无法回滚，设备可能需要重连；</li>
+<li>在分块/命令之间检查取消；等待设备写盘时取消会中断当前 USB 连接；</li>
+<li>已写入设备的单个 USB chunk 无法回滚，设备通常需要重新连接；</li>
 <li>当前调用 reject，<code>code = "CANCELLED"</code>；</li>
 <li>操作结束后取消标志清除，下一次操作正常。</li>
 </ul>
@@ -1111,8 +1113,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10015,
-  "appVersionName": "0.0.15",
+  "appVersionCode": 10016,
+  "appVersionName": "0.0.16",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1783,6 +1785,15 @@ if (choice.buttonIndex === 1) {
 </table></div>
 <p>原生单次调用上限：读文件 16 MB、写文件 32 MB、<code>fsReadText</code> 4 MB。
 超过请用分块 API。</p>
+<p>Fastboot 大文件（v0.0.16）：</p>
+<ul>
+<li>USB 写入按 16 KiB 起步、成功后放大到 64/256 KiB，失败时减半回退，接近 AOSP fastboot；1 GB 级镜像不再按 512 字节包发送。</li>
+<li>刷写/擦除等待设备写盘使用长超时；<code>fastboot.cancel()</code> 可中断等待（连接需要重连）。</li>
+<li>超过 <code>max-download-size</code> 的 raw 镜像按片扫描、发送，后台预扫描下一片；抽样发现重复块很少时
+  跳过压缩扫描直接按 RAW 分片发送。进度以展开后的镜像字节计。</li>
+<li><code>--disable-verity</code> / <code>--disable-verification</code> 仅作用于 vbmeta 类分区（无 vbmeta 分区时的
+  <code>boot</code> 回退），不再复制整份镜像。</li>
+</ul>
 <hr/>
 <h2 id="17">17. 安全与审核建议</h2>
 <ul>
@@ -1865,7 +1876,7 @@ zip -r ../com.example.myplugin.zip .
 <li><code>archive.extract</code> 不创建符号链接/硬链接。</li>
 <li>WebView 禁止远程脚本、图片、<code>fetch</code>；所有联网走 Bridge。</li>
 <li>增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。</li>
-<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.15 沿用同一固定 release 签名，可从 v0.0.14 正常覆盖升级。</li>
+<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.16 沿用同一固定 release 签名，可从 v0.0.15 正常覆盖升级。</li>
 <li>OEM 对 <code>Android/data</code>、<code>Android/obb</code> 可能还有额外限制。</li>
 <li>错误码与能力字段以 <code>getHostCapabilities()</code> 与实际运行环境为准。</li>
 </ul>

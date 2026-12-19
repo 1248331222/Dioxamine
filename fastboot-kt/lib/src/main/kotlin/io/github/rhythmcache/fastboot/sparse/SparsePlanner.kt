@@ -87,15 +87,24 @@ object SparsePlanner {
     fun plan(
         layout: ImageLayout,
         limit: Long,
-    ): List<SparsePiece> {
+    ): List<SparsePiece> = planSequence(layout, limit).toList()
+
+    /**
+     * Lazily emits the same pieces as [plan] without holding all of them in memory. The
+     * layout's extent list is still needed; raw streaming uses per-range layouts instead.
+     */
+    fun planSequence(
+        layout: ImageLayout,
+        limit: Long,
+    ): Sequence<SparsePiece> = sequence {
         val bs = layout.blockSize.toLong()
         require(limit >= minimumLimit(layout.blockSize)) {
             "Chunk limit $limit is too small for block size ${layout.blockSize} (need at least ${minimumLimit(layout.blockSize)})"
         }
         require(layout.totalBlocks <= 0xFFFFFFFFL) { "Image has too many blocks for the sparse format" }
 
-        val pieces = ArrayList<SparsePiece>()
         var b = Builder(layout.totalBlocks, layout.blockSize)
+        var emitted = 0
 
         for (ext in layout.extents) {
             var start = ext.startBlock
@@ -108,7 +117,10 @@ object SparsePlanner {
                         val need = gap + SparseFormat.CHUNK_HEADER_SIZE + 4L
                         if (b.used + need > limit) {
                             check(b.chunkCount > 0) { "Fill chunk does not fit an empty piece" }
-                            pieces += b.finish()
+                            val done = b.finish()
+                            check(done.size <= limit) { "Internal error: piece of ${done.size} bytes exceeds limit $limit" }
+                            yield(done)
+                            emitted++
                             b = Builder(layout.totalBlocks, layout.blockSize)
                             continue
                         }
@@ -122,7 +134,10 @@ object SparsePlanner {
                         val fit = if (avail <= 0) 0L else avail / bs
                         if (fit <= 0) {
                             check(b.chunkCount > 0) { "Raw chunk does not fit an empty piece" }
-                            pieces += b.finish()
+                            val done = b.finish()
+                            check(done.size <= limit) { "Internal error: piece of ${done.size} bytes exceeds limit $limit" }
+                            yield(done)
+                            emitted++
                             b = Builder(layout.totalBlocks, layout.blockSize)
                             continue
                         }
@@ -138,10 +153,11 @@ object SparsePlanner {
                 }
             }
         }
-        if (b.chunkCount > 0 || pieces.isEmpty()) pieces += b.finish()
-
-        for (p in pieces) check(p.size <= limit) { "Internal error: piece of ${p.size} bytes exceeds limit $limit" }
-        return pieces
+        if (b.chunkCount > 0 || emitted == 0) {
+            val done = b.finish()
+            check(done.size <= limit) { "Internal error: piece of ${done.size} bytes exceeds limit $limit" }
+            yield(done)
+        }
     }
 
     private class Builder(

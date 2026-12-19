@@ -37,6 +37,75 @@ object VbmetaPatcher {
         ) : PatchResult()
     }
 
+    /** Bytes to overwrite at [offset] while the image is being streamed to the device. */
+    data class Patch(
+        val offset: Long,
+        val bytes: ByteArray,
+    )
+
+    sealed class PatchPlan {
+        data class Apply(
+            val patches: List<Patch>,
+            val embedded: Boolean,
+        ) : PatchPlan()
+
+        data class Unchanged(
+            val reason: String,
+        ) : PatchPlan()
+    }
+
+    /** AOSP applies the verity flags only when flashing a vbmeta partition. */
+    fun isVbmetaPartition(partition: String): Boolean = partition.contains("vbmeta", ignoreCase = true)
+
+    /** AOSP additionally patches boot's embedded vbmeta only when the device has no vbmeta partition. */
+    fun isBootPartition(partition: String): Boolean {
+        val name = partition.trim().lowercase()
+        return name == "boot" || name == "boot_a" || name == "boot_b"
+    }
+
+    /**
+     * Locates the vbmeta flags and returns the exact bytes to substitute during
+     * transfer. No temporary copy of the image is created.
+     */
+    fun planPatch(
+        source: File,
+        disableVerity: Boolean,
+        disableVerification: Boolean,
+    ): PatchPlan {
+        if (!disableVerity && !disableVerification) {
+            return PatchPlan.Unchanged("No verity flags requested")
+        }
+        if (!source.isFile || source.length() < 4) {
+            return PatchPlan.Unchanged("Image is too small to inspect")
+        }
+        val location =
+            when (val header = findVbmeta(source)) {
+                is VbmetaLocation.NotFound -> return PatchPlan.Unchanged(header.reason)
+                is VbmetaLocation.Found -> header
+            }
+        val flagsOffset = location.offset + VBMETA_FLAGS_OFFSET
+        val current = ByteArray(4)
+        RandomAccessFile(source, "r").use { raf ->
+            raf.seek(flagsOffset)
+            var readTotal = 0
+            while (readTotal < 4) {
+                val n = raf.read(current, readTotal, 4 - readTotal)
+                if (n < 0) return PatchPlan.Unchanged("Cannot read vbmeta flags")
+                readTotal += n
+            }
+        }
+        val mask =
+            (if (disableVerity) FLAG_DISABLE_VERITY else 0) or
+                (if (disableVerification) FLAG_DISABLE_VERIFICATION else 0)
+        val patched = ByteArray(4)
+        // Standard images have a zero upper 24 bits; mask and set the low byte in place.
+        patched[3] = ((current[3].toInt() and 0xFC) or mask).toByte()
+        if (patched.contentEquals(current)) {
+            return PatchPlan.Unchanged("Requested verity flags are already set")
+        }
+        return PatchPlan.Apply(listOf(Patch(flagsOffset, patched)), location.embedded)
+    }
+
     fun patch(
         source: File,
         partition: String,
@@ -44,18 +113,9 @@ object VbmetaPatcher {
         disableVerification: Boolean,
         tempDir: File,
     ): PatchResult {
-        if (!disableVerity && !disableVerification) {
-            return PatchResult.Unchanged("No verity flags requested")
-        }
-        if (!source.isFile || source.length() < 4) {
-            return PatchResult.Unchanged("Image is too small to inspect")
-        }
-
-        val location =
-            when (val header = findVbmeta(source)) {
-                is VbmetaLocation.NotFound -> return PatchResult.Unchanged(header.reason)
-                is VbmetaLocation.Found -> header
-            }
+        val plan = planPatch(source, disableVerity, disableVerification)
+        if (plan is PatchPlan.Unchanged) return PatchResult.Unchanged(plan.reason)
+        plan as PatchPlan.Apply
 
         tempDir.mkdirs()
         val temp =
@@ -66,45 +126,23 @@ object VbmetaPatcher {
             ).apply { deleteOnExit() }
 
         return try {
-            val buffer = ByteArray(1024 * 1024)
-            RandomAccessFile(source, "r").use { input ->
-                RandomAccessFile(temp, "rw").use { output ->
-                    var position = 0L
-                    while (position < source.length()) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-
-                        val absStart = position
-                        val absEnd = position + read
-                        val patchStart = location.offset + VBMETA_FLAGS_BYTE_OFFSET
-                        if (patchStart in absStart until absEnd) {
-                            val patchIndex = (patchStart - absStart).toInt()
-                            val current = outputByte(buffer, patchIndex)
-                            val mask = (if (disableVerity) FLAG_DISABLE_VERITY else 0) or
-                                (if (disableVerification) FLAG_DISABLE_VERIFICATION else 0)
-                            val newValue = (current.toInt() and 0xFC) or mask
-                            buffer[patchIndex] = newValue.toByte()
-                            // Upper 3 bytes of the big-endian 32-bit flags are already zero in
-                            // standard images; zero them as AOSP's rewrite does when setting flags.
-                            if (patchIndex >= 3 && patchIndex - 3 >= 0) {
-                                buffer[patchIndex - 1] = 0
-                                buffer[patchIndex - 2] = 0
-                                buffer[patchIndex - 3] = 0
-                            }
-                        }
-                        output.write(buffer, 0, read)
-                        position += read
-                    }
+            source.inputStream().use { input ->
+                temp.outputStream().use { output ->
+                    input.copyTo(output, 1024 * 1024)
                 }
             }
-            PatchResult.Patched(output = temp, temporary = true, embedded = location.embedded)
+            RandomAccessFile(temp, "rw").use { raf ->
+                for (patch in plan.patches) {
+                    raf.seek(patch.offset)
+                    raf.write(patch.bytes)
+                }
+            }
+            PatchResult.Patched(output = temp, temporary = true, embedded = plan.embedded)
         } catch (e: Exception) {
             temp.delete()
             throw e
         }
     }
-
-    private fun outputByte(buffer: ByteArray, index: Int): Byte = buffer[index]
 
     private sealed class VbmetaLocation {
         data class Found(val offset: Long, val embedded: Boolean) : VbmetaLocation()

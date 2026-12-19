@@ -3,10 +3,17 @@ package io.github.rhythmcache.fastboot
 import io.github.rhythmcache.fastboot.sparse.ByteArraySource
 import io.github.rhythmcache.fastboot.sparse.FileChannelSource
 import io.github.rhythmcache.fastboot.sparse.ImageAnalyzer
+import io.github.rhythmcache.fastboot.sparse.ImageLayout
+import io.github.rhythmcache.fastboot.sparse.RawExtent
 import io.github.rhythmcache.fastboot.sparse.RandomAccessSource
+import io.github.rhythmcache.fastboot.sparse.SparseFormat
 import io.github.rhythmcache.fastboot.sparse.SparseFormatException
+import io.github.rhythmcache.fastboot.sparse.SparsePiece
 import io.github.rhythmcache.fastboot.sparse.SparsePlanner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -59,6 +66,9 @@ class FastbootClient(
 
         /** Piece size used when the device does not report a usable `max-download-size` (AOSP would not split at all). */
         const val DEFAULT_CHUNK_SIZE: Long = 256L shl 20
+
+        /** If sampled fill blocks are below this fraction, skip the full scan and send raw chunks. */
+        private const val FAST_RAW_FILL_THRESHOLD = 0.125
     }
 
     // Variables
@@ -155,6 +165,36 @@ class FastbootClient(
             }
             download(size, streamSource(stream), onProgress)
         }
+        return connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
+    }
+
+    /**
+     * Flash from any positional data source. Used when the bytes on the wire must be
+     * patched on the fly (for example verity flags inside a vbmeta image), without
+     * creating a full temporary copy of a large image.
+     */
+    suspend fun flash(
+        partition: String,
+        source: RandomAccessSource,
+        onInfo: ((String) -> Unit)? = null,
+        onProgress: ((Progress) -> Unit)? = null,
+        maxChunkSize: Long? = null,
+    ): FastbootResult {
+        val limit = resolveChunkLimit(maxChunkSize)
+        if (source.size > limit) {
+            return flashSplit(partition, source, limit, onInfo, onProgress)
+        }
+        download(
+            source.size,
+            { offset, dest, destOffset, length ->
+                try {
+                    source.read(offset, dest, destOffset, length)
+                } catch (e: IOException) {
+                    throw FastbootException.Io("Failed to read image data at $offset: ${e.message}", e)
+                }
+            },
+            onProgress,
+        )
         return connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
     }
 
@@ -311,24 +351,57 @@ class FastbootClient(
         onProgress: ((Progress) -> Unit)?,
     ): FastbootResult {
         onInfo?.invoke("Scanning image for chunked flash of '$partition' (max ${limit / 1024} KB per chunk)...")
-        val pieces =
+        val header =
             try {
-                withContext(Dispatchers.IO) { SparsePlanner.plan(ImageAnalyzer.analyze(src), limit) }
+                withContext(Dispatchers.IO) { ImageAnalyzer.readSparseHeader(src) }
             } catch (e: SparseFormatException) {
                 throw FastbootException.BadArgument("Invalid sparse image: ${e.message}")
-            } catch (e: IllegalArgumentException) {
-                throw FastbootException.BadArgument(e.message ?: "Chunk limit too small")
             } catch (e: IOException) {
                 throw FastbootException.Io("Failed to read image: ${e.message}", e)
             }
+        if (header != null) return flashSparseSplit(partition, src, limit, onInfo, onProgress)
+        return flashRawSplit(partition, src, limit, onInfo, onProgress)
+    }
 
-        val total = pieces.sumOf { it.size }
+    private suspend fun flashSparseSplit(
+        partition: String,
+        src: RandomAccessSource,
+        limit: Long,
+        onInfo: ((String) -> Unit)?,
+        onProgress: ((Progress) -> Unit)?,
+    ): FastbootResult {
+        val layout =
+            try {
+                withContext(Dispatchers.IO) { ImageAnalyzer.analyze(src) }
+            } catch (e: SparseFormatException) {
+                throw FastbootException.BadArgument("Invalid sparse image: ${e.message}")
+            } catch (e: IOException) {
+                throw FastbootException.Io("Failed to read image: ${e.message}", e)
+            }
+        val summary =
+            try {
+                var count = 0
+                var totalBytes = 0L
+                for (piece in SparsePlanner.planSequence(layout, limit)) {
+                    count++
+                    totalBytes += piece.size
+                }
+                count to totalBytes
+            } catch (e: IllegalArgumentException) {
+                throw FastbootException.BadArgument(e.message ?: "Chunk limit too small")
+            }
+        val pieceCount = summary.first
+        val total = summary.second
         var done = 0L
+        var transferNanos = 0L
+        var writeNanos = 0L
+        val startedAt = System.nanoTime()
         var last = FastbootResult("", emptyList())
-        for ((i, piece) in pieces.withIndex()) {
+        for ((i, piece) in SparsePlanner.planSequence(layout, limit).withIndex()) {
             val n = i + 1
-            onInfo?.invoke("Sending sparse '$partition' $n/${pieces.size} (${piece.size / 1024} KB)")
+            onInfo?.invoke("Sending sparse '$partition' $n/$pieceCount (${piece.size / 1024} KB)")
             val base = done
+            val transferStart = System.nanoTime()
             connection.executeDownload(
                 piece.size,
                 { offset, dest, destOffset, length ->
@@ -340,11 +413,202 @@ class FastbootClient(
                 },
                 onProgress = { p -> onProgress?.invoke(Progress(base + p.current, total)) },
             )
+            transferNanos += System.nanoTime() - transferStart
             done += piece.size
-            onInfo?.invoke("Writing '$partition' $n/${pieces.size}")
+            onInfo?.invoke("Writing '$partition' $n/$pieceCount")
+            val writeStart = System.nanoTime()
             last = connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
+            writeNanos += System.nanoTime() - writeStart
         }
+        onInfo?.invoke(
+            "Chunked flash summary: $pieceCount pieces, $total bytes, " +
+                "${(System.nanoTime() - startedAt) / 1_000_000} ms total, " +
+                "${transferNanos / 1_000_000} ms transfer, ${writeNanos / 1_000_000} ms device write",
+        )
         return last
+    }
+
+    private data class RawPieceRange(
+        val startBlock: Long,
+        val blockCount: Long,
+    )
+
+    private data class FlashPiece(
+        val piece: SparsePiece,
+        val startBlock: Long,
+        val blockCount: Long,
+    )
+
+    /**
+     * Streams a raw image piece by piece instead of scanning and planning the whole file first.
+     * Each piece covers a fixed block range; a background producer scans the next range while the
+     * current piece is being transferred and flashed. The scan keeps fill compression. When the
+     * sampled fill ratio is low (compression would save little), the scan is skipped entirely and
+     * the range is sent as a single RAW chunk.
+     */
+    private suspend fun flashRawSplit(
+        partition: String,
+        src: RandomAccessSource,
+        limit: Long,
+        onInfo: ((String) -> Unit)?,
+        onProgress: ((Progress) -> Unit)?,
+    ): FastbootResult {
+        val bs = SparseFormat.DEFAULT_BLOCK_SIZE
+        val blockSize = bs.toLong()
+        val totalBlocks = (src.size + blockSize - 1) / blockSize
+        if (totalBlocks <= 0L) throw FastbootException.BadArgument("Image size must be greater than 0 bytes")
+        if (totalBlocks > 0xFFFFFFFFL) {
+            throw FastbootException.BadArgument("Image has too many blocks for the sparse format")
+        }
+        val ranges = rawPieceRanges(totalBlocks, limit, blockSize)
+        val fillRatio =
+            try {
+                withContext(Dispatchers.IO) { ImageAnalyzer.sampleFillRatio(src, bs, totalBlocks) }
+            } catch (e: IOException) {
+                throw FastbootException.Io("Failed to read image: ${e.message}", e)
+            }
+        val fastRaw = fillRatio < FAST_RAW_FILL_THRESHOLD
+        onInfo?.invoke(
+            if (fastRaw) {
+                "Fast raw slicing: sampled fill ${"%.1f".format(fillRatio * 100)}%, skipping the fill scan"
+            } else {
+                "Compression slicing: sampled fill ${"%.1f".format(fillRatio * 100)}%, scanning each piece"
+            },
+        )
+        val totalImageBytes = totalBlocks * blockSize
+        val startedAt = System.nanoTime()
+        return coroutineScope {
+            val channel = Channel<FlashPiece>(capacity = 1)
+            val producer =
+                launch(Dispatchers.IO) {
+                    try {
+                        for (range in ranges) {
+                            channel.send(buildRawPiece(src, bs, totalBlocks, limit, range, compressFills = !fastRaw))
+                        }
+                        channel.close()
+                    } catch (t: Throwable) {
+                        channel.close(t)
+                    }
+                }
+            try {
+                var index = 0
+                var wireBytes = 0L
+                var transferNanos = 0L
+                var writeNanos = 0L
+                var last = FastbootResult("", emptyList())
+                for (piece in channel) {
+                    index++
+                    val n = index
+                    val pieceSize = piece.piece.size
+                    onInfo?.invoke("Sending sparse '$partition' $n/${ranges.size} (${pieceSize / 1024} KB)")
+                    val imageBase = piece.startBlock * blockSize
+                    val pieceImageBytes = piece.blockCount * blockSize
+                    val transferStart = System.nanoTime()
+                    connection.executeDownload(
+                        pieceSize,
+                        { offset, dest, destOffset, length ->
+                            try {
+                                piece.piece.read(src, offset, dest, destOffset, length)
+                            } catch (e: IOException) {
+                                throw FastbootException.Io("Failed to read image data at $offset: ${e.message}", e)
+                            }
+                        },
+                        onProgress = { p ->
+                            val inside =
+                                if (pieceSize > 0) {
+                                    (p.current.toDouble() / pieceSize.toDouble() * pieceImageBytes.toDouble()).toLong()
+                                } else {
+                                    pieceImageBytes
+                                }
+                            val imageCurrent = (imageBase + inside).coerceAtMost(imageBase + pieceImageBytes)
+                            onProgress?.invoke(Progress(imageCurrent, totalImageBytes))
+                        },
+                    )
+                    transferNanos += System.nanoTime() - transferStart
+                    wireBytes += pieceSize
+                    onInfo?.invoke("Writing '$partition' $n/${ranges.size}")
+                    val writeStart = System.nanoTime()
+                    last = connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
+                    writeNanos += System.nanoTime() - writeStart
+                }
+                producer.join()
+                onInfo?.invoke(
+                    "Chunked flash summary: ${ranges.size} pieces, $wireBytes wire bytes, " +
+                        "${(System.nanoTime() - startedAt) / 1_000_000} ms total, " +
+                        "${transferNanos / 1_000_000} ms transfer, ${writeNanos / 1_000_000} ms device write",
+                )
+                last
+            } catch (t: Throwable) {
+                producer.cancel()
+                throw t
+            }
+        }
+    }
+
+    private fun rawPieceRanges(
+        totalBlocks: Long,
+        limit: Long,
+        blockSize: Long,
+    ): List<RawPieceRange> {
+        val minimum = SparsePlanner.minimumLimit(blockSize.toInt())
+        if (limit < minimum) {
+            throw FastbootException.BadArgument(
+                "Chunk limit $limit is too small for block size $blockSize (need at least $minimum)",
+            )
+        }
+        val ranges = ArrayList<RawPieceRange>()
+        var start = 0L
+        while (start < totalBlocks) {
+            val overhead =
+                SparseFormat.FILE_HEADER_SIZE.toLong() +
+                    SparseFormat.CHUNK_HEADER_SIZE + // reserved trailing DONT_CARE
+                    SparseFormat.CHUNK_HEADER_SIZE + // RAW chunk header
+                    (if (start > 0L) SparseFormat.CHUNK_HEADER_SIZE.toLong() else 0L)
+            val fit = (limit - overhead) / blockSize
+            if (fit <= 0L) {
+                throw FastbootException.BadArgument(
+                    "Chunk limit $limit is too small for block size $blockSize (need at least $minimum)",
+                )
+            }
+            val count = minOf(fit, totalBlocks - start)
+            ranges += RawPieceRange(start, count)
+            start += count
+        }
+        return ranges
+    }
+
+    private fun buildRawPiece(
+        src: RandomAccessSource,
+        blockSize: Int,
+        totalBlocks: Long,
+        limit: Long,
+        range: RawPieceRange,
+        compressFills: Boolean,
+    ): FlashPiece {
+        val bs = blockSize.toLong()
+        val endBlock = range.startBlock + range.blockCount
+        val extents =
+            try {
+                if (compressFills) {
+                    ImageAnalyzer.scanRawRange(src, blockSize, totalBlocks, range.startBlock, endBlock)
+                } else {
+                    val dataLength = minOf(range.blockCount * bs, src.size - range.startBlock * bs).coerceAtLeast(0L)
+                    listOf(RawExtent(range.startBlock, range.blockCount, range.startBlock * bs, dataLength))
+                }
+            } catch (e: IOException) {
+                throw FastbootException.Io("Failed to read image: ${e.message}", e)
+            }
+        val layout = ImageLayout(blockSize, totalBlocks, extents, inputWasSparse = false)
+        val pieces =
+            try {
+                SparsePlanner.plan(layout, limit)
+            } catch (e: IllegalArgumentException) {
+                throw FastbootException.BadArgument(e.message ?: "Chunk limit too small")
+            }
+        if (pieces.size != 1) {
+            throw FastbootException.BadArgument("Internal error: raw piece range produced ${pieces.size} pieces")
+        }
+        return FlashPiece(pieces[0], range.startBlock, range.blockCount)
     }
 
     /** Stages an image without flashing/booting it -> shared by flash(), boot(), and stage() overloads. */

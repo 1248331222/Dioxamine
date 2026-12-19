@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.15 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.16 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.15**
+适用版本：**Dioxamine 增强版 v0.0.16**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.15` |
-| versionCode | `10015` |
+| versionName | `0.0.16` |
+| versionCode | `10016` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -67,11 +67,11 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.15 |
+| 项目 | 官方版 | 增强版 v0.0.16 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.15 |
-| versionCode | 10006 | 10015 |
+| versionName | 0.0.6 | 0.0.16 |
+| versionCode | 10006 | 10016 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -139,7 +139,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10015,
+  "minAppVersionCode": 10016,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -579,10 +579,12 @@ if (result.exitCode !== 0) console.error(result.stderr);
    读取 `vbmeta_offset` / `vbmeta_size` 定位内嵌 vbmeta。
 3. 修改 vbmeta 头 offset 120 的 32 位 flags 低字节：bit0=disable-verity，
    bit1=disable-verification。
-4. 改写后的副本放在 App `cacheDir/plugin-fb-tmp/`，源文件不变；
-   副本在插件会话结束时清理。
-5. 非 vbmeta/boot 或无 AVB 头：按原文件刷写，并通过 `warnings`/`stderr`
-   说明未改写。
+4. v0.0.16 起只在发送过程中替换这几个字节，不再把整份镜像复制到缓存目录，
+   也不修改源文件。
+5. v0.0.16 起作用范围与 AOSP 对齐：只有分区名包含 `vbmeta`（如 `vbmeta`、
+   `vbmeta_a`、`vbmeta_system`）才改写；设备没有 vbmeta 分区时，才回退改写
+   `boot`/`boot_a`/`boot_b` 的内嵌 vbmeta。其它分区带这两个参数会忽略并按原文件
+   刷写，并通过 `warnings`/`stderr` 说明未改写。
 
 ### 10.3 参数化 flashFile / bootFile
 
@@ -626,8 +628,8 @@ if (result.exitCode !== 0) console.error(result.stderr);
 `fastboot.cancel()`
 
 - 取消正在进行的 `exec`、`flashFile`、`bootFile`、`stageFile`、`fetch`；
-- 在分块/命令之间检查取消；
-- 已写入设备的单个 USB chunk 无法回滚，设备可能需要重连；
+- 在分块/命令之间检查取消；等待设备写盘时取消会中断当前 USB 连接；
+- 已写入设备的单个 USB chunk 无法回滚，设备通常需要重新连接；
 - 当前调用 reject，`code = "CANCELLED"`；
 - 操作结束后取消标志清除，下一次操作正常。
 
@@ -666,8 +668,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10015,
-  "appVersionName": "0.0.15",
+  "appVersionCode": 10016,
+  "appVersionName": "0.0.16",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1314,6 +1316,15 @@ if (choice.buttonIndex === 1) {
 原生单次调用上限：读文件 16 MB、写文件 32 MB、`fsReadText` 4 MB。
 超过请用分块 API。
 
+Fastboot 大文件（v0.0.16）：
+
+- USB 写入按 16 KiB 起步、成功后放大到 64/256 KiB，失败时减半回退，接近 AOSP fastboot；1 GB 级镜像不再按 512 字节包发送。
+- 刷写/擦除等待设备写盘使用长超时；`fastboot.cancel()` 可中断等待（连接需要重连）。
+- 超过 `max-download-size` 的 raw 镜像按片扫描、发送，后台预扫描下一片；抽样发现重复块很少时
+  跳过压缩扫描直接按 RAW 分片发送。进度以展开后的镜像字节计。
+- `--disable-verity` / `--disable-verification` 仅作用于 vbmeta 类分区（无 vbmeta 分区时的
+  `boot` 回退），不再复制整份镜像。
+
 ---
 
 ## 17. 安全与审核建议
@@ -1410,7 +1421,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
 - 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.15 沿用同一固定 release 签名，可从 v0.0.14 正常覆盖升级。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.16 沿用同一固定 release 签名，可从 v0.0.15 正常覆盖升级。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

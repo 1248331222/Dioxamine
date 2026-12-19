@@ -34,6 +34,9 @@ import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatcher
 import io.github.rhythmcache.fastboot.FastbootClient
 import io.github.rhythmcache.fastboot.FastbootException
 import io.github.rhythmcache.fastboot.FastbootResult
+import io.github.rhythmcache.fastboot.Progress
+import io.github.rhythmcache.fastboot.sparse.FileChannelSource
+import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatchedSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -112,6 +115,9 @@ class DioxaminePluginBridge(
     private val activeShellSessions = mutableMapOf<String, Pair<AdbInteractiveSession, Job>>()
     @Volatile private var fastbootCancelRequested = false
     private val fastbootOperationMutex = Mutex()
+    private val fastbootProgressLock = Any()
+    private var fastbootProgressOpId: String? = null
+    private var fastbootProgressLastEmitMs = 0L
     private val selfUpdateLock = Any()
     @Volatile private var selfUpdateJob: Job? = null
     private val tempFilesCreated = mutableListOf<File>()
@@ -237,11 +243,37 @@ class DioxaminePluginBridge(
         status: String,
     ) {
         val percentage = if (total > 0) (current.toDouble() / total * 100).toInt() else 0
+        val now = android.os.SystemClock.elapsedRealtime()
+        val isFinal = total > 0 && current >= total
+        val shouldEmit =
+            synchronized(fastbootProgressLock) {
+                when {
+                    opId != fastbootProgressOpId -> {
+                        fastbootProgressOpId = opId
+                        fastbootProgressLastEmitMs = now
+                        true
+                    }
+                    isFinal -> {
+                        fastbootProgressLastEmitMs = now
+                        true
+                    }
+                    now - fastbootProgressLastEmitMs >= PROGRESS_THROTTLE_MS -> {
+                        fastbootProgressLastEmitMs = now
+                        true
+                    }
+                    else -> false
+                }
+            }
+        if (!shouldEmit) return
         val encodedOpId = Json.encodeToString(String.serializer(), opId)
         val encodedStatus = Json.encodeToString(String.serializer(), status)
         evaluateJs(
             "window.__dioxamine_on_fastboot_progress($encodedOpId, $current, $total, $percentage, $encodedStatus)",
         )
+    }
+
+    private companion object {
+        const val PROGRESS_THROTTLE_MS = 200L
     }
 
     private fun stepPartitionWithSlot(
@@ -2203,6 +2235,20 @@ class DioxaminePluginBridge(
     /** Expands slot-aware steps into concrete, serialised steps. */
     private fun expandSteps(plan: FastbootPlan): List<FastbootStep> = plan.steps
 
+    private suspend fun hasVbmetaPartition(client: FastbootClient): Boolean {
+        for (name in listOf("vbmeta", "vbmeta_a", "vbmeta_b")) {
+            val exists =
+                try {
+                    client.getVar("partition-type:$name")
+                    true
+                } catch (_: FastbootException.DeviceFail) {
+                    false
+                }
+            if (exists) return true
+        }
+        return false
+    }
+
     private suspend fun applyVerityPatch(
         step: FastbootStep.Flash,
         client: FastbootClient,
@@ -2213,53 +2259,82 @@ class DioxaminePluginBridge(
         stderr: StringBuilder,
     ) {
         val partition = step.partition
-        var flashFile = file
+        var patchPlan: VbmetaPatcher.PatchPlan.Apply? = null
         if (step.disableVerity || step.disableVerification) {
-            val patch =
-                try {
-                    VbmetaPatcher.patch(
-                        source = file,
-                        partition = partition,
-                        disableVerity = step.disableVerity,
-                        disableVerification = step.disableVerification,
-                        tempDir = File(context.cacheDir, "plugin-fb-tmp").apply { mkdirs() },
-                    )
-                } catch (e: Exception) {
-                    throw FastbootExecException(
-                        FastbootExecCodes.IO_ERROR,
-                        "Failed to patch vbmeta flags: ${e.message}",
-                    )
+            val appliesToPartition =
+                when {
+                    VbmetaPatcher.isVbmetaPartition(partition) -> true
+                    VbmetaPatcher.isBootPartition(partition) -> !hasVbmetaPartition(client)
+                    else -> false
                 }
-            when (patch) {
-                is VbmetaPatcher.PatchResult.Patched -> {
-                    rememberTempFile(patch.output)
-                    flashFile = patch.output
-                    val target = if (patch.embedded) "embedded vbmeta" else "vbmeta"
-                    stdout.appendLine("WARNING: patched $target flags on $partition (verity=${!step.disableVerity}, verification=${!step.disableVerification})")
+            if (!appliesToPartition) {
+                stderr.appendLine(
+                    "WARNING: --disable-verity/--disable-verification only apply to vbmeta partitions; flashing $partition unchanged",
+                )
+            } else {
+                val plan =
+                    try {
+                        VbmetaPatcher.planPatch(
+                            source = file,
+                            disableVerity = step.disableVerity,
+                            disableVerification = step.disableVerification,
+                        )
+                    } catch (e: Exception) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.IO_ERROR,
+                            "Failed to patch vbmeta flags: ${e.message}",
+                        )
+                    }
+                when (plan) {
+                    is VbmetaPatcher.PatchPlan.Apply -> {
+                        patchPlan = plan
+                        val target = if (plan.embedded) "embedded vbmeta" else "vbmeta"
+                        stdout.appendLine(
+                            "WARNING: patched $target flags on $partition (verity=${!step.disableVerity}, verification=${!step.disableVerification})",
+                        )
+                    }
+                    is VbmetaPatcher.PatchPlan.Unchanged ->
+                        stderr.appendLine(
+                            "WARNING: --disable-verity/--disable-verification requested but ${plan.reason}; flashing original image",
+                        )
                 }
-                is VbmetaPatcher.PatchResult.Unchanged ->
-                    stderr.appendLine("WARNING: --disable-verity/--disable-verification requested but ${patch.reason}; flashing original image")
             }
         }
 
         val infoList = mutableListOf<String>()
         var lastInfo = ""
-        client.flash(
-            partition = partition,
-            file = flashFile,
-            onInfo = { info ->
-                infoList.add(info)
-                lastInfo = info
-                val encodedInfo = Json.encodeToString(String.serializer(), info)
-                val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
-            },
-            onProgress = { progress ->
-                emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
-            },
-            maxChunkSize = chunkSize,
-        )
-        stdout.appendLine("OKAY flash $partition (${flashFile.length()} bytes)")
+        val onInfo: (String) -> Unit = { info ->
+            infoList.add(info)
+            lastInfo = info
+            val encodedInfo = Json.encodeToString(String.serializer(), info)
+            val encodedOpId = Json.encodeToString(String.serializer(), opId)
+            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+        }
+        val onProgress: (Progress) -> Unit = { progress ->
+            emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
+        }
+        val activePatch = patchPlan
+        if (activePatch != null) {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val source = FileChannelSource(raf.channel, raf.length())
+                client.flash(
+                    partition = partition,
+                    source = VbmetaPatchedSource(source, activePatch.patches),
+                    onInfo = onInfo,
+                    onProgress = onProgress,
+                    maxChunkSize = chunkSize,
+                )
+            }
+        } else {
+            client.flash(
+                partition = partition,
+                file = file,
+                onInfo = onInfo,
+                onProgress = onProgress,
+                maxChunkSize = chunkSize,
+            )
+        }
+        stdout.appendLine("OKAY flash $partition (${file.length()} bytes)")
         infoList.forEach { emitFastbootOutput(opId, "INFO $it\n") }
     }
 
@@ -4099,9 +4174,7 @@ class DioxaminePluginBridge(
                             evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
                         },
                         onProgress = { progress ->
-                            val percentage = if (progress.total > 0) (progress.current.toDouble() / progress.total * 100).toInt() else 0
-                            val encodedInfo = Json.encodeToString(String.serializer(), lastInfo)
-                            evaluateJs("window.__dioxamine_on_fastboot_progress($encodedOpId, ${progress.current}, ${progress.total}, $percentage, $encodedInfo)")
+                            emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                         },
                         maxChunkSize = maxChunkSize,
                     )
@@ -4165,17 +4238,7 @@ class DioxaminePluginBridge(
                         evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
                     },
                     onProgress = { progress ->
-                        val percentage =
-                            if (progress.total > 0) {
-                                (progress.current.toDouble() / progress.total * 100).toInt()
-                            } else {
-                                0
-                            }
-                        val encodedInfo = Json.encodeToString(String.serializer(), lastInfo)
-                        evaluateJs(
-                            "window.__dioxamine_on_fastboot_progress($encodedOpId, " +
-                                "${progress.current}, ${progress.total}, $percentage, $encodedInfo)",
-                        )
+                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                     },
                     maxChunkSize = maxChunkSize,
                 )
@@ -4441,17 +4504,7 @@ class DioxaminePluginBridge(
                         evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
                     },
                     onProgress = { progress ->
-                        val percentage =
-                            if (progress.total > 0) {
-                                (progress.current.toDouble() / progress.total * 100).toInt()
-                            } else {
-                                0
-                            }
-                        val encodedInfo = Json.encodeToString(String.serializer(), lastInfo)
-                        evaluateJs(
-                            "window.__dioxamine_on_fastboot_progress($encodedOpId, " +
-                                "${progress.current}, ${progress.total}, $percentage, $encodedInfo)",
-                        )
+                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                     },
                 )
                 resolve(callbackId, buildJsonObject { put("success", true); put("bytesTransferred", file.length()) })
@@ -4513,9 +4566,7 @@ class DioxaminePluginBridge(
                             evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
                         },
                         onProgress = { progress ->
-                            val percentage = if (progress.total > 0) (progress.current.toDouble() / progress.total * 100).toInt() else 0
-                            val encodedInfo = Json.encodeToString(String.serializer(), lastInfo)
-                            evaluateJs("window.__dioxamine_on_fastboot_progress($encodedOpId, ${progress.current}, ${progress.total}, $percentage, $encodedInfo)")
+                            emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                         },
                     )
                     resolve(
@@ -4579,13 +4630,11 @@ class DioxaminePluginBridge(
                         return@launch
                     }
                     val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                    val encodedEmpty = Json.encodeToString(String.serializer(), "")
                     val result = client.stage(
                         fd = pfd.fileDescriptor,
                         size = size,
                         onProgress = { progress ->
-                            val percentage = if (progress.total > 0) (progress.current.toDouble() / progress.total * 100).toInt() else 0
-                            evaluateJs("window.__dioxamine_on_fastboot_progress($encodedOpId, ${progress.current}, ${progress.total}, $percentage, $encodedEmpty)")
+                            emitFastbootProgress(opId, progress.current, progress.total, "")
                         },
                     )
                     resolve(
@@ -4659,12 +4708,10 @@ class DioxaminePluginBridge(
                 }
 
                 val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                val encodedEmpty = Json.encodeToString(String.serializer(), "")
                 val result = client.stage(
                     image = bytes,
                     onProgress = { progress ->
-                        val percentage = if (progress.total > 0) (progress.current.toDouble() / progress.total * 100).toInt() else 0
-                        evaluateJs("window.__dioxamine_on_fastboot_progress($encodedOpId, ${progress.current}, ${progress.total}, $percentage, $encodedEmpty)")
+                        emitFastbootProgress(opId, progress.current, progress.total, "")
                     },
                 )
                 resolve(

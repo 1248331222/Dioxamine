@@ -38,8 +38,8 @@ android {
         applicationId = "io.github.rhythmcache.dioxamine.enhanced"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10015
-        versionName = "0.0.15"
+        versionCode = 10016
+        versionName = "0.0.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
@@ -162,7 +162,7 @@ val androidComponents =
 
 val scrcpyDir = rootProject.file("scrcpy")
 val assetsDir = layout.projectDirectory.dir("src/main/assets")
-val pluginDocsSource = rootProject.file("docs/enhanced/Dioxamine增强版插件开发文档-v0.0.15-完整版.md")
+val pluginDocsSource = rootProject.file("docs/enhanced/Dioxamine增强版插件开发文档-v0.0.16-完整版.md")
 
 // -----------------------------------------------------------------------------
 // Helpers

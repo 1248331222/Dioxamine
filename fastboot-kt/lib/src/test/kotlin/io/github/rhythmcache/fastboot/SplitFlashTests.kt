@@ -112,10 +112,30 @@ class SplitFlashTests {
         assertContentEquals(expectedPartition(img, dev.partition.size, sparse = true), dev.partition)
 
         assertTrue(infos.any { it.startsWith("Sending sparse 'system' 1/${dev.downloadSizes.size}") }, "infos=$infos")
-        val total = dev.downloadSizes.sum()
+        val total = ((img.size.toLong() + bs - 1) / bs) * bs
         assertEquals(total, progress.last().second)
         assertEquals(total, progress.last().first)
         assertTrue(progress.zipWithNext().all { (a, b) -> b.first >= a.first }, "progress must not go backwards")
+    }
+
+    @Test
+    fun testRawFileWithManyFillBlocksUsesCompressionPathAndStillMatches() {
+        val img = image(blocks = 700, tail = 123, seed = 21, dense = false)
+        val dev = FakeBootloader(maxDownload = 0x100000, maxDownloadReply = "0x100000", partitionSize = 4 shl 20)
+        val infos = ArrayList<String>()
+        runBlocking {
+            client(dev).flash(
+                partition = "system",
+                image = img,
+                onInfo = { infos += it },
+                onProgress = {},
+            )
+        }
+        assertTrue(dev.downloadSizes.size >= 2)
+        assertTrue(dev.downloadSizes.all { it <= 0x100000 })
+        assertTrue(infos.any { it.startsWith("Compression slicing") }, "infos=$infos")
+        assertTrue(dev.downloadSizes.sum() < img.size.toLong(), "fill compression should shrink the wire size")
+        assertContentEquals(expectedPartition(img, dev.partition.size, sparse = true), dev.partition)
     }
 
     @Test

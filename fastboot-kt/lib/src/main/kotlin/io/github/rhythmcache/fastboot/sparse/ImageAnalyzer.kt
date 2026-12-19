@@ -33,14 +33,19 @@ class ImageLayout(
 )
 
 object ImageAnalyzer {
+    /** Detects a sparse image header without parsing the rest of the file. Returns null for raw images. */
+    fun readSparseHeader(src: RandomAccessSource): SparseHeader? {
+        val head = ByteArray(SparseFormat.FILE_HEADER_SIZE)
+        val n = if (src.size >= head.size) readUpTo(src, 0, head) else 0
+        return if (n == head.size) SparseHeader.parseOrNull(head) else null
+    }
+
     /** Detects sparse vs raw by magic and returns the block layout either way. */
     fun analyze(
         src: RandomAccessSource,
         rawBlockSize: Int = SparseFormat.DEFAULT_BLOCK_SIZE,
     ): ImageLayout {
-        val head = ByteArray(SparseFormat.FILE_HEADER_SIZE)
-        val n = if (src.size >= head.size) readUpTo(src, 0, head) else 0
-        val header = if (n == head.size) SparseHeader.parseOrNull(head) else null
+        val header = readSparseHeader(src)
         return if (header != null) parseSparse(src, header) else scanRaw(src, rawBlockSize)
     }
 
@@ -123,6 +128,28 @@ object ImageAnalyzer {
         val size = src.size
         val bs = blockSize.toLong()
         val totalBlocks = (size + bs - 1) / bs
+        return ImageLayout(blockSize, totalBlocks, scanRawRange(src, blockSize, totalBlocks, 0, totalBlocks), inputWasSparse = false)
+    }
+
+    /**
+     * Scans a block range of a raw image and returns extents with absolute block positions.
+     * This is the incremental equivalent of [scanRaw] used by the streaming flasher: it
+     * reads only the blocks needed for one sparse piece.
+     */
+    fun scanRawRange(
+        src: RandomAccessSource,
+        blockSize: Int,
+        totalBlocks: Long,
+        startBlock: Long,
+        endBlock: Long,
+    ): List<Extent> {
+        require(blockSize > 0 && blockSize % 4 == 0) { "blockSize must be a positive multiple of 4" }
+        require(startBlock >= 0 && endBlock >= startBlock && endBlock <= totalBlocks) {
+            "Invalid block range $startBlock..$endBlock for $totalBlocks blocks"
+        }
+        if (startBlock >= endBlock) return emptyList()
+        val size = src.size
+        val bs = blockSize.toLong()
         val extents = ArrayList<Extent>()
 
         val bufBlocks = 256
@@ -145,16 +172,16 @@ object ImageAnalyzer {
             kind = 0
         }
 
-        var block = 0L
-        while (block < totalBlocks) {
-            val inBuf = minOf(bufBlocks.toLong(), totalBlocks - block).toInt()
+        var block = startBlock
+        while (block < endBlock) {
+            val inBuf = minOf(bufBlocks.toLong(), endBlock - block).toInt()
             val byteStart = block * bs
-            val want = minOf(inBuf * bs, size - byteStart).toInt()
-            src.readFully(byteStart, buf, 0, want)
+            val want = minOf(inBuf * bs, size - byteStart).coerceAtLeast(0L).toInt()
+            if (want > 0) src.readFully(byteStart, buf, 0, want)
 
             for (k in 0 until inBuf) {
                 val blockStart = byteStart + k * bs
-                val avail = minOf(bs, size - blockStart)
+                val avail = minOf(bs, size - blockStart).coerceAtLeast(0L)
                 var newKind = 1
                 var fill = 0
                 if (avail == bs) {
@@ -190,6 +217,39 @@ object ImageAnalyzer {
             block += inBuf
         }
         flush()
-        return ImageLayout(blockSize, totalBlocks, extents, inputWasSparse = false)
+        return extents
+    }
+
+    /**
+     * Estimates how much of a raw image consists of FILL blocks by sampling evenly spaced
+     * block ranges. Small images are scanned completely. Used to decide whether skipping
+     * fill compression (and the full-image scan it needs) is worthwhile.
+     */
+    fun sampleFillRatio(
+        src: RandomAccessSource,
+        blockSize: Int = SparseFormat.DEFAULT_BLOCK_SIZE,
+        totalBlocks: Long = (src.size + blockSize - 1) / blockSize,
+        sampleCount: Int = 16,
+        blocksPerSample: Int = 64,
+    ): Double {
+        if (totalBlocks <= 0L) return 0.0
+        require(blockSize > 0 && blockSize % 4 == 0)
+        require(sampleCount > 0 && blocksPerSample > 0)
+        val budget = sampleCount.toLong() * blocksPerSample
+        if (totalBlocks <= budget) {
+            val fill = scanRawRange(src, blockSize, totalBlocks, 0, totalBlocks).filterIsInstance<FillExtent>().sumOf { it.blockCount }
+            return fill.toDouble() / totalBlocks
+        }
+        var sampledBlocks = 0L
+        var fillBlocks = 0L
+        for (i in 0 until sampleCount) {
+            val start = i * totalBlocks / sampleCount
+            val count = minOf(blocksPerSample.toLong(), totalBlocks - start)
+            if (count <= 0) continue
+            val fill = scanRawRange(src, blockSize, totalBlocks, start, start + count).filterIsInstance<FillExtent>().sumOf { it.blockCount }
+            fillBlocks += fill
+            sampledBlocks += count
+        }
+        return if (sampledBlocks == 0L) 0.0 else fillBlocks.toDouble() / sampledBlocks
     }
 }

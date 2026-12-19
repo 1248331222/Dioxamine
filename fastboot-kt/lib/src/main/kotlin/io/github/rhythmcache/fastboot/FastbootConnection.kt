@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Closeable
 
 class FastbootConnection(
@@ -20,11 +19,16 @@ class FastbootConnection(
     @Volatile
     private var cancelRequested = false
 
+    @Volatile
+    private var operationInFlight = false
+
     val isClosed: Boolean get() = closed
 
     /** Requests cancellation of the operation currently in flight. */
     fun cancelCurrentOperation() {
+        if (!operationInFlight) return
         cancelRequested = true
+        runCatching { transport.abortPendingIo() }
     }
 
     private fun resetCancelLocked() {
@@ -38,6 +42,30 @@ class FastbootConnection(
         }
     }
 
+    /**
+     * AOSP treats the short response timeout as a "no useful output" timer that
+     * restarts on every INFO/TEXT packet. Reads themselves have no short timeout.
+     * We keep that behavior by giving each individual read the phase timeout.
+     */
+    private fun timeoutForCommand(cmd: String): Int {
+        val longOperation =
+            cmd.startsWith("flash:") ||
+                cmd.startsWith("erase:") ||
+                cmd.startsWith("oem ") ||
+                cmd.startsWith("flashing ") ||
+                cmd.startsWith("update-super") ||
+                cmd.startsWith("snapshot-update") ||
+                cmd.startsWith("create-logical-partition") ||
+                cmd.startsWith("delete-logical-partition") ||
+                cmd.startsWith("resize-logical-partition") ||
+                cmd.startsWith("gsi ") ||
+                cmd.startsWith("fetch:") ||
+                cmd == "continue" ||
+                cmd == "shutdown" ||
+                cmd.startsWith("reboot")
+        return (if (longOperation) FastbootConst.LONG_OPERATION_TIMEOUT_MS else FastbootConst.RESPONSE_TIMEOUT_MS).toInt()
+    }
+
     suspend fun rawCommand(
         cmd: String,
         onInfo: ((String) -> Unit)? = null,
@@ -45,30 +73,36 @@ class FastbootConnection(
     ): FastbootResult =
         mutex.withLock {
             withContext(Dispatchers.IO) {
-                checkCancelled()
-                writeCommand(cmd)
-                val infoLines = mutableListOf<String>()
-                val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
-                while (true) {
+                operationInFlight = true
+                try {
                     checkCancelled()
-                    when (val resp = readOneResponse(buf)) {
-                        is RawResponse.Info -> {
-                            onInfo?.invoke(resp.message)
-                            infoLines += resp.message
+                    writeCommand(cmd)
+                    val timeoutMs = timeoutForCommand(cmd)
+                    val infoLines = mutableListOf<String>()
+                    val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
+                    while (true) {
+                        checkCancelled()
+                        when (val resp = readOneResponse(buf, timeoutMs)) {
+                            is RawResponse.Info -> {
+                                onInfo?.invoke(resp.message)
+                                infoLines += resp.message
+                            }
+                            is RawResponse.Text -> onText?.invoke(resp.message)
+                            is RawResponse.Okay -> {
+                                resetCancelLocked()
+                                return@withContext FastbootResult(resp.message, infoLines)
+                            }
+                            is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
+                            is RawResponse.Data -> throw FastbootException.Protocol(
+                                "Unexpected DATA response in rawCommand (no data phase handler)",
+                            )
                         }
-                        is RawResponse.Text -> onText?.invoke(resp.message)
-                        is RawResponse.Okay -> {
-                            resetCancelLocked()
-                            return@withContext FastbootResult(resp.message, infoLines)
-                        }
-                        is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
-                        is RawResponse.Data -> throw FastbootException.Protocol(
-                            "Unexpected DATA response in rawCommand (no data phase handler)",
-                        )
                     }
+                    @Suppress("UNREACHABLE_CODE")
+                    throw FastbootException.Protocol("Unreachable")
+                } finally {
+                    operationInFlight = false
                 }
-                @Suppress("UNREACHABLE_CODE")
-                throw FastbootException.Protocol("Unreachable")
             }
         }
 
@@ -89,19 +123,24 @@ class FastbootConnection(
         }
         return mutex.withLock {
             withContext(Dispatchers.IO) {
-                checkCancelled()
-                writeCommand(Commands.download(size))
-                val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
-                when (val resp = readOneResponse(buf)) {
-                    is RawResponse.Data -> { /* proceed */ }
-                    is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
-                    else -> throw FastbootException.Protocol("Expected DATA response to download")
+                operationInFlight = true
+                try {
+                    checkCancelled()
+                    writeCommand(Commands.download(size))
+                    val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
+                    when (val resp = readOneResponse(buf, FastbootConst.RESPONSE_TIMEOUT_MS.toInt())) {
+                        is RawResponse.Data -> { /* proceed */ }
+                        is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
+                        else -> throw FastbootException.Protocol("Expected DATA response to download")
+                    }
+                    sendChunked(size, source, chunkSize, onProgress)
+                    checkCancelled()
+                    val terminal = readTerminalLocked(buf, FastbootConst.LONG_OPERATION_TIMEOUT_MS.toInt())
+                    resetCancelLocked()
+                    terminal
+                } finally {
+                    operationInFlight = false
                 }
-                sendChunked(size, source, chunkSize, onProgress)
-                checkCancelled()
-                val terminal = readTerminalLocked(buf)
-                resetCancelLocked()
-                terminal
             }
         }
     }
@@ -117,23 +156,28 @@ class FastbootConnection(
     ): FastbootResult =
         mutex.withLock {
             withContext(Dispatchers.IO) {
-                checkCancelled()
-                writeCommand(cmd)
-                val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
-                val size =
-                    when (val resp = readOneResponse(buf)) {
-                        is RawResponse.Data -> resp.size
-                        is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
-                        else -> throw FastbootException.Protocol("Expected DATA response to $cmd")
+                operationInFlight = true
+                try {
+                    checkCancelled()
+                    writeCommand(cmd)
+                    val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
+                    val size =
+                        when (val resp = readOneResponse(buf, FastbootConst.RESPONSE_TIMEOUT_MS.toInt())) {
+                            is RawResponse.Data -> resp.size
+                            is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
+                            else -> throw FastbootException.Protocol("Expected DATA response to $cmd")
+                        }
+                    if (size <= 0) {
+                        throw FastbootException.Protocol("$cmd request failed, device reports $size bytes available")
                     }
-                if (size <= 0) {
-                    throw FastbootException.Protocol("$cmd request failed, device reports $size bytes available")
+                    recvChunked(size, chunkSize, sink, onProgress)
+                    checkCancelled()
+                    val terminal = readTerminalLocked(buf, FastbootConst.LONG_OPERATION_TIMEOUT_MS.toInt())
+                    resetCancelLocked()
+                    terminal
+                } finally {
+                    operationInFlight = false
                 }
-                recvChunked(size, chunkSize, sink, onProgress)
-                checkCancelled()
-                val terminal = readTerminalLocked(buf)
-                resetCancelLocked()
-                terminal
             }
         }
 
@@ -143,6 +187,7 @@ class FastbootConnection(
         sink: (data: ByteArray, length: Int) -> Unit,
         onProgress: ((Progress) -> Unit)?,
     ) {
+        transport.setReadTimeout(FastbootConst.LONG_OPERATION_TIMEOUT_MS.toInt())
         val chunk = ByteArray(chunkSize)
         var received = 0L
         while (received < size) {
@@ -151,7 +196,11 @@ class FastbootConnection(
             val n =
                 try {
                     transport.read(chunk, 0, want)
+                } catch (e: FastbootException) {
+                    if (cancelRequested) throw FastbootException.Cancelled()
+                    throw e
                 } catch (e: Exception) {
+                    if (cancelRequested) throw FastbootException.Cancelled()
                     throw FastbootException.Io("Read from device failed in recvChunked()", e)
                 }
             if (n <= 0) throw FastbootException.Io("Unexpected EOF while reading data phase")
@@ -169,14 +218,18 @@ class FastbootConnection(
         try {
             transport.write(bytes, 0, bytes.size)
         } catch (e: Exception) {
+            if (cancelRequested) throw FastbootException.Cancelled()
             throw FastbootException.Io("Write to device failed", e)
         }
     }
 
-    private suspend fun readTerminalLocked(buf: ByteArray): FastbootResult {
+    private suspend fun readTerminalLocked(
+        buf: ByteArray,
+        timeoutMs: Int,
+    ): FastbootResult {
         val infoLines = mutableListOf<String>()
         while (true) {
-            when (val resp = readOneResponse(buf)) {
+            when (val resp = readOneResponse(buf, timeoutMs)) {
                 is RawResponse.Info -> infoLines += resp.message
                 is RawResponse.Text -> { /* ignore */ }
                 is RawResponse.Okay -> return FastbootResult(resp.message, infoLines)
@@ -188,17 +241,22 @@ class FastbootConnection(
         throw FastbootException.Protocol("Unreachable")
     }
 
-    private suspend fun readOneResponse(buf: ByteArray): RawResponse {
+    private suspend fun readOneResponse(
+        buf: ByteArray,
+        timeoutMs: Int,
+    ): RawResponse {
+        transport.setReadTimeout(timeoutMs)
         val n =
             try {
-                withTimeoutOrNull(FastbootConst.RESPONSE_TIMEOUT_MS) {
-                    transport.read(buf, 0, FastbootConst.RESPONSE_MAX_SIZE)
-                } ?: throw FastbootException.Timeout()
+                transport.read(buf, 0, FastbootConst.RESPONSE_MAX_SIZE)
             } catch (e: FastbootException) {
+                if (cancelRequested) throw FastbootException.Cancelled()
                 throw e
             } catch (e: Exception) {
+                if (cancelRequested) throw FastbootException.Cancelled()
                 throw FastbootException.Io("Status read failed", e)
             }
+        if (cancelRequested) throw FastbootException.Cancelled()
         if (n <= 0) throw FastbootException.Io("Status read failed: EOF")
 
         val text = buf.decodeToString(0, n).substringBefore('\u0000')
@@ -237,6 +295,7 @@ class FastbootConnection(
             try {
                 transport.write(chunk, 0, n)
             } catch (e: Exception) {
+                if (cancelRequested) throw FastbootException.Cancelled()
                 throw FastbootException.Io("Write to device failed in sendChunked()", e)
             }
             sent += n

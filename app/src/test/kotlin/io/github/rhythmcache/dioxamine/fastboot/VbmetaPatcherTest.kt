@@ -129,4 +129,48 @@ class VbmetaPatcherTest {
         )
         assertTrue(result is VbmetaPatcher.PatchResult.Unchanged)
     }
+
+    @Test
+    fun `planPatch returns only the flag bytes without copying the image`() {
+        val dir = tempDir()
+        val source = File(dir, "vbmeta.img")
+        writeVbmeta(source, flags = 0)
+        val plan = VbmetaPatcher.planPatch(source, disableVerity = true, disableVerification = true)
+        assertTrue(plan is VbmetaPatcher.PatchPlan.Apply)
+        val apply = plan as VbmetaPatcher.PatchPlan.Apply
+        assertFalse(apply.embedded)
+        assertEquals(1, apply.patches.size)
+        assertEquals(120L, apply.patches[0].offset)
+        assertTrue(apply.patches[0].bytes.contentEquals(byteArrayOf(0, 0, 0, 3)))
+        assertEquals(512, source.length())
+    }
+
+    @Test
+    fun `verity flags apply to vbmeta partitions and boot fallback only`() {
+        assertTrue(VbmetaPatcher.isVbmetaPartition("vbmeta"))
+        assertTrue(VbmetaPatcher.isVbmetaPartition("vbmeta_a"))
+        assertTrue(VbmetaPatcher.isVbmetaPartition("vbmeta_system"))
+        assertFalse(VbmetaPatcher.isVbmetaPartition("system"))
+        assertTrue(VbmetaPatcher.isBootPartition("boot"))
+        assertTrue(VbmetaPatcher.isBootPartition("boot_b"))
+        assertFalse(VbmetaPatcher.isBootPartition("init_boot"))
+    }
+
+    @Test
+    fun `patched source substitutes only the requested bytes`() {
+        val original = ByteArray(64) { it.toByte() }
+        val base = io.github.rhythmcache.fastboot.sparse.ByteArraySource(original)
+        val patch = VbmetaPatcher.Patch(10L, byteArrayOf(9, 8, 7))
+        val source = VbmetaPatchedSource(base, listOf(patch))
+        val out = ByteArray(64)
+        var offset = 0
+        while (offset < out.size) {
+            val n = source.read(offset.toLong(), out, offset, 5)
+            if (n <= 0) break
+            offset += n
+        }
+        val expected = original.copyOf()
+        byteArrayOf(9, 8, 7).copyInto(expected, 10)
+        assertTrue(out.contentEquals(expected))
+    }
 }
