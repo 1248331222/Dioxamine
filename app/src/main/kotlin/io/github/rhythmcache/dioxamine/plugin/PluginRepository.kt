@@ -341,6 +341,29 @@ class PluginRepository(
         return result
     }
 
+    /** Downloads a plugin ZIP from an http(s) direct link and installs it like a local file. */
+    suspend fun installFromUrl(url: String): PluginInstallResult =
+        withContext(Dispatchers.IO) {
+            val trimmedUrl = url.trim()
+            if (!PluginUpdateSources.isHttp(trimmedUrl)) {
+                return@withContext PluginInstallResult.Error(context.getString(R.string.plugin_msg_invalid_url))
+            }
+            val tempZip = File(context.cacheDir, "plugin_url_${UUID.randomUUID()}.zip")
+            try {
+                val downloaded = PluginUpdateChecker.downloadFile(trimmedUrl, tempZip, context)
+                if (!downloaded || !tempZip.exists() || tempZip.length() == 0L) {
+                    return@withContext PluginInstallResult.Error(
+                        context.getString(R.string.plugin_msg_url_download_failed),
+                    )
+                }
+                installFromZipFile(tempZip)
+            } finally {
+                if (tempZip.exists()) {
+                    tempZip.delete()
+                }
+            }
+        }
+
     suspend fun uninstall(pluginId: String): Boolean {
         val deleted = installer.uninstall(pluginId)
         if (deleted) {

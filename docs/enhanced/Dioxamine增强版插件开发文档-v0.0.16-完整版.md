@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -1045,7 +1045,7 @@ const result = await dioxamine.plugin.installUpdate({
     source: "/sdcard/1/1d/天树刷机/update.json", // 可省略
     onProgress: p => console.log(p.phase, p.current, p.total)
 });
-// { updated: true, version: "0.2.5", versionCode: 7, restartRequired: true }
+// { updated: true, version: "0.2.8", versionCode: 10, restartRequired: true }
 
 await dioxamine.plugin.cancelUpdate();
 // { cancelled: true }（没有进行中的更新时为 false）
@@ -1069,7 +1069,7 @@ await dioxamine.plugin.cancelUpdate();
 ```json
 {
   "id": "io.github.tianshu.flash",
-  "version": "0.2.5",
+  "version": "0.2.8",
   "versionCode": 7,
   "download": "plugin.zip",
   "sha256": "2d4f83cdb849852ae54b9074e2ac80a276d974490b3e303ac4f2ba3d8e5af8eb",
@@ -1340,6 +1340,9 @@ Fastboot 大文件（v0.0.16）：
 ---
 
 ## 18. 打包、安装与更新
+
+> v0.0.16 之后的宿主版本：插件页安装入口改为“插件安装”按钮，向上展开“从本地文件安装”和“从网络直链安装”。直链仅支持 http/https，下载 ZIP 后按普通插件包校验并安装。版本号保持 0.0.16/10016。
+
 
 ### 18.1 打包
 

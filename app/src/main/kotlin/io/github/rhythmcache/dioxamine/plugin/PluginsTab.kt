@@ -1,5 +1,6 @@
 package io.github.rhythmcache.dioxamine.plugin
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -24,7 +26,9 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +94,11 @@ fun PluginsTab(
     var permissionsDialogManifest by remember { mutableStateOf<PluginManifest?>(null) }
     var uninstallConfirmManifest by remember { mutableStateOf<PluginManifest?>(null) }
     var showPluginDocsDialog by rememberSaveable { mutableStateOf(false) }
+    var showInstallMenu by remember { mutableStateOf(false) }
+    var showInstallUrlDialog by remember { mutableStateOf(false) }
+    var installUrl by remember { mutableStateOf("") }
+    var installUrlError by remember { mutableStateOf<String?>(null) }
+    var installingFromUrl by remember { mutableStateOf(false) }
 
     val linkColor = MaterialTheme.colorScheme.primary
     val docsPrompt = stringResource(R.string.plugins_docs_prompt)
@@ -131,21 +141,7 @@ fun PluginsTab(
             if (uri == null) return@rememberLauncherForActivityResult
             coroutineScope.launch {
                 val result = repo.install(uri)
-                val message =
-                    when (result) {
-                        is PluginInstallResult.Installed ->
-                            context.getString(R.string.plugins_msg_installed, result.manifest.name)
-
-                        is PluginInstallResult.Updated ->
-                            context.getString(R.string.plugins_msg_updated, result.new.name, result.new.version)
-
-                        is PluginInstallResult.UpdateRejected ->
-                            context.getString(R.string.plugins_msg_rejected)
-
-                        is PluginInstallResult.Error ->
-                            context.getString(R.string.plugins_msg_error, result.message)
-                    }
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                Toast.makeText(context, pluginInstallResultMessage(context, result), Toast.LENGTH_LONG).show()
             }
         }
 
@@ -602,17 +598,72 @@ fun PluginsTab(
         }
     }
 
-                        FloatingActionButton(
-                            onClick = { pickZipLauncher.launch(arrayOf("application/zip")) },
+                        Box(
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomEnd)
                                     .padding(16.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = stringResource(R.string.plugins_cd_install),
+                            ExtendedFloatingActionButton(
+                                onClick = { if (!installingFromUrl) showInstallMenu = true },
+                                icon = {
+                                    if (installingFromUrl) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Add,
+                                            contentDescription = null,
+                                        )
+                                    }
+                                },
+                                text = {
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                if (installingFromUrl) {
+                                                    R.string.plugins_installing
+                                                } else {
+                                                    R.string.plugins_install_button
+                                                },
+                                            ),
+                                    )
+                                },
                             )
+                            DropdownMenu(
+                                expanded = showInstallMenu,
+                                onDismissRequest = { showInstallMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.plugins_install_from_local)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.FolderOpen,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showInstallMenu = false
+                                        pickZipLauncher.launch(arrayOf("application/zip"))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.plugins_install_from_url)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Link,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showInstallMenu = false
+                                        installUrlError = null
+                                        showInstallUrlDialog = true
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -625,6 +676,74 @@ fun PluginsTab(
                 }
             }
         }
+    }
+
+    if (showInstallUrlDialog) {
+        AlertDialog(
+            onDismissRequest = { showInstallUrlDialog = false },
+            title = {
+                Text(stringResource(R.string.plugins_install_url_title))
+            },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = installUrl,
+                        onValueChange = {
+                            installUrl = it
+                            installUrlError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.plugins_install_url_label)) },
+                        singleLine = true,
+                        isError = installUrlError != null,
+                        supportingText =
+                            installUrlError?.let { message ->
+                                { Text(message) }
+                            },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.plugins_install_url_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val url = installUrl.trim()
+                        if (!PluginUpdateSources.isHttp(url)) {
+                            installUrlError = context.getString(R.string.plugin_msg_invalid_url)
+                            return@Button
+                        }
+                        showInstallUrlDialog = false
+                        installingFromUrl = true
+                        coroutineScope.launch {
+                            try {
+                                val result = repo.installFromUrl(url)
+                                Toast.makeText(
+                                    context,
+                                    pluginInstallResultMessage(context, result),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            } finally {
+                                installingFromUrl = false
+                            }
+                        }
+                    },
+                    enabled = installUrl.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.plugins_browse_btn_install))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInstallUrlDialog = false }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            },
+        )
     }
 
     infoDialogManifest?.let { manifest ->
@@ -963,6 +1082,24 @@ private fun PluginSinglePermissionsDialog(
         },
     )
 }
+
+private fun pluginInstallResultMessage(
+    context: Context,
+    result: PluginInstallResult,
+): String =
+    when (result) {
+        is PluginInstallResult.Installed ->
+            context.getString(R.string.plugins_msg_installed, result.manifest.name)
+
+        is PluginInstallResult.Updated ->
+            context.getString(R.string.plugins_msg_updated, result.new.name, result.new.version)
+
+        is PluginInstallResult.UpdateRejected ->
+            context.getString(R.string.plugins_msg_rejected)
+
+        is PluginInstallResult.Error ->
+            context.getString(R.string.plugins_msg_error, result.message)
+    }
 
 @Composable
 private fun PluginBrowseContent(
@@ -1654,4 +1791,3 @@ private fun PluginOnlineDetailDialog(
         },
     )
 }
-

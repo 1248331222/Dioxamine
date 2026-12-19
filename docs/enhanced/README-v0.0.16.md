@@ -2,7 +2,6 @@
 
 包名：`io.github.rhythmcache.dioxamine.enhanced` · versionName `0.0.16` · versionCode `10016`
 基于官方 v0.0.6 + 之前全部增强补丁，使用固定 release 签名。
-APK SHA-256：`4ee0326a5231418916c935fc85ddeb0fb538b6cb77a44045b26cc6ac82b7d76b`
 
 ## v0.0.16 变更
 
@@ -25,16 +24,23 @@ APK SHA-256：`4ee0326a5231418916c935fc85ddeb0fb538b6cb77a44045b26cc6ac82b7d76b`
   缓存目录里的完整镜像副本，也不修改源文件。
 - 版本号 `0.0.16` / `10016`；v0.0.15 可直接覆盖升级。
 
+## 同版本号后续更新（不更新版本号）
+
+- 内置插件更新为 **天树刷机 v0.2.8（versionCode 10）**，包含更新源配置。
+- 插件页安装入口从“+”改为“插件安装”按钮，点击后向上展开：
+  - 从本地文件安装（原有方式）；
+  - 从网络直链安装（新增，支持 http/https，下载 ZIP 后按普通插件包安装）。
+- 版本号仍为 `0.0.16` / `10016`，签名不变，可直接覆盖安装。
+
 ## 验证
 
 - `fastboot-kt` 单元测试 123 个通过（0 失败）。
 - `app` 单元测试 162 个通过（0 失败）。
-- Debug 与 Release 构建成功；Release APK 使用固定 release 签名（证书 SHA-256 `9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
-- 未在真机上验证；未推送到 GitHub / 未创建 GitHub Release。
+- 本机 Debug 与 Release 构建成功；Release APK 使用固定 release 签名（证书 SHA-256 `9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
+- GitHub Actions 构建与 v0.0.16 Release 产物待发布后确认。
 - 真机验证待确认：9–10GB 文件刷写耗时/成功率、中途取消、vbmeta 分区 flags 修改。
 
 ## 文档
 
 - [插件开发文档 v0.0.16 完整版](Dioxamine增强版插件开发文档-v0.0.16-完整版.md)
 - [项目 README](../../README.md)
-

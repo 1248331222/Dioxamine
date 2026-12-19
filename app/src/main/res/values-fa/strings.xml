@@ -76,6 +76,15 @@
     <string name="plugins_submission_link">"راهنمای ارسال پلاگین"</string>
     <string name="plugins_coming_soon">نوشتن پلاگین‌های اختصاصی - به‌زودی.</string>
     <string name="plugins_no_plugins">هیچ پلاگینی نصب نشده است</string>
+    <string name="plugins_install_button">نصب پلاگین</string>
+    <string name="plugins_install_from_local">نصب از فایل محلی</string>
+    <string name="plugins_install_from_url">نصب از لینک مستقیم شبکه</string>
+    <string name="plugins_install_url_title">نصب از لینک مستقیم شبکه</string>
+    <string name="plugins_install_url_label">لینک مستقیم ZIP پلاگین</string>
+    <string name="plugins_install_url_hint">لینک‌های http/https پشتیبانی می‌شوند. فایل ZIP دانلود و نصب می‌شود.</string>
+    <string name="plugins_installing">در حال نصب…</string>
+    <string name="plugin_msg_invalid_url">لطفاً یک URL معتبر http/https وارد کنید</string>
+    <string name="plugin_msg_url_download_failed">دانلود پلاگین ناموفق بود</string>
     <string name="plugins_cd_install">نصب پلاگین</string>
     <string name="plugins_msg_installed">%1$s نصب شد</string>
     <string name="plugins_msg_updated">%1$s به %2$s به‌روزرسانی شد</string>

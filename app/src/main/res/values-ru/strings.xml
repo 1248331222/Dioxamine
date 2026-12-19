@@ -78,6 +78,15 @@
     <string name="plugins_submission_link">"Руководство по отправке плагинов"</string>
     <string name="plugins_coming_soon">Создание собственных плагинов скоро будет доступно.</string>
     <string name="plugins_no_plugins">Плагины не установлены</string>
+    <string name="plugins_install_button">Установить плагин</string>
+    <string name="plugins_install_from_local">Установить из локального файла</string>
+    <string name="plugins_install_from_url">Установить по прямой ссылке</string>
+    <string name="plugins_install_url_title">Установить по прямой ссылке</string>
+    <string name="plugins_install_url_label">Прямая ссылка на ZIP-файл плагина</string>
+    <string name="plugins_install_url_hint">Поддерживаются ссылки http/https. ZIP-файл будет скачан и установлен.</string>
+    <string name="plugins_installing">Установка…</string>
+    <string name="plugin_msg_invalid_url">Введите корректный http/https-URL</string>
+    <string name="plugin_msg_url_download_failed">Не удалось скачать плагин</string>
     <string name="plugins_cd_install">Установить плагин</string>
     <string name="plugins_msg_installed">Установлено %1$s</string>
     <string name="plugins_msg_updated">Обновлено %1$s до %2$s</string>

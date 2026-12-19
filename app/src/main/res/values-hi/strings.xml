@@ -76,6 +76,15 @@
     <string name="plugins_submission_link">"प्लगइन सबमिशन गाइड"</string>
     <string name="plugins_coming_soon">अपने प्लगइन्स लिखना - जल्द आ रहा है।</string>
     <string name="plugins_no_plugins">कोई प्लगइन इंस्टॉल नहीं है</string>
+    <string name="plugins_install_button">प्लगइन इंस्टॉल करें</string>
+    <string name="plugins_install_from_local">स्थानीय फ़ाइल से इंस्टॉल करें</string>
+    <string name="plugins_install_from_url">नेटवर्क डायरेक्ट लिंक से इंस्टॉल करें</string>
+    <string name="plugins_install_url_title">नेटवर्क डायरेक्ट लिंक से इंस्टॉल करें</string>
+    <string name="plugins_install_url_label">प्लगइन ZIP डायरेक्ट लिंक</string>
+    <string name="plugins_install_url_hint">http/https लिंक समर्थित हैं। ZIP डाउनलोड करके इंस्टॉल किया जाएगा।</string>
+    <string name="plugins_installing">इंस्टॉल हो रहा है…</string>
+    <string name="plugin_msg_invalid_url">कृपया मान्य http/https URL दर्ज करें</string>
+    <string name="plugin_msg_url_download_failed">प्लगइन डाउनलोड नहीं हो सका</string>
     <string name="plugins_cd_install">प्लगइन इंस्टॉल करें</string>
     <string name="plugins_msg_installed">%1$s इंस्टॉल हो गया</string>
     <string name="plugins_msg_updated">%1$s को %2$s में अपडेट किया गया</string>

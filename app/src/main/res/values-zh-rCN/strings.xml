@@ -76,6 +76,15 @@
     <string name="plugins_submission_link">插件提交指南</string>
     <string name="plugins_coming_soon">编写自定义插件功能即将推出。</string>
     <string name="plugins_no_plugins">未安装插件</string>
+    <string name="plugins_install_button">插件安装</string>
+    <string name="plugins_install_from_local">从本地文件安装</string>
+    <string name="plugins_install_from_url">从网络直链安装</string>
+    <string name="plugins_install_url_title">从网络直链安装</string>
+    <string name="plugins_install_url_label">插件 ZIP 直链</string>
+    <string name="plugins_install_url_hint">支持 http/https 链接，下载 ZIP 后按插件包安装。</string>
+    <string name="plugins_installing">正在安装…</string>
+    <string name="plugin_msg_invalid_url">请输入有效的 http/https 链接</string>
+    <string name="plugin_msg_url_download_failed">下载插件失败</string>
     <string name="plugins_cd_install">安装插件</string>
     <string name="plugins_msg_installed">已安装 %1$s</string>
     <string name="plugins_msg_updated">已将 %1$s 更新至 %2$s</string>

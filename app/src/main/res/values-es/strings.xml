@@ -76,6 +76,15 @@
     <string name="plugins_submission_link">"guía de envío de plugins"</string>
     <string name="plugins_coming_soon">Próximamente podrás crear tus propios plugins.</string>
     <string name="plugins_no_plugins">No hay plugins instalados</string>
+    <string name="plugins_install_button">Instalar plugin</string>
+    <string name="plugins_install_from_local">Instalar desde archivo local</string>
+    <string name="plugins_install_from_url">Instalar desde enlace directo</string>
+    <string name="plugins_install_url_title">Instalar desde enlace directo</string>
+    <string name="plugins_install_url_label">Enlace directo al ZIP del plugin</string>
+    <string name="plugins_install_url_hint">Admite enlaces http/https. El ZIP se descarga y se instala.</string>
+    <string name="plugins_installing">Instalando…</string>
+    <string name="plugin_msg_invalid_url">Introduce una URL http/https válida</string>
+    <string name="plugin_msg_url_download_failed">No se pudo descargar el plugin</string>
     <string name="plugins_cd_install">Instalar plugin</string>
     <string name="plugins_msg_installed">Se ha instalado %1$s</string>
     <string name="plugins_msg_updated">Se ha actualizado %1$s a la versión %2$s</string>

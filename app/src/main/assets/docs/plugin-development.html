@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: d7961ad00bc951aaf543d3b6c567f76ce3254254d4cc9e69082ef7af1b3322bd -->
+<!-- source-sha256: 46137fade0bba4285f0300538ebd8f5d69665c4d6b415945fd1beaa2c43b5bc2 -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -108,7 +108,7 @@ v0.0.10 变更：<strong>彻底移除悬浮窗配对方式，只保留通知栏�
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></strong>（<code>getInfo</code>/<code>checkUpdate</code>/
 <code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。</p>
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。</p>
 <p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
 <blockquote>
@@ -1491,7 +1491,7 @@ const result = await dioxamine.plugin.installUpdate({
     source: "/sdcard/1/1d/天树刷机/update.json", // 可省略
     onProgress: p =&gt; console.log(p.phase, p.current, p.total)
 });
-// { updated: true, version: "0.2.5", versionCode: 7, restartRequired: true }
+// { updated: true, version: "0.2.8", versionCode: 10, restartRequired: true }
 
 await dioxamine.plugin.cancelUpdate();
 // { cancelled: true }（没有进行中的更新时为 false）
@@ -1511,7 +1511,7 @@ await dioxamine.plugin.cancelUpdate();
 <p><strong>更新 JSON</strong>：</p>
 <pre><code class="language-json">{
   "id": "io.github.tianshu.flash",
-  "version": "0.2.5",
+  "version": "0.2.8",
   "versionCode": 7,
   "download": "plugin.zip",
   "sha256": "2d4f83cdb849852ae54b9074e2ac80a276d974490b3e303ac4f2ba3d8e5af8eb",
@@ -1807,6 +1807,9 @@ if (choice.buttonIndex === 1) {
 </ul>
 <hr/>
 <h2 id="18">18. 打包、安装与更新</h2>
+<blockquote>
+<p>v0.0.16 之后的宿主版本：插件页安装入口改为“插件安装”按钮，向上展开“从本地文件安装”和“从网络直链安装”。直链仅支持 http/https，下载 ZIP 后按普通插件包校验并安装。版本号保持 0.0.16/10016。</p>
+</blockquote>
 <h3 id="181">18.1 打包</h3>
 <pre><code class="language-bash">cd com.example.myplugin
 zip -r ../com.example.myplugin.zip .
