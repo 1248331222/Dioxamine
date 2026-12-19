@@ -4,8 +4,10 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbRequest
 import io.github.rhythmcache.fastboot.FastbootException
 import io.github.rhythmcache.fastboot.FastbootTransport
+import java.nio.ByteBuffer
 
 /**
  * Fastboot USB Interface Matcher (Class 0xFF, Subclass 0x42, Protocol 0x03)
@@ -19,57 +21,6 @@ object UsbFastbootTransport {
 
     fun findFastbootEndpoints(iface: UsbInterface): Pair<UsbEndpoint, UsbEndpoint>? =
         UsbPacketTransport.findAdbEndpoints(iface)
-}
-
-/**
- * Picks the largest USB bulk transfer size the current host and kernel accept.
- *
- * AOSP fastboot starts at 256 KiB and halves the transfer size on ENOMEM down to
- * 16 KiB. Android's [UsbDeviceConnection] does not expose errno, so any failed
- * bulk transfer is retried at half size; the bytes that failed are re-sent from
- * the same offset. This keeps the speed of large transfers while remaining
- * compatible with kernels and USB stacks that only accept smaller URBs.
- */
-internal class AdaptiveUsbBulkWriter(
-    private val minChunkSize: Int = MIN_CHUNK_SIZE,
-    private val maxChunkSize: Int = MAX_CHUNK_SIZE,
-    private val transfer: (buffer: ByteArray, offset: Int, length: Int) -> Int,
-) {
-    private var chunkSize = minChunkSize
-    private var workingCeiling = maxChunkSize
-
-    fun write(
-        buffer: ByteArray,
-        offset: Int,
-        length: Int,
-    ) {
-        var written = 0
-        while (written < length) {
-            val want = minOf(chunkSize, length - written)
-            val ret = transfer(buffer, offset + written, want)
-            if (ret <= 0) {
-                // Small writes are protocol commands; never retry them with a different size
-                // because a timed-out command may already have been accepted by the device.
-                if (chunkSize <= minChunkSize || length <= minChunkSize) {
-                    throw FastbootException.Io("USB bulk write failed ($ret) at $want bytes")
-                }
-                workingCeiling = maxOf(minChunkSize, chunkSize / 2)
-                chunkSize = workingCeiling
-                continue
-            }
-            written += ret
-            if (ret == want && want == chunkSize && chunkSize < workingCeiling) {
-                chunkSize = minOf(workingCeiling, chunkSize * 4)
-            }
-        }
-    }
-
-    internal val currentChunkSize: Int get() = chunkSize
-
-    companion object {
-        const val MIN_CHUNK_SIZE = 16 * 1024
-        const val MAX_CHUNK_SIZE = 256 * 1024
-    }
 }
 
 class AndroidUsbFastbootTransport(
@@ -87,10 +38,128 @@ class AndroidUsbFastbootTransport(
     @Volatile
     private var readTimeoutMs = readTimeoutMs.coerceAtLeast(0)
 
-    private val writer =
-        AdaptiveUsbBulkWriter { buffer, offset, length ->
-            connection.bulkTransfer(outEndpoint, buffer, offset, length, writeTimeoutMs)
+    private val asyncQueue: UsbRequestBulkOutQueue? =
+        runCatching { UsbRequestBulkOutQueue() }
+            .onFailure { AppLogger.w(TAG, "USB request queue unavailable, using synchronous writes: ${it.message}") }
+            .getOrNull()
+
+    private val diagnostics =
+        BulkWriteDiagnostics { from, to ->
+            AppLogger.w(TAG, "USB bulk transfer fallback: ${from / 1024} KiB -> ${to / 1024} KiB")
         }
+
+    private val writer =
+        AdaptiveUsbBulkWriter(
+            queue = asyncQueue ?: SyncBulkOutQueue(),
+            maxInFlight = if (asyncQueue != null) 2 else 1,
+            diagnostics = diagnostics,
+        )
+
+    /**
+     * Two [UsbRequest]s over two direct buffers, mirroring AOSP's two-URB write loop.
+     * A rejected submission returns false (no bytes on the wire); a completed request
+     * reports how many bytes the endpoint actually accepted.
+     */
+    private inner class UsbRequestBulkOutQueue : BulkOutQueue {
+        private val requests = arrayOf(UsbRequest(), UsbRequest())
+        private val buffers = Array(2) { ByteBuffer.allocateDirect(AdaptiveUsbBulkWriter.MAX_CHUNK_SIZE) }
+        private val requested = IntArray(2)
+        private val pending = BooleanArray(2)
+
+        init {
+            for (request in requests) {
+                if (!request.initialize(connection, outEndpoint)) {
+                    throw FastbootException.Io("Failed to initialize USB bulk request")
+                }
+            }
+        }
+
+        override fun submit(
+            buffer: ByteArray,
+            offset: Int,
+            length: Int,
+        ): Boolean {
+            var slot = -1
+            for (i in pending.indices) {
+                if (!pending[i]) {
+                    slot = i
+                    break
+                }
+            }
+            if (slot < 0) throw FastbootException.Io("No free USB request slot")
+            val direct = buffers[slot]
+            direct.clear()
+            direct.put(buffer, offset, length)
+            direct.flip()
+            val queued =
+                try {
+                    requests[slot].queue(direct)
+                } catch (e: Exception) {
+                    throw FastbootException.Io("Failed to queue USB write: ${e.message}", e)
+                }
+            if (!queued) {
+                direct.clear()
+                return false
+            }
+            pending[slot] = true
+            requested[slot] = length
+            return true
+        }
+
+        override fun waitForCompletion(): BulkCompletion {
+            val request =
+                try {
+                    connection.requestWait()
+                } catch (e: Exception) {
+                    throw FastbootException.Io("USB request wait failed: ${e.message}", e)
+                } ?: throw FastbootException.Io("USB request wait returned null")
+            var slot = -1
+            for (i in requests.indices) {
+                if (requests[i] === request) {
+                    slot = i
+                    break
+                }
+            }
+            if (slot < 0 || !pending[slot]) {
+                throw FastbootException.Io("Unexpected USB request completion")
+            }
+            pending[slot] = false
+            val transferred = buffers[slot].position()
+            return BulkCompletion(requested[slot], transferred)
+        }
+
+        fun cancelPending() {
+            for (i in pending.indices) {
+                if (pending[i]) {
+                    runCatching { requests[i].cancel() }
+                    pending[i] = false
+                }
+            }
+        }
+    }
+
+    /** Fallback for devices where UsbRequest cannot be initialized: single synchronous write. */
+    private inner class SyncBulkOutQueue : BulkOutQueue {
+        private var pending: BulkCompletion? = null
+
+        override fun submit(
+            buffer: ByteArray,
+            offset: Int,
+            length: Int,
+        ): Boolean {
+            if (pending != null) throw FastbootException.Io("USB write queue is busy")
+            val ret = connection.bulkTransfer(outEndpoint, buffer, offset, length, writeTimeoutMs)
+            if (ret < 0) return false
+            pending = BulkCompletion(length, ret)
+            return true
+        }
+
+        override fun waitForCompletion(): BulkCompletion {
+            val completion = pending ?: throw FastbootException.Io("No pending USB write")
+            pending = null
+            return completion
+        }
+    }
 
     override fun write(buffer: ByteArray, offset: Int, length: Int) {
         if (isClosed) throw FastbootException.Io("USB transport is closed")
@@ -111,6 +180,16 @@ class AndroidUsbFastbootTransport(
         readTimeoutMs = timeoutMs.coerceAtLeast(0)
     }
 
+    override fun prepareTransfer() {
+        writer.resetForOperation()
+    }
+
+    override fun takeDiagnostics(): String? =
+        writer.takeDiagnostics()?.let { summary ->
+            val backend = if (asyncQueue != null) "UsbRequest x2" else "sync fallback"
+            "USB transport ($backend): $summary"
+        }
+
     override fun reset() {
         // Reset USB interface if needed
     }
@@ -118,11 +197,13 @@ class AndroidUsbFastbootTransport(
     override fun close() {
         if (isClosed) return
         isClosed = true
+        asyncQueue?.cancelPending()
         runCatching { connection.releaseInterface(iface) }
         runCatching { connection.close() }
     }
 
     companion object {
+        private const val TAG = "UsbFastbootTransport"
         const val DEFAULT_WRITE_TIMEOUT_MS = 10_000
         const val DEFAULT_READ_TIMEOUT_MS = 30_000
         const val MAX_READ_CHUNK_SIZE = 16 * 1024

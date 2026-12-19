@@ -31,6 +31,14 @@ class FastbootConnection(
         runCatching { transport.abortPendingIo() }
     }
 
+    /** Resets per-operation transport state before a new top-level transfer. */
+    fun prepareTransfer() {
+        transport.prepareTransfer()
+    }
+
+    /** Returns transport diagnostics for the transfer just completed, if any. */
+    fun takeTransportDiagnostics(): String? = transport.takeDiagnostics()
+
     private fun resetCancelLocked() {
         cancelRequested = false
     }

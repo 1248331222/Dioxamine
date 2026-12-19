@@ -25,6 +25,19 @@ interface FastbootTransport : Closeable {
     fun setReadTimeout(timeoutMs: Int) {}
 
     /**
+     * Called before a new top-level transfer (flash/boot/stage). Transports may use
+     * this to reset per-operation write state without carrying a bad choice from
+     * a previous command.
+     */
+    fun prepareTransfer() {}
+
+    /**
+     * Returns a short human-readable summary of the write transport state for the
+     * last transfer (chunk size, fallbacks, bytes, timing), or null when unavailable.
+     */
+    fun takeDiagnostics(): String? = null
+
+    /**
      * Interrupts any blocking read/write so that a pending cancel request takes
      * effect immediately. The default implementation closes the transport.
      */
