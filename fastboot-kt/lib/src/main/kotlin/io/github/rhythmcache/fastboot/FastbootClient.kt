@@ -111,16 +111,25 @@ class FastbootClient(
     ): FastbootResult {
         val limit = resolveChunkLimit(maxChunkSize)
         connection.prepareTransfer()
-        val result =
+        return withTransportDiagnostics(onInfo) {
             if (image.size.toLong() > limit) {
                 flashSplit(partition, ByteArraySource(image), limit, onInfo, onProgress)
             } else {
                 download(image.size.toLong(), byteArraySource(image), onProgress)
                 connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
             }
-        reportTransportDiagnostics(onInfo)
-        return result
+        }
     }
+
+    private suspend fun <T> withTransportDiagnostics(
+        onInfo: ((String) -> Unit)?,
+        block: suspend () -> T,
+    ): T =
+        try {
+            block()
+        } finally {
+            reportTransportDiagnostics(onInfo)
+        }
 
     private fun reportTransportDiagnostics(onInfo: ((String) -> Unit)?) {
         val summary = connection.takeTransportDiagnostics() ?: return
@@ -137,7 +146,7 @@ class FastbootClient(
     ): FastbootResult {
         val limit = resolveChunkLimit(maxChunkSize)
         connection.prepareTransfer()
-        val result =
+        return withTransportDiagnostics(onInfo) {
             RandomAccessFile(file, "r").use { raf ->
                 val size = raf.length()
                 if (size > limit) {
@@ -147,8 +156,7 @@ class FastbootClient(
                     connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
                 }
             }
-        reportTransportDiagnostics(onInfo)
-        return result
+        }
     }
 
     /** Flash [partition] from [path]. */
@@ -175,7 +183,7 @@ class FastbootClient(
     ): FastbootResult {
         val limit = resolveChunkLimit(maxChunkSize)
         connection.prepareTransfer()
-        val result =
+        return withTransportDiagnostics(onInfo) {
             FileInputStream(fd).use { stream ->
                 if (size > limit) {
                     flashSplit(partition, seekableSource(stream.channel, size), limit, onInfo, onProgress)
@@ -184,8 +192,7 @@ class FastbootClient(
                     connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
                 }
             }
-        reportTransportDiagnostics(onInfo)
-        return result
+        }
     }
 
     /**
@@ -202,7 +209,7 @@ class FastbootClient(
     ): FastbootResult {
         val limit = resolveChunkLimit(maxChunkSize)
         connection.prepareTransfer()
-        val result =
+        return withTransportDiagnostics(onInfo) {
             if (source.size > limit) {
                 flashSplit(partition, source, limit, onInfo, onProgress)
             } else {
@@ -219,8 +226,7 @@ class FastbootClient(
                 )
                 connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
             }
-        reportTransportDiagnostics(onInfo)
-        return result
+        }
     }
 
     // Boot stages an image and boots it without flashing. Mirrors 'fastboot boot <image>'.
@@ -235,10 +241,10 @@ class FastbootClient(
         onProgress: ((Progress) -> Unit)? = null,
     ): FastbootResult {
         connection.prepareTransfer()
-        download(image.size.toLong(), byteArraySource(image), onProgress)
-        val result = connection.rawCommand(Commands.BOOT, onInfo = onInfo)
-        reportTransportDiagnostics(onInfo)
-        return result
+        return withTransportDiagnostics(onInfo) {
+            download(image.size.toLong(), byteArraySource(image), onProgress)
+            connection.rawCommand(Commands.BOOT, onInfo = onInfo)
+        }
     }
 
     /** Stages [file] and boots it without flashing. */
@@ -248,13 +254,12 @@ class FastbootClient(
         onProgress: ((Progress) -> Unit)? = null,
     ): FastbootResult {
         connection.prepareTransfer()
-        val result =
+        return withTransportDiagnostics(onInfo) {
             RandomAccessFile(file, "r").use { raf ->
                 download(raf.length(), randomAccessFileSource(raf), onProgress)
                 connection.rawCommand(Commands.BOOT, onInfo = onInfo)
             }
-        reportTransportDiagnostics(onInfo)
-        return result
+        }
     }
 
     /** Stages [path] and boots it without flashing. */
@@ -272,13 +277,12 @@ class FastbootClient(
         onProgress: ((Progress) -> Unit)? = null,
     ): FastbootResult {
         connection.prepareTransfer()
-        val result =
+        return withTransportDiagnostics(onInfo) {
             FileInputStream(fd).use { stream ->
                 download(size, streamSource(stream), onProgress)
                 connection.rawCommand(Commands.BOOT, onInfo = onInfo)
             }
-        reportTransportDiagnostics(onInfo)
-        return result
+        }
     }
 
     // Stage uploads an image to the device's RAM buffer without flashing or booting. Mirrors 'fastboot stage <image>'.

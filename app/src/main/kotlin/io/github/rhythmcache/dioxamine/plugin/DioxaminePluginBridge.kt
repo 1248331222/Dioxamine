@@ -2314,28 +2314,33 @@ class DioxaminePluginBridge(
             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
         }
         val activePatch = patchPlan
-        if (activePatch != null) {
-            java.io.RandomAccessFile(file, "r").use { raf ->
-                val source = FileChannelSource(raf.channel, raf.length())
+        try {
+            if (activePatch != null) {
+                java.io.RandomAccessFile(file, "r").use { raf ->
+                    val source = FileChannelSource(raf.channel, raf.length())
+                    client.flash(
+                        partition = partition,
+                        source = VbmetaPatchedSource(source, activePatch.patches),
+                        onInfo = onInfo,
+                        onProgress = onProgress,
+                        maxChunkSize = chunkSize,
+                    )
+                }
+            } else {
                 client.flash(
                     partition = partition,
-                    source = VbmetaPatchedSource(source, activePatch.patches),
+                    file = file,
                     onInfo = onInfo,
                     onProgress = onProgress,
                     maxChunkSize = chunkSize,
                 )
             }
-        } else {
-            client.flash(
-                partition = partition,
-                file = file,
-                onInfo = onInfo,
-                onProgress = onProgress,
-                maxChunkSize = chunkSize,
-            )
+            stdout.appendLine("OKAY flash $partition (${file.length()} bytes)")
+        } finally {
+            // Emit accumulated fastboot INFO even when the flash fails, so the
+            // plugin log keeps transport diagnostics for post-mortem analysis.
+            infoList.forEach { emitFastbootOutput(opId, "INFO $it\n") }
         }
-        stdout.appendLine("OKAY flash $partition (${file.length()} bytes)")
-        infoList.forEach { emitFastbootOutput(opId, "INFO $it\n") }
     }
 
     private suspend fun executeStep(
