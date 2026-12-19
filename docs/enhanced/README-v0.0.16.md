@@ -2,6 +2,7 @@
 
 包名：`io.github.rhythmcache.dioxamine.enhanced` · versionName `0.0.16` · versionCode `10016`
 基于官方 v0.0.6 + 之前全部增强补丁，使用固定 release 签名。
+APK SHA-256：`936005d10698cbc06cbbdea0216edab9ff9af5fc899bb7eebcdc25c1fd006f62`
 
 ## v0.0.16 变更
 
@@ -37,7 +38,7 @@
 - `fastboot-kt` 单元测试 123 个通过（0 失败）。
 - `app` 单元测试 162 个通过（0 失败）。
 - 本机 Debug 与 Release 构建成功；Release APK 使用固定 release 签名（证书 SHA-256 `9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
-- GitHub Actions 构建与 v0.0.16 Release 产物待发布后确认。
+- GitHub Actions `CI Build` 与 `Release` 工作流均成功，已创建 [v0.0.16 Release](https://github.com/1248331222/Dioxamine/releases/tag/v0.0.16)。
 - 真机验证待确认：9–10GB 文件刷写耗时/成功率、中途取消、vbmeta 分区 flags 修改。
 
 ## 文档
