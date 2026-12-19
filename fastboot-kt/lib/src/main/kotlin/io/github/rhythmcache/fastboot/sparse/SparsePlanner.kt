@@ -132,6 +132,26 @@ object SparsePlanner {
                     is RawExtent -> {
                         val avail = limit - b.used - gap - SparseFormat.CHUNK_HEADER_SIZE
                         val fit = if (avail <= 0) 0L else avail / bs
+                        // AOSP sparse_file_resparse does not split the next raw chunk when
+                        // the current piece is already at least 7/8 full and the whole
+                        // chunk fits in a fresh piece. The vendor sparsecrclist tool
+                        // computes per-piece CRCs from these same boundaries.
+                        val vendorSplitMax = limit - SPARSE_OVERHEAD
+                        val backedReal = b.used + gap - 28
+                        val wholeChunk = SparseFormat.CHUNK_HEADER_SIZE + remaining * bs
+                        if (layout.inputWasSparse &&
+                            fit < remaining &&
+                            b.chunkCount > 0 &&
+                            backedReal >= (vendorSplitMax * 7) / 8 &&
+                            wholeChunk <= vendorSplitMax
+                        ) {
+                            val done = b.finish()
+                            check(done.size <= limit) { "Internal error: piece of ${done.size} bytes exceeds limit $limit" }
+                            yield(done)
+                            emitted++
+                            b = Builder(layout.totalBlocks, layout.blockSize)
+                            continue
+                        }
                         if (fit <= 0) {
                             check(b.chunkCount > 0) { "Raw chunk does not fit an empty piece" }
                             val done = b.finish()
@@ -159,6 +179,8 @@ object SparsePlanner {
             yield(done)
         }
     }
+
+    private const val SPARSE_OVERHEAD = 28 + 2 * 12 + 4
 
     private class Builder(
         private val totalBlocks: Long,
