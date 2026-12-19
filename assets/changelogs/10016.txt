@@ -1,10 +1,11 @@
 v0.0.16
 
-- Fastboot USB 写入改为 16 KiB 起步并在成功后放大到 64/256 KiB，失败减半回退；读取按 16 KiB，对齐 AOSP/Termux fastboot。
-- 普通命令保留 30 秒响应超时；刷写/擦除等待设备写盘延长到最长 10 分钟，取消可中断阻塞读。
-- raw 大镜像改为逐片扫描、发送的流式分片；抽样重复/零块很少时跳过分片扫描直接按 RAW 发送。
-- 插件 Fastboot 进度约每 200ms 节流，并输出分片耗时摘要。
+- Fastboot USB 写入改为 256 KiB 起步、UsbRequest 双缓冲（2 个 in-flight），对齐 AOSP；提交失败先同尺寸重试一次，再在当前操作内降级；完成阶段错误直接失败。
+- USB 传输诊断摘要（块大小、提交次数、速率、fallback）在成功和失败时输出；每次 flash/boot/stage 前重置传输状态。
+- 修复 sparse 重分片边界：当前片达到 7/8 满时按 AOSP sparse_file_resparse 移动后续 RAW chunk，匹配设备 sparsecrclist 的逐片 CRC；已验证多版 super/userdata 全片匹配。
+- raw 大镜像保持流式分片，普通命令保留 30 秒响应超时；刷写/擦除最长等待 10 分钟，取消可中断阻塞读。
 - --disable-verity / --disable-verification 只作用于 vbmeta 类分区（没有 vbmeta 分区时才回退 boot），且不再复制整份镜像。
 - 内置插件更新为天树刷机 v0.2.8（versionCode 10）。
 - 插件页安装入口改为“插件安装”按钮，点击后向上展开“从本地文件安装”和“从网络直链安装”。
+- 中文名改为“九头蛇”；英文/项目名、包名、插件接口仍保留 Dioxamine。
 - 固定 release 签名不变，v0.0.15 可直接覆盖升级到 v0.0.16。

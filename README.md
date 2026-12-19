@@ -12,7 +12,7 @@
 ## 主要增强
 
 - **无线调试本机配对**：仅通知栏输入配对码/端口，不再使用悬浮窗；支持 mDNS/本机端口探测和自动连接。
-- **Fastboot 增强**：`-S`/`maxChunkSize` 分块、`flashFile`/`bootFile`、`exec` 参数化执行、取消、结构化结果、vbmeta flags 改写、设备连接管理；v0.0.16 起 USB 批量传输对齐 AOSP，大文件长超时/可取消，raw 镜像流式分片，verity flags 仅作用于 vbmeta（必要时 boot）且不复制整份镜像。
+- **Fastboot 增强**：`-S`/`maxChunkSize` 分块、`flashFile`/`bootFile`、`exec` 参数化执行、取消、结构化结果、vbmeta flags 改写、设备连接管理；v0.0.16 起 USB 批量传输对齐 AOSP，大文件长超时/可取消，raw 镜像流式分片，sparse 重分片边界与 CRC 校验对齐，verity flags 仅作用于 vbmeta（必要时 boot）且不复制整份镜像。
 - **插件 API 扩展**：`fs`、`archive`、`network`、权限与能力清单、Fastboot 参数化 API。
 - **插件自更新 API**：`dioxamine.plugin.*`，支持 http/https、file://、content:// 和本机路径更新源；安装前宿主确认。
 - **Flash Package 检查**：识别、列出和检查常见线刷包结构。
