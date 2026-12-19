@@ -1,4 +1,4 @@
-# Dioxamine 增强版（Dioxamine-Enhanced）
+# 九头蛇（Dioxamine 增强版）
 
 > **这是基于开源项目的社区二次开发版，不是官方原版。**
 > 上游项目：[rhythmcache/Dioxamine](https://github.com/rhythmcache/Dioxamine)（Apache-2.0）。
@@ -7,6 +7,7 @@
 
 当前版本：**v0.0.16**（`versionCode 10016`）
 包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
+中文名：**九头蛇**（英文/项目名仍保留 Dioxamine）。
 
 ## 主要增强
 

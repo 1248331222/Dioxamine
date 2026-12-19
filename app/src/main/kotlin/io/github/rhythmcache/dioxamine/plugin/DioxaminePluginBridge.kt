@@ -1028,7 +1028,7 @@ class DioxaminePluginBridge(
             put("versionName", BuildConfig.VERSION_NAME)
             put("versionCode", BuildConfig.VERSION_CODE)
             put("version", BuildConfig.VERSION_NAME)
-            put("appName", BuildConfig.APP_NAME)
+            put("appName", context.getString(R.string.app_name))
             put("applicationId", BuildConfig.APPLICATION_ID)
         }.toString()
     }
@@ -1045,7 +1045,7 @@ class DioxaminePluginBridge(
                     put("versionName", BuildConfig.VERSION_NAME)
                     put("versionCode", BuildConfig.VERSION_CODE)
                     put("version", BuildConfig.VERSION_NAME)
-                    put("appName", BuildConfig.APP_NAME)
+                    put("appName", context.getString(R.string.app_name))
                     put("applicationId", BuildConfig.APPLICATION_ID)
                 },
             )

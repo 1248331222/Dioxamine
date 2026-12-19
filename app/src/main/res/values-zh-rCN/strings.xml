@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Dioxamine</string>
+    <string name="app_name">九头蛇</string>
 
     <!-- 导航标签 -->
     <string name="tab_adb">ADB</string>
@@ -71,7 +71,7 @@
     <string name="plugin_docs_exported">已导出</string>
     <string name="plugin_docs_loading">正在加载文档…</string>
     <string name="plugin_docs_load_failed">无法加载插件文档：%1$s</string>
-    <string name="plugin_docs_export_file_name">Dioxamine插件开发文档-v%1$s.txt</string>
+    <string name="plugin_docs_export_file_name">九头蛇插件开发文档-v%1$s.txt</string>
     <string name="plugins_submission_prompt">如需提交自己的插件，请参阅</string>
     <string name="plugins_submission_link">插件提交指南</string>
     <string name="plugins_coming_soon">编写自定义插件功能即将推出。</string>
@@ -456,7 +456,7 @@
 
     <!-- 本地 ADB 检测 -->
     <string name="local_adb_detected_title">检测到本地 ADB</string>
-    <string name="local_adb_detected_msg">Dioxamine 检测到本地无线 ADB 在端口 %1$d 上处于活动状态。是否连接到此设备？</string>
+    <string name="local_adb_detected_msg">九头蛇 检测到本地无线 ADB 在端口 %1$d 上处于活动状态。是否连接到此设备？</string>
 
     <!-- 文件管理器补充 -->
     <string name="file_manager_push_file">上传文件</string>
@@ -996,9 +996,9 @@
     <string name="settings_keep_alive_title">后台常驻</string>
     <string name="settings_keep_alive_desc">应用最小化时保持后台服务运行，以维持设备连接</string>
     <string name="notification_channel_keep_alive_name">后台常驻服务</string>
-    <string name="notification_channel_keep_alive_desc">Dioxamine 在后台保持运行时显示的通知</string>
-    <string name="notification_keep_alive_title">Dioxamine 后台常驻</string>
-    <string name="notification_keep_alive_text">Dioxamine 正在后台运行</string>
+    <string name="notification_channel_keep_alive_desc">九头蛇 在后台保持运行时显示的通知</string>
+    <string name="notification_keep_alive_title">九头蛇 后台常驻</string>
+    <string name="notification_keep_alive_text">九头蛇 正在后台运行</string>
     <string name="notification_keep_alive_no_devices">未连接设备 &#8226; 正在后台运行</string>
     <plurals name="notification_adb_devices">
 
