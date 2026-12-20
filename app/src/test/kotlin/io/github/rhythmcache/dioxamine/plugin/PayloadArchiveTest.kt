@@ -151,6 +151,72 @@ class PayloadArchiveTest {
     }
 
     @Test
+    fun singlePartitionRunsOperationsInParallel() {
+        val built = buildLargePartitionPayload()
+        val payload = File(tempDir, "large-payload.bin").apply { writeBytes(built.bytes) }
+        val dest = File(tempDir, "large-parallel-out")
+        val result =
+            PayloadArchive.extract(
+                payload,
+                dest,
+                PayloadExtractOptions(
+                    partitions = listOf("large"),
+                    overwrite = true,
+                    verify = true,
+                    threads = 4,
+                ),
+                ArchiveTaskReporter("large-parallel", {}),
+            )
+        assertEquals(4, result.threads)
+        assertEquals(1, result.files)
+        assertTrue(File(dest, "large.img").readBytes().contentEquals(built.images.getValue("large")))
+    }
+
+    @Test
+    fun singleOperationPartitionStillReportsOneThread() {
+        val built = buildPayload()
+        val payload = File(tempDir, "single-op.bin").apply { writeBytes(built.bytes) }
+        val dest = File(tempDir, "single-op-out")
+        val result =
+            PayloadArchive.extract(
+                payload,
+                dest,
+                PayloadExtractOptions(
+                    partitions = listOf("zstd"),
+                    overwrite = true,
+                    verify = true,
+                    threads = 4,
+                ),
+                ArchiveTaskReporter("single-op", {}),
+            )
+        assertEquals(1, result.threads)
+        assertTrue(File(dest, "zstd.img").readBytes().contentEquals(built.images.getValue("zstd")))
+    }
+
+    @Test
+    fun parallelOperationFailureLeavesNoFinalFile() {
+        val built = buildLargePartitionPayload(badDataHashFor = "large")
+        val payload = File(tempDir, "large-bad-data.bin").apply { writeBytes(built.bytes) }
+        val dest = File(tempDir, "large-bad-data-out")
+        val error =
+            expectThrows<ArchiveOperationException> {
+                PayloadArchive.extract(
+                    payload,
+                    dest,
+                    PayloadExtractOptions(
+                        partitions = listOf("large"),
+                        overwrite = true,
+                        verify = true,
+                        threads = 4,
+                    ),
+                    ArchiveTaskReporter("large-bad-data", {}),
+                )
+            }
+        assertEquals(ArchiveErrorCodes.HASH_MISMATCH, error.code)
+        assertFalse(File(dest, "large.img").exists())
+    }
+
+    @Test
     fun compressedZipEntryFallsBackToSequentialExtraction() {
         val built = buildPayload()
         val zip = File(tempDir, "deflated-ota.zip")
@@ -323,6 +389,25 @@ class PayloadArchiveTest {
                 listOf(OpSpec(4, null, listOf(0L to 1L))),
             )
         }
+        return builder.build()
+    }
+
+    private fun buildLargePartitionPayload(badDataHashFor: String? = null): BuiltPayload {
+        val builder = TestPayloadBuilder(blockSize, 0, badDataHashFor, null)
+        val count = 8
+        val blocksPerOperation = 64
+        val ops =
+            (0 until count).map { index ->
+                OpSpec(
+                    type = if (index % 2 == 0) 0 else 14,
+                    data = pattern(blocksPerOperation, 0x90 + index),
+                    extents =
+                        listOf(
+                            ((count - 1 - index) * blocksPerOperation).toLong() to blocksPerOperation.toLong(),
+                        ),
+                )
+            }
+        builder.addPartition("large", ops)
         return builder.build()
     }
 

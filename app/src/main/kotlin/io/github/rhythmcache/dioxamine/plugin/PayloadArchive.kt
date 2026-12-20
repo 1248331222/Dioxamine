@@ -11,8 +11,11 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -205,7 +208,8 @@ internal object PayloadArchive {
                 }
             val toWrite = selected.filterNot { it.name in skipped }
             val totalBytes = toWrite.sumOf { it.effectiveSize(parsed.manifest.blockSize) }
-            val threads = ArchiveConcurrency.resolve(options.threads, toWrite.size)
+            val jobs = maxOf(1, toWrite.sumOf { it.operations.size })
+            val threads = ArchiveConcurrency.resolve(options.threads, jobs)
             reporter.report("checking", current = 0L, total = totalBytes, message = "Checking payload", force = true)
             if (toWrite.isEmpty()) {
                 reporter.report("done", current = 0L, total = 0L, message = "Done", force = true)
@@ -226,10 +230,6 @@ internal object PayloadArchive {
             var written = 0L
             if (parallelAccess != null && effectiveThreads > 1) {
                 written = extractParallel(parsed, toWrite, temps, parallelAccess, reporter, totalBytes, effectiveThreads, options.verify)
-                toWrite.forEach { partition ->
-                    val raf = RandomAccessFile(temps.getValue(partition.name), "rw")
-                    rafs[partition.name] = raf
-                }
             } else {
                 toWrite.forEach { partition ->
                     val raf = RandomAccessFile(temps.getValue(partition.name), "rw")
@@ -404,105 +404,188 @@ internal object PayloadArchive {
         threads: Int,
         verify: Boolean,
     ): Long {
-        val written = AtomicLong(0L)
-        val executor = Executors.newFixedThreadPool(threads)
-        val futures =
-            partitions.map { partition ->
-                executor.submit(
-                    Callable {
-                        reporter.checkCancelled()
-                        RandomAccessFile(access.file, "r").use { dataRaf ->
-                            RandomAccessFile(temps.getValue(partition.name), "rw").use { outputRaf ->
-                                outputRaf.setLength(partition.effectiveSize(parsed.manifest.blockSize))
-                                partition.operations.forEach { op ->
-                                    reporter.checkCancelled()
-                                    if (op.type == PayloadOperationType.ZERO || op.type == PayloadOperationType.DISCARD) {
-                                        val output = ExtentOutputStream(outputRaf, parsed.manifest.blockSize, op.dstExtents)
-                                        val expected = op.outputBytes(parsed.manifest.blockSize)
-                                        writeZerosAtomic(output, expected, reporter, partition.name, written, totalBytes)
-                                        if (output.written != expected) {
-                                            throw ArchiveOperationException(
-                                                ArchiveErrorCodes.INVALID_PAYLOAD,
-                                                "zero operation output size mismatch for ${partition.name}",
-                                            )
-                                        }
-                                    } else if (op.type.isDataOperation) {
-                                        val dataOffset =
-                                            op.dataOffset
-                                                ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation missing data_offset")
-                                        val dataLength =
-                                            op.dataLength
-                                                ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation missing data_length")
-                                        if (access.dataBaseOffset > Long.MAX_VALUE - dataOffset || dataLength > Long.MAX_VALUE - access.dataBaseOffset - dataOffset) {
-                                            throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation data offset overflow in ${partition.name}")
-                                        }
-                                        dataRaf.seek(access.dataBaseOffset + dataOffset)
-                                        val bounded = BoundedDigestInputStream(RandomAccessFileInputStream(dataRaf), dataLength)
-                                        val output = ExtentOutputStream(outputRaf, parsed.manifest.blockSize, op.dstExtents)
-                                        val expectedOutput = op.outputBytes(parsed.manifest.blockSize)
-                                        if (expectedOutput == 0L && dataLength == 0L) {
-                                            bounded.drain()
-                                        } else {
-                                            val decoder = openDecoder(op.type, bounded)
-                                            try {
-                                                copyWithProgressAtomic(
-                                                    input = decoder,
-                                                    output = output,
-                                                    reporter = reporter,
-                                                    partition = partition.name,
-                                                    written = written,
-                                                    total = totalBytes,
-                                                )
-                                            } finally {
-                                                bounded.drain()
-                                                runCatching { decoder.close() }
-                                            }
-                                        }
-                                        if (output.written != expectedOutput) {
-                                            throw ArchiveOperationException(
-                                                ArchiveErrorCodes.INVALID_PAYLOAD,
-                                                "operation output size mismatch for ${partition.name}: ${output.written} != $expectedOutput",
-                                            )
-                                        }
-                                        if (verify && op.dataSha256 != null) {
-                                            val actual = bounded.digestHex()
-                                            if (!actual.equals(op.dataSha256, ignoreCase = true)) {
-                                                throw ArchiveOperationException(
-                                                    ArchiveErrorCodes.HASH_MISMATCH,
-                                                    "data SHA-256 mismatch in ${partition.name}",
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
+        val blockSize = parsed.manifest.blockSize
+        val operations = mutableListOf<ParallelOperation>()
+        partitions.forEach { partition ->
+            val temp = temps.getValue(partition.name)
+            RandomAccessFile(temp, "rw").use { it.setLength(partition.effectiveSize(blockSize)) }
+            partition.operations.forEach { operation ->
+                operations +=
+                    ParallelOperation(
+                        partition = partition.name,
+                        operation = operation,
+                        expectedOutput = operation.outputBytes(blockSize),
+                    )
             }
+        }
+        if (operations.isEmpty()) return 0L
+        val written = AtomicLong(0L)
+        val sourceChannel =
+            try {
+                FileChannel.open(access.file.toPath(), StandardOpenOption.READ)
+            } catch (e: IOException) {
+                throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, e.message ?: "Cannot open payload source")
+            }
+        val outputChannels = mutableMapOf<String, FileChannel>()
         try {
-            futures.forEach { future ->
-                try {
-                    future.get()
-                } catch (e: ExecutionException) {
-                    futures.forEach { it.cancel(true) }
-                    val cause = e.cause
-                    when (cause) {
-                        is ArchiveOperationException -> throw cause
-                        is IOException -> throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, cause.message ?: "payload extraction failed")
-                        else -> throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, cause?.message ?: "payload extraction failed")
+            partitions.forEach { partition ->
+                outputChannels[partition.name] =
+                    try {
+                        FileChannel.open(temps.getValue(partition.name).toPath(), StandardOpenOption.WRITE)
+                    } catch (e: IOException) {
+                        throw ArchiveOperationException(
+                            ArchiveErrorCodes.IO_ERROR,
+                            e.message ?: "Cannot open output partition ${partition.name}",
+                        )
                     }
-                } catch (e: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw ArchiveCancelledException()
+            }
+            val ordered = operations.sortedByDescending { it.expectedOutput }
+            val executor = Executors.newFixedThreadPool(minOf(threads, ordered.size))
+            val completion = ExecutorCompletionService<Unit>(executor)
+            val futures =
+                ordered.map { task ->
+                    completion.submit(
+                        Callable {
+                            reporter.checkCancelled()
+                            if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+                            executeParallelOperation(
+                                task = task,
+                                blockSize = blockSize,
+                                access = access,
+                                sourceChannel = sourceChannel,
+                                outputChannel = outputChannels.getValue(task.partition),
+                                reporter = reporter,
+                                written = written,
+                                total = totalBytes,
+                                verify = verify,
+                            )
+                        },
+                    )
                 }
+            try {
+                repeat(ordered.size) {
+                    try {
+                        completion.take().get()
+                    } catch (e: ExecutionException) {
+                        futures.forEach { it.cancel(true) }
+                        val cause = e.cause
+                        when (cause) {
+                            is ArchiveOperationException -> throw cause
+                            is IOException -> throw ArchiveOperationException(
+                                ArchiveErrorCodes.IO_ERROR,
+                                cause.message ?: "payload extraction failed",
+                            )
+                            else -> throw ArchiveOperationException(
+                                ArchiveErrorCodes.IO_ERROR,
+                                cause?.message ?: "payload extraction failed",
+                            )
+                        }
+                    } catch (e: InterruptedException) {
+                        futures.forEach { it.cancel(true) }
+                        Thread.currentThread().interrupt()
+                        throw ArchiveCancelledException()
+                    }
+                }
+            } finally {
+                executor.shutdownNow()
+                runCatching { executor.awaitTermination(5, TimeUnit.SECONDS) }
             }
         } finally {
-            executor.shutdownNow()
-            runCatching { executor.awaitTermination(5, TimeUnit.SECONDS) }
+            outputChannels.values.forEach { runCatching { it.close() } }
+            runCatching { sourceChannel.close() }
         }
         return written.get()
     }
+
+    private fun executeParallelOperation(
+        task: ParallelOperation,
+        blockSize: Int,
+        access: PayloadFileDataAccess,
+        sourceChannel: FileChannel,
+        outputChannel: FileChannel,
+        reporter: ArchiveTaskReporter,
+        written: AtomicLong,
+        total: Long,
+        verify: Boolean,
+    ) {
+        val partition = task.partition
+        val operation = task.operation
+        reporter.checkCancelled()
+        if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+        when {
+            operation.type == PayloadOperationType.ZERO || operation.type == PayloadOperationType.DISCARD -> {
+                val output = channelExtentOutputStream(blockSize, operation.dstExtents, outputChannel)
+                writeZerosAtomic(output, task.expectedOutput, reporter, partition, written, total)
+                if (output.written != task.expectedOutput) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_PAYLOAD,
+                        "zero operation output size mismatch for $partition",
+                    )
+                }
+            }
+            operation.type.isDataOperation -> {
+                val dataOffset =
+                    operation.dataOffset
+                        ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation missing data_offset")
+                val dataLength =
+                    operation.dataLength
+                        ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation missing data_length")
+                if (access.dataBaseOffset > Long.MAX_VALUE - dataOffset ||
+                    dataLength > Long.MAX_VALUE - access.dataBaseOffset - dataOffset
+                ) {
+                    throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation data offset overflow in $partition")
+                }
+                val bounded =
+                    BoundedDigestInputStream(
+                        PositionalChannelInputStream(sourceChannel, access.dataBaseOffset + dataOffset),
+                        dataLength,
+                    )
+                val output = channelExtentOutputStream(blockSize, operation.dstExtents, outputChannel)
+                if (task.expectedOutput == 0L && dataLength == 0L) {
+                    bounded.drain()
+                } else {
+                    val decoder = openDecoder(operation.type, bounded)
+                    try {
+                        copyWithProgressAtomic(
+                            input = decoder,
+                            output = output,
+                            reporter = reporter,
+                            partition = partition,
+                            written = written,
+                            total = total,
+                        )
+                    } finally {
+                        bounded.drain()
+                        runCatching { decoder.close() }
+                    }
+                }
+                if (output.written != task.expectedOutput) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_PAYLOAD,
+                        "operation output size mismatch for $partition: ${output.written} != ${task.expectedOutput}",
+                    )
+                }
+                if (verify && operation.dataSha256 != null) {
+                    val actual = bounded.digestHex()
+                    if (!actual.equals(operation.dataSha256, ignoreCase = true)) {
+                        throw ArchiveOperationException(
+                            ArchiveErrorCodes.HASH_MISMATCH,
+                            "data SHA-256 mismatch in $partition",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun channelExtentOutputStream(
+        blockSize: Int,
+        extents: List<PayloadExtent>,
+        channel: FileChannel,
+    ): ExtentOutputStream =
+        ExtentOutputStream(blockSize, extents) { position, data, offset, length ->
+            writeChannelFully(channel, position, data, offset, length)
+        }
 
     private fun copyWithProgressAtomic(
         input: InputStream,
@@ -515,6 +598,7 @@ internal object PayloadArchive {
         val buffer = ByteArray(COPY_BUFFER)
         while (true) {
             reporter.checkCancelled()
+            if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
             val read = input.read(buffer)
             if (read < 0) break
             if (read == 0) continue
@@ -543,6 +627,7 @@ internal object PayloadArchive {
         var remaining = bytes
         while (remaining > 0L) {
             reporter.checkCancelled()
+            if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
             val n = minOf(remaining, zero.size.toLong()).toInt()
             output.write(zero, 0, n)
             remaining -= n
@@ -567,6 +652,53 @@ internal object PayloadArchive {
             off: Int,
             len: Int,
         ): Int = source.read(b, off, len)
+    }
+
+    private class PositionalChannelInputStream(
+        private val channel: FileChannel,
+        private var position: Long,
+    ) : InputStream() {
+        override fun read(): Int {
+            val buffer = ByteArray(1)
+            return if (read(buffer, 0, 1) < 0) -1 else buffer[0].toInt() and 0xFF
+        }
+
+        override fun read(
+            b: ByteArray,
+            off: Int,
+            len: Int,
+        ): Int {
+            if (len == 0) return 0
+            while (true) {
+                val buffer = ByteBuffer.wrap(b, off, len)
+                val read = channel.read(buffer, position)
+                if (read < 0) return -1
+                if (read > 0) {
+                    position += read
+                    return read
+                }
+                if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+            }
+        }
+    }
+
+    private fun writeChannelFully(
+        channel: FileChannel,
+        position: Long,
+        data: ByteArray,
+        offset: Int,
+        length: Int,
+    ) {
+        var current = position
+        var sourceOffset = offset
+        var remaining = length
+        while (remaining > 0) {
+            val written = channel.write(ByteBuffer.wrap(data, sourceOffset, remaining), current)
+            if (written <= 0) throw IOException("Cannot write output during payload extraction")
+            current += written.toLong()
+            sourceOffset += written
+            remaining -= written
+        }
     }
 
     private fun parse(source: PayloadSource): ParsedPayload {
@@ -837,6 +969,12 @@ internal object PayloadArchive {
         val expectedOutput: Long,
     )
 
+    private data class ParallelOperation(
+        val partition: String,
+        val operation: PayloadOperation,
+        val expectedOutput: Long,
+    )
+
     private class BoundedDigestInputStream(
         private val input: InputStream,
         private var remaining: Long,
@@ -883,10 +1021,23 @@ internal object PayloadArchive {
     }
 
     private class ExtentOutputStream(
-        private val raf: RandomAccessFile,
         private val blockSize: Int,
         private val extents: List<PayloadExtent>,
+        private val writeAt: (Long, ByteArray, Int, Int) -> Unit,
     ) : OutputStream() {
+        constructor(
+            raf: RandomAccessFile,
+            blockSize: Int,
+            extents: List<PayloadExtent>,
+        ) : this(
+            blockSize,
+            extents,
+            { position, data, offset, length ->
+                raf.seek(position)
+                raf.write(data, offset, length)
+            },
+        )
+
         private var extentIndex = 0
         private var offsetInExtent = 0L
         var written: Long = 0L
@@ -915,8 +1066,7 @@ internal object PayloadArchive {
                 val extentSize = extent.numBlocks * blockSize.toLong()
                 val available = extentSize - offsetInExtent
                 val take = minOf(remaining.toLong(), available).toInt()
-                raf.seek(extent.startBlock * blockSize.toLong() + offsetInExtent)
-                raf.write(b, offset, take)
+                writeAt(extent.startBlock * blockSize.toLong() + offsetInExtent, b, offset, take)
                 offset += take
                 remaining -= take
                 offsetInExtent += take

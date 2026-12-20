@@ -1,0 +1,7 @@
+v0.0.21
+
+- payloadExtract 并发单位从分区改为 operation：单个大分区的多个 operation 默认最多 4 线程并行，只有一个 operation 时仍为单线程。
+- 直接 payload.bin / ZIP 内 STORED payload 使用 FileChannel 位置读写，多个 operation 可同时写同一临时分区的非重叠 extent；按 operation 输出大小从大到小调度。
+- 结果 threads 返回实际并发上限；压缩 ZIP entry 回退顺序解压，数据哈希、分区哈希、进度、取消和 .part 清理语义不变。
+- 限制：单个 operation 的压缩流不能拆分；最终整分区 SHA-256 仍逐分区串行。
+- 版本号 0.0.21/10021；固定 release 签名不变，v0.0.20 可直接覆盖升级。

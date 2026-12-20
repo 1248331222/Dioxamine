@@ -1,11 +1,11 @@
-Dioxamine 增强版插件开发文档（v0.0.20 完整版）
+Dioxamine 增强版插件开发文档（v0.0.21 完整版）
 
-适用版本：Dioxamine 增强版 v0.0.20
+适用版本：Dioxamine 增强版 v0.0.21
 
 项目 | 值
 包名 | io.github.rhythmcache.dioxamine.enhanced
-versionName | 0.0.20
-versionCode | 10020
+versionName | 0.0.21
+versionCode | 10021
 签名 | 固定 release（与官方版签名不同，不能互相覆盖）
 权限声明 | 分组仍为 adb / common / fastboot；common: ["wireless"] 自 v0.0.8 起可用
 
@@ -20,7 +20,7 @@ inputMethod: "notification"。Android 设置页默认隐藏第三方悬浮窗，
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：插件自更新 API dioxamine.plugin.*（getInfo/checkUpdate/
 installUpdate/cancelUpdate，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 --disable-verity/--disable-verification 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA payload.bin 原生解析/提取与 super.img 打包；v0.0.18 新增原生 archive.zipPack，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 --disable-verity/--disable-verification 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA payload.bin 原生解析/提取与 super.img 打包；v0.0.18 新增原生 archive.zipPack，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -64,10 +64,10 @@ const caps = await dioxamine.getHostCapabilities();
 
 1.1 与官方版的差异
 
-项目 | 官方版 | 增强版 v0.0.20
+项目 | 官方版 | 增强版 v0.0.21
 包名 | io.github.rhythmcache.dioxamine | io.github.rhythmcache.dioxamine.enhanced
-versionName | 0.0.6 | 0.0.20
-versionCode | 10006 | 10020
+versionName | 0.0.6 | 0.0.21
+versionCode | 10006 | 10021
 签名 | release | release（不同 keystore）
 插件数据 | 独立 | 独立，不迁移
 
@@ -131,7 +131,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10020,
+  "minAppVersionCode": 10021,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -401,8 +401,8 @@ UNSUPPORTED_PAYLOAD。
 支持的操作：REPLACE（无压缩）、REPLACE_BZ（bzip2）、REPLACE_XZ（XZ）、
 ZSTD、ZERO、DISCARD。一个 operation 可以覆盖多个 dst_extents；数据按
 extent 顺序流式解压并写入对应位置。data_sha256_hash 校验压缩数据块，
-new_partition_info.hash 校验完整分区；verify: false 可跳过这两类哈希，
-但会降低可靠性。
+new_partition_info.hash 校验完整分区；verify: false 会跳过这两类比对
+（仍会计算用于结果返回的 SHA-256），但会降低可靠性。
 
 payloadInspect 返回：
 
@@ -435,6 +435,7 @@ payloadExtract 返回：
     { name: "boot", path: "/sdcard/Download/ota-out/boot.img", size: 67108864, sha256: "…" }
   ],
   skipped: [],
+  threads: 4,                      // 实际使用线程数
   warnings: []
 }
 
@@ -444,6 +445,7 @@ payloadExtract 选项：
   partitions: ["boot", "vendor_boot"], // 省略或空数组表示全部
   overwrite: true,                     // 默认 true；false 时已存在的输出记入 skipped
   verify: true,                        // 默认 true
+  threads: 0,                          // 默认 0=自动，最多 4；按 operation 并行
   taskId: "extract-boot",              // 可选；不传由宿主生成
   onProgress: p => {}                  // 任务进度，见 8.7
 }
@@ -451,6 +453,12 @@ payloadExtract 选项：
 输出文件为 <destPath>/<分区名>.img；目标目录不存在时会创建。写入先落到
 .part 临时文件，全部成功后才重命名为最终文件；失败或取消会清理临时文件。
 partitions 里出现不存在的分区名时抛 INVALID_ARGUMENT。
+
+v0.0.21 起并发单位为 operation：单个大分区内的多个 operation 也会在最多 4 个线程
+间并行。threads 为 0 时自动选择（不超过 4），为 1–4 时作为上限；结果中的
+threads 是实际使用的线程数。只有直接 payload.bin 或 ZIP 内 STORED payload
+支持随机访问并行；压缩 ZIP entry 自动回退单线程。单个 operation 的压缩流无法拆分，
+最终整分区 SHA-256 仍逐分区串行校验。
 
 8.6 super.img 打包：superPack
 
@@ -638,18 +646,27 @@ PERMISSION_DENIED、IO_ERROR、CANCELLED。
 
 8.10 v0.0.19 的性能优化
 
-• payloadExtract：默认自动按分区并行解压（最多 4 线程）。threads 可选 0（自动）或 1–4；结果为 threads 实际使用值。直接读取 payload.bin 或 ZIP 中 STORED 的 payload.bin 时启用并行；压缩 ZIP entry 自动回退顺序解压。 分区选择、哈希校验、进度、取消和 .part 清理语义不变。
+• payloadExtract：默认自动并行解压（最多 4 线程）。v0.0.19 按分区并行； v0.0.21 进一步按 operation 并行，单个大分区内的多个 operation 也能用满线程 （只有一个 operation 时仍为 1）。threads 可选 0（自动）或 1–4；结果为 threads 实际使用值。直接读取 payload.bin 或 ZIP 中 STORED 的 payload.bin 时启用并行；压缩 ZIP entry 自动回退顺序解压。分区选择、哈希校验、进度、取消和 .part 清理语义不变。
 • zipPack：多文件 deflate 默认自动并行压缩（最多 4 线程），按文件写入临时 压缩数据后按原顺序组装标准 ZIP，支持 ZIP64/UTF-8/CRC；store 和单文件仍走 顺序路径。默认 level 从 6 改为 1，速度优先；需要更小体积显式传 level: 6 等。
 • 两个接口的 threads: 0 表示自动；非法值（负数或大于 4）抛 INVALID_ARGUMENT。 结果增加 threads 字段；getHostCapabilities().archive 声明 zipThreads、 payloadThreads 和 zipDefaultLevel: 1。
 
-8.11 v0.0.20 的 super 校验修复
+8.11 v0.0.21 的 payload 大分区并行
+
+• 并发调度单位从分区改为 operation：同一分区内互不重叠的 operation 最多 4 个并行。
+• 直接 payload.bin / ZIP STORED 使用共享 FileChannel 的位置读取与位置写入； 多个 operation 可同时写同一 .part 临时分区的不同 extent。
+• operation 按输出大小从大到小优先提交，减少最后一个大 operation 拖尾。
+• threads 返回实际并发上限：单分区有多个 operation 时可大于 1，只有一个 operation 或压缩 ZIP entry 回退时为 1。非法值仍抛 INVALID_ARGUMENT。
+• 限制：单个 operation 内部的压缩流不能拆分；最终整分区 SHA-256 仍逐分区串行 计算。若尾部主要卡在 verifying，需要后续版本再做校验流水线。
+• 输出到 /sdcard 等共享存储时仍受 FUSE 与存储带宽限制，实际速度可能低于 CPU 并行上限。
+
+8.12 v0.0.20 的 super 校验修复
 
 • 修复 SparseRawAccess.readRaw 在 chunk 内非起始块读取时缺少 (block - chunk.rawStartBlock) * 4096 偏移的问题；同时修正跨 chunk 的可用长度。
 • superPack 的 verify: true 现在可正确校验大于 1 MiB 的分区镜像，不再误报 INVALID_SUPER: Data mismatch for <partition>_a。
 • 新增回归测试：1 MiB + 512 字节镜像在 verify: true 下打包并逐字节回读校验。
 • 插件侧无需修改参数；verify: false 仍可用于临时绕过，但宿主修复后建议保持 verify: true。宿主错误对象包含 code 与详细 message，插件日志应展示 err.message，避免把 INVALID_SUPER 统一翻译成“super 参数无效”。
 
-8.12 v0.0.18 的“创意工坊”界面更名
+8.13 v0.0.18 的“创意工坊”界面更名
 
 v0.0.18 将底部 tab 和用户可见的插件模块文案更名为 创意工坊：
 
@@ -877,8 +894,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 await dioxamine.getHostCapabilities()：
 
 {
-  "appVersionCode": 10020,
-  "appVersionName": "0.0.20",
+  "appVersionCode": 10021,
+  "appVersionName": "0.0.21",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1567,7 +1584,7 @@ updateJson 示例：
 • archive.extract 不创建符号链接/硬链接。
 • WebView 禁止远程脚本、图片、fetch；所有联网走 Bridge。
 • 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-• v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.20 沿用同一固定 release 签名，可从 v0.0.19 正常覆盖升级。
+• v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.21 沿用同一固定 release 签名，可从 v0.0.20 正常覆盖升级。
 • OEM 对 Android/data、Android/obb 可能还有额外限制。
 • 错误码与能力字段以 getHostCapabilities() 与实际运行环境为准。
 
