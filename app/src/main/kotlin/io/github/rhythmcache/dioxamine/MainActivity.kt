@@ -49,7 +49,7 @@ enum class Tab(@StringRes val labelRes: Int, val icon: androidx.compose.ui.graph
     ADB(R.string.tab_adb, Icons.Filled.PhoneAndroid),
     SCRCPY(R.string.tab_scrcpy, Icons.AutoMirrored.Filled.ScreenShare),
     FASTBOOT(R.string.tab_fastboot, Icons.Filled.Bolt),
-    PLUGINS(R.string.tab_plugins, Icons.Filled.Extension),
+    PLUGINS(R.string.tab_plugins, CreativeWorkshopIcon),
     SETTINGS(R.string.tab_settings, Icons.Filled.Settings)
 }
 

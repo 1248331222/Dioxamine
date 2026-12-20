@@ -1,0 +1,9 @@
+v0.0.18
+
+- 新增宿主原生 archive.zipPack：流式 ZIP 打包，支持 store/deflate、level 1–9、ZIP64、UTF-8 文件名、递归目录、空文件/空目录和条目筛选。
+- zipPack 仅允许源目录内相对路径，拒绝越界与输出在源目录内；符号链接跳过并 warning；.part 临时文件，失败/取消清理；overwrite=false 时目标存在报 OUTPUT_EXISTS。
+- 复用 archive 任务进度和取消：新增 entry、entriesDone、entriesTotal；进度约 200ms 节流；archive.cancel(taskId?) 支持取消单个或全部活跃任务。
+- getHostCapabilities().archive 增加 zipPack、zipCompression、zipLevels。
+- 底部 tab 改为“创意”图标 + “工坊”文字，整体创意工坊；插件页、设置、权限、安装/更新/卸载等用户可见文案同步更名，8 种语言一起更新。
+- 内部 plugin.json、权限 key、dioxamine.* API、Tab.PLUGINS 和插件运行器保持兼容；不修改内置天树刷机插件。
+- 版本号 0.0.18/10018；固定 release 签名不变，v0.0.17 可直接覆盖升级。

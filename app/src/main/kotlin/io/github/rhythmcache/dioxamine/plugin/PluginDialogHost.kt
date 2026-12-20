@@ -2,7 +2,6 @@ package io.github.rhythmcache.dioxamine.plugin
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -13,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.rhythmcache.dioxamine.R
+import io.github.rhythmcache.dioxamine.core.CreativeWorkshopIcon
 
 @Composable
 fun PluginDialogHost(gate: PluginDialogGate) {
@@ -28,7 +28,7 @@ fun PluginDialogHost(gate: PluginDialogGate) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Extension,
+                            imageVector = CreativeWorkshopIcon,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),

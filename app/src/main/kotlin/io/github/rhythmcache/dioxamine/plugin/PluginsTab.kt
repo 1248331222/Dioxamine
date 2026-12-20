@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -60,6 +59,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import io.github.rhythmcache.dioxamine.BuildConfig
 import io.github.rhythmcache.dioxamine.R
+import io.github.rhythmcache.dioxamine.core.CreativeWorkshopIcon
 import io.github.rhythmcache.dioxamine.core.formatFileSize
 import kotlinx.coroutines.launch
 import java.io.File
@@ -68,7 +68,7 @@ enum class PluginTopTab(
     @StringRes val labelRes: Int,
     val icon: ImageVector,
 ) {
-    INSTALLED(R.string.plugins_tab_installed, Icons.Filled.Extension),
+    INSTALLED(R.string.plugins_tab_installed, CreativeWorkshopIcon),
     BROWSE(R.string.plugins_tab_browse, Icons.Filled.Search),
 }
 
@@ -237,7 +237,7 @@ fun PluginsTab(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Extension,
+                    imageVector = CreativeWorkshopIcon,
                     contentDescription = null,
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.primary,
@@ -356,7 +356,7 @@ fun PluginsTab(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Filled.Extension,
+                                                imageVector = CreativeWorkshopIcon,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.size(28.dp),
@@ -796,7 +796,7 @@ fun PluginsTab(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Filled.Extension,
+                                    imageVector = CreativeWorkshopIcon,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(24.dp),
@@ -1450,7 +1450,7 @@ private fun PluginOnlineTile(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Extension,
+                        imageVector = CreativeWorkshopIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(26.dp),
@@ -1597,7 +1597,7 @@ private fun PluginOnlineDetailDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Extension,
+                            imageVector = CreativeWorkshopIcon,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(26.dp),

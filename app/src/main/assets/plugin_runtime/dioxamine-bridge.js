@@ -669,6 +669,21 @@
             },
             cancel: function(taskId) {
                 return callNative('archiveCancel', taskId || '');
+            },
+            zipPack: function(sourceDir, destPath, options) {
+                options = options || {};
+                var payload = {
+                    entries: options.entries || [],
+                    compression: options.compression || 'deflate',
+                    level: options.level == null ? 6 : options.level,
+                    overwrite: options.overwrite !== false
+                };
+                if (options.taskId != null && options.taskId !== '') payload.taskId = options.taskId;
+                return callNativeWithProgress(
+                    'archiveZipPack',
+                    [sourceDir, destPath, JSON.stringify(payload)],
+                    options.onProgress
+                );
             }
         },
         requestFilePicker: function(mode) { return callNative('requestFilePicker', mode); },

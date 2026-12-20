@@ -14,6 +14,9 @@ internal data class ArchiveTaskProgress(
     val total: Long = 0L,
     val percent: Int = 0,
     val message: String = "",
+    val entry: String = "",
+    val entriesDone: Int = 0,
+    val entriesTotal: Int = 0,
 )
 
 internal object ArchiveErrorCodes {
@@ -24,6 +27,8 @@ internal object ArchiveErrorCodes {
     const val OUTPUT_EXISTS = "OUTPUT_EXISTS"
     const val INVALID_ARGUMENT = "INVALID_ARGUMENT"
     const val CANCELLED = "CANCELLED"
+    const val FILE_NOT_FOUND = "FILE_NOT_FOUND"
+    const val IO_ERROR = "IO_ERROR"
 }
 
 internal open class ArchiveOperationException(
@@ -65,6 +70,9 @@ internal class ArchiveTaskReporter(
         total: Long = 0L,
         message: String = "",
         force: Boolean = false,
+        entry: String = "",
+        entriesDone: Int = 0,
+        entriesTotal: Int = 0,
     ) {
         val percent =
             if (total > 0L) {
@@ -81,6 +89,9 @@ internal class ArchiveTaskReporter(
                 total = total.coerceAtLeast(0L),
                 percent = percent,
                 message = message,
+                entry = entry,
+                entriesDone = entriesDone,
+                entriesTotal = entriesTotal,
             )
         val now = System.nanoTime()
         synchronized(lock) {

@@ -1885,6 +1885,9 @@ class DioxaminePluginBridge(
                 put("total", progress.total)
                 put("percent", progress.percent)
                 put("message", progress.message)
+                put("entry", progress.entry)
+                put("entriesDone", progress.entriesDone)
+                put("entriesTotal", progress.entriesTotal)
             }.toString()
         val encodedId = Json.encodeToString(String.serializer(), callbackId)
         val encodedPayload = Json.encodeToString(String.serializer(), payload)
@@ -2343,6 +2346,73 @@ class DioxaminePluginBridge(
                 resolve(callbackId, buildJsonObject { put("cancelled", cancelled) })
             } catch (e: Exception) {
                 rejectArchiveError(callbackId, e)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun archiveZipPack(sourceDir: String, destPath: String, optionsJson: String, callbackId: String) {
+        val options =
+            try {
+                JSONObject(optionsJson.ifBlank { "{}" })
+            } catch (e: JSONException) {
+                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
+                return
+            }
+        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
+        val reporter = registerArchiveTask(taskId, callbackId)
+        if (reporter == null) {
+            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                val source = PluginStorage.resolve(context, sourceDir)
+                if (!source.isDirectory) {
+                    throw FileNotFoundException("Source directory does not exist: ${source.absolutePath}")
+                }
+                val dest = PluginStorage.resolve(context, destPath)
+                if ((!isAppSandboxPath(source) || !isAppSandboxPath(dest)) &&
+                    !requirePermission(PluginPermission.STORAGE, callbackId)
+                ) {
+                    return@launch
+                }
+                val entries = mutableListOf<String>()
+                options.optJSONArray("entries")?.let { array ->
+                    for (i in 0 until array.length()) {
+                        array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { entries += it }
+                    }
+                }
+                val result =
+                    ZipPacker.pack(
+                        ZipPackOptions(
+                            sourceDir = source,
+                            destFile = dest,
+                            entries = entries,
+                            compression = options.optString("compression", "deflate"),
+                            level = options.optInt("level", 6),
+                            overwrite = options.optBoolean("overwrite", true),
+                        ),
+                        reporter,
+                    )
+                resolve(
+                    callbackId,
+                    buildJsonObject {
+                        put("taskId", taskId)
+                        put("path", result.path)
+                        put("size", result.size)
+                        put("entries", result.entries)
+                        put("bytes", result.bytes)
+                        put("compression", result.compression)
+                        put("level", result.level)
+                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+                    },
+                )
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            } finally {
+                archiveTasks.remove(taskId, reporter)
             }
         }
     }
@@ -3139,6 +3209,20 @@ class DioxaminePluginBridge(
                                 put("payloadExtract", true)
                                 put("superPack", true)
                                 put("cancel", true)
+                                put("zipPack", true)
+                                put(
+                                    "zipCompression",
+                                    buildJsonArray {
+                                        add("store")
+                                        add("deflate")
+                                    },
+                                )
+                                put(
+                                    "zipLevels",
+                                    buildJsonArray {
+                                        for (level in 1..9) add(level)
+                                    },
+                                )
                                 put(
                                     "payloadCompression",
                                     buildJsonArray {

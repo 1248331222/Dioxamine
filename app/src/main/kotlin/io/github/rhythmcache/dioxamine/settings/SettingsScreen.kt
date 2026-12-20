@@ -23,7 +23,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Info
@@ -51,6 +50,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import io.github.rhythmcache.dioxamine.BuildConfig
 import io.github.rhythmcache.dioxamine.R
+import io.github.rhythmcache.dioxamine.core.CreativeWorkshopIcon
 import io.github.rhythmcache.dioxamine.adb.AdbViewModel
 import io.github.rhythmcache.dioxamine.core.AppLogger
 import io.github.rhythmcache.dioxamine.core.AppReleaseInfo
@@ -714,7 +714,7 @@ fun SettingsScreen(vm: AdbViewModel) {
         ExpandableSettingsCard(
             title = stringResource(R.string.settings_plugins_title),
             subtitle = stringResource(R.string.settings_plugins_desc),
-            icon = Icons.Filled.Extension,
+            icon = CreativeWorkshopIcon,
             expanded = pluginExpanded,
             onToggle = { pluginExpanded = !pluginExpanded }
         ) {
