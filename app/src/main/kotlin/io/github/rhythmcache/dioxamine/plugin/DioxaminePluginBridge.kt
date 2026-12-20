@@ -59,17 +59,21 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 private data class DialogRequestPayload(
@@ -121,6 +125,7 @@ class DioxaminePluginBridge(
     private val selfUpdateLock = Any()
     @Volatile private var selfUpdateJob: Job? = null
     private val tempFilesCreated = mutableListOf<File>()
+    private val archiveTasks = ConcurrentHashMap<String, ArchiveTaskReporter>()
 
     val tempFileBridge =
         TempFileBridge(
@@ -134,6 +139,7 @@ class DioxaminePluginBridge(
         )
 
     fun closeAllSessions() {
+        archiveTasks.values.forEach { it.cancel() }
         val sessions =
             synchronized(activeShellSessions) {
                 val list = activeShellSessions.values.toList()
@@ -1850,6 +1856,74 @@ class DioxaminePluginBridge(
     // Archive APIs
     // -----------------------------------------------------------------
 
+    private fun newArchiveTaskId(): String = "archive-${UUID.randomUUID()}"
+
+    private fun registerArchiveTask(
+        taskId: String,
+        callbackId: String,
+    ): ArchiveTaskReporter? {
+        val reporter =
+            ArchiveTaskReporter(
+                taskId = taskId,
+                onProgress = { progress ->
+                    emitArchiveTaskProgress(callbackId, progress)
+                },
+            )
+        return if (archiveTasks.putIfAbsent(taskId, reporter) == null) reporter else null
+    }
+
+    private fun emitArchiveTaskProgress(
+        callbackId: String,
+        progress: ArchiveTaskProgress,
+    ) {
+        val payload =
+            buildJsonObject {
+                put("taskId", progress.taskId)
+                put("phase", progress.phase)
+                put("partition", progress.partition)
+                put("current", progress.current)
+                put("total", progress.total)
+                put("percent", progress.percent)
+                put("message", progress.message)
+            }.toString()
+        val encodedId = Json.encodeToString(String.serializer(), callbackId)
+        val encodedPayload = Json.encodeToString(String.serializer(), payload)
+        evaluateJs("window.__dioxamine_archive_task_progress($encodedId, $encodedPayload)")
+    }
+
+    private fun rejectArchiveError(
+        callbackId: String,
+        error: Exception,
+    ) {
+        when (error) {
+            is ArchiveOperationException -> reject(callbackId, error.code, error.message ?: error.code)
+            is SecurityException -> reject(callbackId, "PERMISSION_DENIED", error.message ?: "Permission denied")
+            is FileNotFoundException -> reject(callbackId, "FILE_NOT_FOUND", error.message ?: "File not found")
+            is JSONException -> reject(callbackId, "INVALID_ARGUMENT", error.message ?: "Invalid options")
+            is CancellationException -> reject(callbackId, "CANCELLED", error.message ?: "Cancelled")
+            is IllegalArgumentException -> reject(callbackId, "INVALID_ARGUMENT", error.message ?: "Invalid argument")
+            is IOException -> reject(callbackId, "IO_ERROR", error.message ?: "IO error")
+            else -> reject(callbackId, "IO_ERROR", error.message ?: error.toString())
+        }
+    }
+
+    private fun payloadPartitionJson(
+        partition: PayloadPartition,
+        blockSize: Int,
+    ): JsonObject =
+        buildJsonObject {
+            put("name", partition.name)
+            put("size", partition.effectiveSize(blockSize))
+            partition.sha256?.let { put("sha256", it) }
+            put("operations", partition.operations.size)
+            put(
+                "compression",
+                buildJsonArray {
+                    partition.compression.forEach { add(it) }
+                },
+            )
+        }
+
     @JavascriptInterface
     fun archiveDetect(path: String, callbackId: String) {
         scope.launch(Dispatchers.IO) {
@@ -2027,6 +2101,248 @@ class DioxaminePluginBridge(
                 )
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun archivePayloadInspect(path: String, optionsJson: String, callbackId: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                val file = PluginStorage.resolve(context, path)
+                if (!file.isFile) {
+                    throw FileNotFoundException("Payload file does not exist: ${file.absolutePath}")
+                }
+                if (!isAppSandboxPath(file) && !requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
+                val inspection = PayloadArchive.inspect(file)
+                resolve(
+                    callbackId,
+                    buildJsonObject {
+                        put("source", inspection.source)
+                        put("payloadPath", inspection.payloadPath)
+                        put("version", inspection.version)
+                        put("isFull", inspection.manifest.isFull)
+                        put("blockSize", inspection.manifest.blockSize)
+                        put(
+                            "partitions",
+                            buildJsonArray {
+                                inspection.manifest.partitions.forEach { partition ->
+                                    add(payloadPartitionJson(partition, inspection.manifest.blockSize))
+                                }
+                            },
+                        )
+                        put(
+                            "warnings",
+                            buildJsonArray { inspection.warnings.forEach { add(it) } },
+                        )
+                    },
+                )
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun archivePayloadExtract(path: String, destPath: String, optionsJson: String, callbackId: String) {
+        val options =
+            try {
+                JSONObject(optionsJson.ifBlank { "{}" })
+            } catch (e: JSONException) {
+                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
+                return
+            }
+        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
+        val reporter = registerArchiveTask(taskId, callbackId)
+        if (reporter == null) {
+            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                val source = PluginStorage.resolve(context, path)
+                if (!source.isFile) {
+                    throw FileNotFoundException("Payload file does not exist: ${source.absolutePath}")
+                }
+                val dest = PluginStorage.resolve(context, destPath)
+                if ((!isAppSandboxPath(source) || !isAppSandboxPath(dest)) && !requirePermission(PluginPermission.STORAGE, callbackId)) {
+                    return@launch
+                }
+                val selected = mutableListOf<String>()
+                options.optJSONArray("partitions")?.let { array ->
+                    for (i in 0 until array.length()) {
+                        array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { selected += it }
+                    }
+                }
+                val result =
+                    PayloadArchive.extract(
+                        file = source,
+                        destDir = dest,
+                        options =
+                            PayloadExtractOptions(
+                                partitions = selected.takeIf { it.isNotEmpty() },
+                                overwrite = options.optBoolean("overwrite", true),
+                                verify = options.optBoolean("verify", true),
+                            ),
+                        reporter = reporter,
+                    )
+                resolve(
+                    callbackId,
+                    buildJsonObject {
+                        put("taskId", taskId)
+                        put("destDir", result.destDir)
+                        put("files", result.files)
+                        put("bytes", result.bytes)
+                        put(
+                            "partitions",
+                            buildJsonArray {
+                                result.partitions.forEach { partition ->
+                                    add(
+                                        buildJsonObject {
+                                            put("name", partition.name)
+                                            put("path", partition.path)
+                                            put("size", partition.size)
+                                            put("sha256", partition.sha256)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                        put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
+                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+                    },
+                )
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            } finally {
+                archiveTasks.remove(taskId, reporter)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun archiveSuperPack(optionsJson: String, callbackId: String) {
+        val options =
+            try {
+                JSONObject(optionsJson.ifBlank { "{}" })
+            } catch (e: JSONException) {
+                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
+                return
+            }
+        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
+        val reporter = registerArchiveTask(taskId, callbackId)
+        if (reporter == null) {
+            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                if (!options.has("outputPath") || !options.has("superSize") ||
+                    !options.has("groupMaxA") || !options.has("groupMaxB") || !options.has("images")
+                ) {
+                    throw IllegalArgumentException("outputPath, superSize, groupMaxA, groupMaxB and images are required")
+                }
+                val output = PluginStorage.resolve(context, options.getString("outputPath"))
+                val imagesArray = options.optJSONArray("images") ?: throw IllegalArgumentException("images must be an array")
+                if (imagesArray.length() == 0) throw IllegalArgumentException("images cannot be empty")
+                val images = mutableListOf<SuperPackImage>()
+                for (i in 0 until imagesArray.length()) {
+                    val item = imagesArray.optJSONObject(i) ?: throw IllegalArgumentException("images[$i] must be an object")
+                    val partition = item.optString("partition").trim()
+                    val imagePath = item.optString("path").trim()
+                    if (partition.isEmpty() || imagePath.isEmpty()) {
+                        throw IllegalArgumentException("images[$i] needs partition and path")
+                    }
+                    images += SuperPackImage(partition, PluginStorage.resolve(context, imagePath))
+                }
+                if ((!isAppSandboxPath(output) || images.any { !isAppSandboxPath(it.file) }) &&
+                    !requirePermission(PluginPermission.STORAGE, callbackId)
+                ) {
+                    return@launch
+                }
+                val result =
+                    SuperImagePacker.pack(
+                        SuperPackOptions(
+                            outputPath = output,
+                            superSize = options.getLong("superSize"),
+                            slot = options.optString("slot", "a"),
+                            groupMaxA = options.getLong("groupMaxA"),
+                            groupMaxB = options.getLong("groupMaxB"),
+                            metadataMaxSize = options.optInt("metadataMaxSize", 65536),
+                            metadataSlotCount = options.optInt("metadataSlotCount", 3),
+                            logicalBlockSize = options.optInt("logicalBlockSize", 4096),
+                            headerVersion = options.optString("headerVersion", "10.2"),
+                            virtualAb = options.optBoolean("virtualAb", true),
+                            sparse = options.optBoolean("sparse", true),
+                            verify = options.optBoolean("verify", true),
+                            overwrite = options.optBoolean("overwrite", true),
+                            images = images,
+                        ),
+                        reporter,
+                    )
+                resolve(
+                    callbackId,
+                    buildJsonObject {
+                        put("taskId", taskId)
+                        put("path", result.path)
+                        put("size", result.size)
+                        put("rawSize", result.rawSize)
+                        put("sparse", result.sparse)
+                        put("chunks", result.chunks)
+                        put("totalBlocks", result.totalBlocks)
+                        put("sha256", result.sha256)
+                        put(
+                            "partitions",
+                            buildJsonArray {
+                                result.partitions.forEach { partition ->
+                                    add(
+                                        buildJsonObject {
+                                            put("name", partition.name)
+                                            put("slot", partition.slot)
+                                            put("startSector", partition.startSector)
+                                            put("sectors", partition.sectors)
+                                            put("bytes", partition.bytes)
+                                            put("source", partition.source)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+                    },
+                )
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            } finally {
+                archiveTasks.remove(taskId, reporter)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun archiveCancel(taskId: String, callbackId: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                val trimmed = taskId.trim()
+                var cancelled = false
+                if (trimmed.isEmpty()) {
+                    archiveTasks.values.forEach { reporter ->
+                        reporter.cancel()
+                        cancelled = true
+                    }
+                } else {
+                    archiveTasks[trimmed]?.let { reporter ->
+                        reporter.cancel()
+                        cancelled = true
+                    }
+                }
+                resolve(callbackId, buildJsonObject { put("cancelled", cancelled) })
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
             }
         }
     }
@@ -2814,6 +3130,25 @@ class DioxaminePluginBridge(
                                 put("connectTcp", deviceControls.hasAdbControls)
                                 put("disconnect", deviceControls.hasAdbControls)
                                 put("waitForDevice", deviceControls.hasAdbControls)
+                            },
+                        )
+                        put(
+                            "archive",
+                            buildJsonObject {
+                                put("payloadInspect", true)
+                                put("payloadExtract", true)
+                                put("superPack", true)
+                                put("cancel", true)
+                                put(
+                                    "payloadCompression",
+                                    buildJsonArray {
+                                        add("none")
+                                        add("bzip2")
+                                        add("xz")
+                                        add("zstd")
+                                    },
+                                )
+                                put("superSparse", true)
                             },
                         )
                         put(

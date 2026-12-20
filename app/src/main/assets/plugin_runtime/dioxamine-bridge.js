@@ -64,6 +64,15 @@
         if (listener) listener({ filesDone: filesDone, bytesOut: bytesOut, currentEntry: currentEntry });
     };
 
+    window.__dioxamine_archive_task_progress = function(id, payloadJson) {
+        var listener = window.__dioxamine_progress[id];
+        if (!listener) return;
+        try {
+            var payload = typeof payloadJson === 'string' ? JSON.parse(payloadJson) : payloadJson;
+            listener(payload);
+        } catch (e) {}
+    };
+
     window.__dioxamine_download_progress = function(id, downloaded, total) {
         var listener = window.__dioxamine_progress[id];
         if (listener) listener({ downloaded: downloaded, total: total });
@@ -614,6 +623,52 @@
                     [path, destPath, JSON.stringify(payload)],
                     options.onProgress
                 );
+            },
+            payloadInspect: function(path, options) {
+                options = options || {};
+                return callNative('archivePayloadInspect', path, JSON.stringify(options));
+            },
+            payloadExtract: function(path, destPath, options) {
+                options = options || {};
+                var payload = {
+                    partitions: options.partitions || [],
+                    overwrite: options.overwrite !== false,
+                    verify: options.verify !== false
+                };
+                if (options.taskId != null && options.taskId !== '') payload.taskId = options.taskId;
+                return callNativeWithProgress(
+                    'archivePayloadExtract',
+                    [path, destPath, JSON.stringify(payload)],
+                    options.onProgress
+                );
+            },
+            superPack: function(options) {
+                options = options || {};
+                var payload = {
+                    outputPath: options.outputPath,
+                    superSize: options.superSize,
+                    slot: options.slot || 'a',
+                    groupMaxA: options.groupMaxA,
+                    groupMaxB: options.groupMaxB,
+                    metadataMaxSize: options.metadataMaxSize == null ? 65536 : options.metadataMaxSize,
+                    metadataSlotCount: options.metadataSlotCount == null ? 3 : options.metadataSlotCount,
+                    logicalBlockSize: options.logicalBlockSize == null ? 4096 : options.logicalBlockSize,
+                    headerVersion: options.headerVersion || '10.2',
+                    virtualAb: options.virtualAb !== false,
+                    sparse: options.sparse !== false,
+                    verify: options.verify !== false,
+                    overwrite: options.overwrite !== false,
+                    images: options.images || []
+                };
+                if (options.taskId != null && options.taskId !== '') payload.taskId = options.taskId;
+                return callNativeWithProgress(
+                    'archiveSuperPack',
+                    [JSON.stringify(payload)],
+                    options.onProgress
+                );
+            },
+            cancel: function(taskId) {
+                return callNative('archiveCancel', taskId || '');
             }
         },
         requestFilePicker: function(mode) { return callNative('requestFilePicker', mode); },

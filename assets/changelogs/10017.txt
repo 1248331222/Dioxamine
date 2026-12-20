@@ -1,0 +1,6 @@
+v0.0.17
+
+- 新增 OTA payload.bin 原生解析/提取：支持直接 payload.bin 或 ZIP 根 payload.bin；支持 v2 完整 OTA 的 REPLACE/REPLACE_BZ/REPLACE_XZ/ZSTD/ZERO/DISCARD、多 dst_extents、分区选择、overwrite/skipped、数据块与完整分区 SHA-256 校验、进度和取消。
+- 新增 super.img 打包：生成 liblp geometry/header/tables、6 份 metadata、SHA-256 checksums、1 MiB 对齐、main_a/main_b 组、sparse/raw 输出、AVBf warning 和回读校验；不修改或删除源镜像。
+- 插件 API：dioxamine.archive.payloadInspect/payloadExtract/superPack/cancel；getHostCapabilities().archive；新增 window.__dioxamine_archive_task_progress 进度回调；旧 archive API 保持不变。
+- 版本号 0.0.17/10017；固定 release 签名不变，v0.0.16 可直接覆盖升级。

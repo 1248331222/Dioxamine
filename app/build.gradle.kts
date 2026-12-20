@@ -38,8 +38,8 @@ android {
         applicationId = "io.github.rhythmcache.dioxamine.enhanced"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10016
-        versionName = "0.0.16"
+        versionCode = 10017
+        versionName = "0.0.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
@@ -136,6 +136,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
+    implementation("com.github.luben:zstd-jni:${libs.versions.zstdJni.get()}@aar")
     implementation(project(":adb-kt"))
     implementation(project(":fastboot-kt"))
     implementation(project(":terminal-view"))
@@ -143,6 +146,7 @@ dependencies {
     implementation(libs.qrose)
 
     testImplementation(libs.junit)
+    testImplementation("com.github.luben:zstd-jni:${libs.versions.zstdJni.get()}")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
@@ -162,7 +166,7 @@ val androidComponents =
 
 val scrcpyDir = rootProject.file("scrcpy")
 val assetsDir = layout.projectDirectory.dir("src/main/assets")
-val pluginDocsSource = rootProject.file("docs/enhanced/Dioxamine增强版插件开发文档-v0.0.16-完整版.md")
+val pluginDocsSource = rootProject.file("docs/enhanced/Dioxamine增强版插件开发文档-v0.0.17-完整版.md")
 
 // -----------------------------------------------------------------------------
 // Helpers

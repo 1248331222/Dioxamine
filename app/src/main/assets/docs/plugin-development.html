@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: 46137fade0bba4285f0300538ebd8f5d69665c4d6b415945fd1beaa2c43b5bc2 -->
+<!-- source-sha256: 5cf27ba6f0258aa8a6c4a193683b706fe4d12455101bbec168d88906d8cc400e -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0016">Dioxamine 增强版插件开发文档（v0.0.16 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.16</strong></p>
+<h1 id="dioxamine-v0017">Dioxamine 增强版插件开发文档（v0.0.17 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.17</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.16</code></td>
+<td><code>0.0.17</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10016</code></td>
+<td><code>10017</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -108,7 +108,7 @@ v0.0.10 变更：<strong>彻底移除悬浮窗配对方式，只保留通知栏�
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></strong>（<code>getInfo</code>/<code>checkUpdate</code>/
 <code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本。</p>
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA <code>payload.bin</code> 原生解析/提取与 <code>super.img</code> 打包。</p>
 <p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
 <blockquote>
@@ -152,7 +152,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.16</th>
+<th>增强版 v0.0.17</th>
 </tr>
 </thead>
 <tbody>
@@ -164,12 +164,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.16</td>
+<td>0.0.17</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10016</td>
+<td>10017</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -205,6 +205,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <td><code>archive</code></td>
 <td><code>dioxamine.archive.*</code></td>
 <td>读写共享存储需系统授权</td>
+</tr>
+<tr>
+<td>OTA payload 解析/提取与 super 打包</td>
+<td><code>archive</code></td>
+<td><code>archive.payloadInspect</code>、<code>payloadExtract</code>、<code>superPack</code>、<code>cancel</code></td>
+<td>共享存储需系统授权；payload 仅完整 v2；super 仅 slot <code>a</code></td>
 </tr>
 <tr>
 <td>流式下载 / 二进制响应</td>
@@ -292,7 +298,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10016,
+  "minAppVersionCode": 10017,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -540,8 +546,8 @@ if (window.dioxamine &amp;&amp; window.__dioxamine_bridge_ready) {
 </tr>
 <tr>
 <td><code>dioxamine.archive</code></td>
-<td>压缩包 / 线刷包</td>
-<td><code>detect</code>、<code>list</code>、<code>extract</code>、<code>inspect</code></td>
+<td>压缩包 / 线刷包 / OTA payload / super</td>
+<td><code>detect</code>、<code>list</code>、<code>extract</code>、<code>inspect</code>、<code>payloadInspect</code>、<code>payloadExtract</code>、<code>superPack</code>、<code>cancel</code></td>
 </tr>
 <tr>
 <td><code>dioxamine.http</code></td>
@@ -736,7 +742,8 @@ await dioxamine.fs.exportUri(imported.path, target.requestId);
 </tr>
 </tbody>
 </table></div>
-<p>不支持：7z、RAR、XZ、加密 ZIP。</p>
+<p>不支持：7z、RAR、加密 ZIP；通用 <code>archive.extract</code> 不支持 XZ（payload 内部的
+<code>REPLACE_XZ</code> 由 8.5 的专用接口支持）。</p>
 <h3 id="82">8.2 方法表</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -766,6 +773,26 @@ await dioxamine.fs.exportUri(imported.path, target.requestId);
 <td><code>inspect(path)</code></td>
 <td>线刷包识别</td>
 <td><code>{ format, packageType, device, images, scripts, nestedArchives, warnings }</code></td>
+</tr>
+<tr>
+<td><code>payloadInspect(path, options?)</code></td>
+<td>解析 OTA payload</td>
+<td><code>{ source, payloadPath, version, isFull, blockSize, partitions, warnings }</code></td>
+</tr>
+<tr>
+<td><code>payloadExtract(path, dest, options?)</code></td>
+<td>提取 payload 分区</td>
+<td><code>{ taskId, destDir, files, bytes, partitions, skipped, warnings }</code></td>
+</tr>
+<tr>
+<td><code>superPack(options)</code></td>
+<td>打包 super.img</td>
+<td><code>{ taskId, path, size, rawSize, sparse, chunks, totalBlocks, sha256, partitions, warnings }</code></td>
+</tr>
+<tr>
+<td><code>cancel(taskId?)</code></td>
+<td>取消 payload/super 任务</td>
+<td><code>{ cancelled }</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -798,6 +825,192 @@ const stats = await dioxamine.archive.extract(
 <li>TAR 符号链接/硬链接跳过，不创建。</li>
 <li>损坏或截断的包抛错；不要自动继续刷写。</li>
 </ul>
+<h3 id="85-ota-payloadbinpayloadinspect-payloadextract">8.5 OTA <code>payload.bin</code>：<code>payloadInspect</code> / <code>payloadExtract</code></h3>
+<p><code>dioxamine.archive.payloadInspect(path, options?)</code> 和
+<code>dioxamine.archive.payloadExtract(path, destPath, options?)</code> 原生解析 OTA 的
+<code>payload.bin</code>，不依赖外部 <code>payload-dumper</code>。<code>path</code> 可以是直接存放的
+<code>payload.bin</code>，也可以是 ZIP；ZIP 只识别根目录的 <code>payload.bin</code>，不会整包解压。</p>
+<p>只支持 <strong>major version 2 的完整 OTA</strong>：<code>minor_version == 0</code>、没有
+<code>partial_update</code>、操作类型均在支持范围内。增量、<code>SOURCE_*</code> 等不支持的
+payload 会在 <code>payloadInspect</code> 返回 <code>isFull: false</code>，提取时抛
+<code>UNSUPPORTED_PAYLOAD</code>。</p>
+<p>支持的操作：<code>REPLACE</code>（无压缩）、<code>REPLACE_BZ</code>（bzip2）、<code>REPLACE_XZ</code>（XZ）、
+<code>ZSTD</code>、<code>ZERO</code>、<code>DISCARD</code>。一个 operation 可以覆盖多个 <code>dst_extents</code>；数据按
+extent 顺序流式解压并写入对应位置。<code>data_sha256_hash</code> 校验压缩数据块，
+<code>new_partition_info.hash</code> 校验完整分区；<code>verify: false</code> 可跳过这两类哈希，
+但会降低可靠性。</p>
+<p><code>payloadInspect</code> 返回：</p>
+<pre><code class="language-javascript">{
+  source: "/sdcard/Download/ota.zip",
+  payloadPath: "/sdcard/Download/ota.zip!/payload.bin",
+  version: 2,
+  isFull: true,
+  blockSize: 4096,
+  partitions: [
+    {
+      name: "boot",
+      size: 67108864,
+      sha256: "…",       // manifest 提供时存在
+      operations: 32,
+      compression: ["xz", "bzip2"]
+    }
+  ],
+  warnings: []
+}
+</code></pre>
+<p><code>payloadExtract</code> 返回：</p>
+<pre><code class="language-javascript">{
+  taskId: "archive-…",
+  destDir: "/sdcard/Download/ota-out",
+  files: 2,
+  bytes: 100663296,
+  partitions: [
+    { name: "boot", path: "/sdcard/Download/ota-out/boot.img", size: 67108864, sha256: "…" }
+  ],
+  skipped: [],
+  warnings: []
+}
+</code></pre>
+<p><code>payloadExtract</code> 选项：</p>
+<pre><code class="language-javascript">{
+  partitions: ["boot", "vendor_boot"], // 省略或空数组表示全部
+  overwrite: true,                     // 默认 true；false 时已存在的输出记入 skipped
+  verify: true,                        // 默认 true
+  taskId: "extract-boot",              // 可选；不传由宿主生成
+  onProgress: p =&gt; {}                  // 任务进度，见 8.7
+}
+</code></pre>
+<p>输出文件为 <code>&lt;destPath&gt;/&lt;分区名&gt;.img</code>；目标目录不存在时会创建。写入先落到
+<code>.part</code> 临时文件，全部成功后才重命名为最终文件；失败或取消会清理临时文件。
+<code>partitions</code> 里出现不存在的分区名时抛 <code>INVALID_ARGUMENT</code>。</p>
+<h3 id="86-superimg-superpack">8.6 <code>super.img</code> 打包：<code>superPack</code></h3>
+<p><code>dioxamine.archive.superPack(options)</code> 把逻辑镜像按顺序打包成 Android
+dynamic partition 的 <code>super.img</code>。默认参数针对 pad4.04/turner：
+<code>superSize = 0x2C0000000</code>（11,811,160,064）、metadata 65536 字节 × 3 组、
+logical block 4096、header version 10.2。只支持 slot <code>a</code>；会自动生成
+<code>&lt;name&gt;_a</code> 与空的 <code>&lt;name&gt;_b</code> 分区定义，组为 <code>default</code> / <code>main_a</code> / <code>main_b</code>。</p>
+<pre><code class="language-javascript">const result = await dioxamine.archive.superPack({
+  outputPath: "/sdcard/Download/super.img",
+  superSize: 0x2C0000000,
+  slot: "a",
+  groupMaxA: 0x2C0000000,
+  groupMaxB: 0x2C0000000,
+  metadataMaxSize: 65536,       // 默认 65536
+  metadataSlotCount: 3,         // 默认 3
+  logicalBlockSize: 4096,       // 仅支持 4096
+  headerVersion: "10.2",        // 仅支持 10.2
+  virtualAb: true,              // 默认 true，写入 VIRTUAL_AB flag
+  sparse: true,                 // 默认 true；false 输出 superSize 字节 raw
+  verify: true,                 // 默认 true
+  overwrite: true,              // 默认 true
+  images: [
+    { partition: "system", path: "/sdcard/Download/system.img" },
+    { partition: "vendor", path: "/sdcard/Download/vendor.img" }
+  ],
+  taskId: "pack-super",         // 可选
+  onProgress: p =&gt; {}           // 任务进度，见 8.7
+});
+</code></pre>
+<p><code>superSize</code>、<code>groupMaxA</code>、<code>groupMaxB</code>、<code>images</code> 必填；<code>groupMax*</code> 为 0
+表示不限制。<code>images</code> 的顺序就是分区布局顺序；每个分区数据按 1 MiB 对齐，
+首个分区从 metadata 之后的 1 MiB 对齐位置开始。分区名不能以 <code>_a</code>/<code>_b</code>
+结尾。源镜像大小必须是正数且为 512 字节倍数；若不是 4096 字节倍数，
+sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 sector 数。</p>
+<p>打包器生成：</p>
+<ul>
+<li>两个 geometry 副本、6 份完全一致的 metadata（3 个主槽 + 3 个备份槽）；</li>
+<li>metadata header / tables 的 SHA-256 checksum，以及 geometry checksum；</li>
+<li>20 个分区定义（10 个逻辑镜像时）、extent、3 个组和 1 个 block device；</li>
+<li>sparse 输出（Android sparse，4096 block）或 raw 输出；</li>
+<li>源镜像末尾 64 字节不是 <code>AVBf</code> 时在 <code>warnings</code> 中提示（不阻止打包）。</li>
+</ul>
+<p><code>superPack</code> 返回：</p>
+<pre><code class="language-javascript">{
+  taskId: "archive-…",
+  path: "/sdcard/Download/super.img",
+  size: 2085156,                  // 输出文件实际大小
+  rawSize: 11811160064,           // superSize
+  sparse: true,
+  chunks: 22,
+  totalBlocks: 2883584,
+  sha256: "…",                    // 输出文件 SHA-256
+  partitions: [
+    {
+      name: "system_a",
+      slot: "a",
+      startSector: 2048,
+      sectors: 1048576,
+      bytes: 536870912,
+      source: "/sdcard/Download/system.img"
+    }
+  ],
+  warnings: []
+}
+</code></pre>
+<p><code>verify: true</code> 会回读输出与源镜像逐字节比对，并校验 metadata/sparse 结构；
+<code>verify: false</code> 跳过数据回读，但仍校验 metadata 与 sparse 结构。输出已存在且
+<code>overwrite: false</code> 时抛 <code>OUTPUT_EXISTS</code>。源镜像不会被删除；输出路径不能与
+任一输入镜像相同。写入使用输出目录下的 <code>.part</code> 临时文件，成功后重命名，
+失败或取消会清理。</p>
+<h3 id="87">8.7 长任务进度与取消</h3>
+<p><code>payloadExtract</code> 和 <code>superPack</code> 的 <code>onProgress</code> 会收到：</p>
+<pre><code class="language-javascript">{
+  taskId: "archive-…",
+  phase: "extracting",  // checking / extracting / packing / verifying / done / cancelled
+  partition: "boot",
+  current: 1048576,
+  total: 67108864,
+  percent: 1,
+  message: "Extracting boot"
+}
+</code></pre>
+<p>宿主通过
+<code>window.__dioxamine_archive_task_progress(callbackId, payloadJsonString)</code>
+投递进度；这是 v0.0.17 新增的独立回调，旧的
+<code>__dioxamine_archive_progress</code> 和 <code>archive.extract</code> 进度格式不变。进度约每
+200ms 节流一次，<code>done</code>/<code>cancelled</code> 和首次 <code>checking</code> 会强制上报。</p>
+<p><code>await dioxamine.archive.cancel(taskId?)</code>：</p>
+<ul>
+<li>传 <code>taskId</code>：取消对应活跃任务；</li>
+<li>不传或传空字符串：取消当前插件所有活跃的 payload/super 任务；</li>
+<li>返回 <code>{ cancelled: true|false }</code>。</li>
+</ul>
+<p>取消是协作式的，任务会在下一个数据块边界停止，清理 <code>.part</code> 文件并 reject
+<code>CANCELLED</code>；不会留下最终输出文件。<code>taskId</code> 可由调用方指定，未指定时宿主
+生成并随 <code>payloadExtract</code>/<code>superPack</code> 结果返回；同一个活跃 <code>taskId</code> 不能重复
+使用，否则抛 <code>INVALID_ARGUMENT</code>。</p>
+<h3 id="88-payload-super">8.8 payload / super 错误码</h3>
+<p>除第 14 节通用错误码外，新增：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>code</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>INVALID_PAYLOAD</code></td>
+<td>payload 头、manifest、operation 或数据范围无效/截断</td>
+</tr>
+<tr>
+<td><code>UNSUPPORTED_PAYLOAD</code></td>
+<td>非完整 OTA v2，或包含不支持的增量/操作类型</td>
+</tr>
+<tr>
+<td><code>HASH_MISMATCH</code></td>
+<td>压缩数据块或完整分区 SHA-256 不匹配</td>
+</tr>
+<tr>
+<td><code>INVALID_SUPER</code></td>
+<td>superSize、group、metadata、镜像大小或对齐参数不合法</td>
+</tr>
+<tr>
+<td><code>OUTPUT_EXISTS</code></td>
+<td>输出已存在且 <code>overwrite: false</code></td>
+</tr>
+</tbody>
+</table></div>
 <hr/>
 <h2 id="9-apidioxaminehttp">9. 网络 API：dioxamine.http</h2>
 <p><strong>权限</strong>：<code>common: ["network"]</code></p>
@@ -1113,8 +1326,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10016,
-  "appVersionName": "0.0.16",
+  "appVersionCode": 10017,
+  "appVersionName": "0.0.17",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1138,6 +1351,14 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
     "connectTcp": true,
     "disconnect": true,
     "waitForDevice": true
+  },
+  "archive": {
+    "payloadInspect": true,
+    "payloadExtract": true,
+    "superPack": true,
+    "cancel": true,
+    "payloadCompression": ["none", "bzip2", "xz", "zstd"],
+    "superSparse": true
   },
   "wireless": {
     "pairing": true,
@@ -1649,6 +1870,26 @@ dioxamine.log.e("Tag", "message");
 <td>参数格式错误</td>
 </tr>
 <tr>
+<td><code>INVALID_PAYLOAD</code></td>
+<td>payload 头、manifest、operation 或数据范围无效/截断</td>
+</tr>
+<tr>
+<td><code>UNSUPPORTED_PAYLOAD</code></td>
+<td>非完整 OTA v2，或包含不支持的增量/操作类型</td>
+</tr>
+<tr>
+<td><code>HASH_MISMATCH</code></td>
+<td>payload 数据块或完整分区 SHA-256 不匹配</td>
+</tr>
+<tr>
+<td><code>INVALID_SUPER</code></td>
+<td>super 参数、metadata、镜像大小或对齐不合法</td>
+</tr>
+<tr>
+<td><code>OUTPUT_EXISTS</code></td>
+<td>输出已存在且 <code>overwrite: false</code></td>
+</tr>
+<tr>
 <td><code>DEVICE_FAIL</code></td>
 <td>设备返回 FAIL</td>
 </tr>
@@ -1762,6 +2003,16 @@ if (choice.buttonIndex === 1) {
 <td>在 JS 中自己实现解压</td>
 </tr>
 <tr>
+<td>提取 OTA payload</td>
+<td><code>archive.payloadExtract</code></td>
+<td>把整个 OTA ZIP 解压到磁盘再处理</td>
+</tr>
+<tr>
+<td>生成 super.img</td>
+<td><code>archive.superPack</code></td>
+<td>在 JS 里拼接 liblp metadata</td>
+</tr>
+<tr>
 <td>刷写镜像</td>
 <td><code>fastboot.flashFile</code> / <code>exec flash</code></td>
 <td><code>stageData</code> 传 Base64</td>
@@ -1808,7 +2059,7 @@ if (choice.buttonIndex === 1) {
 <hr/>
 <h2 id="18">18. 打包、安装与更新</h2>
 <blockquote>
-<p>v0.0.16 之后的宿主版本：插件页安装入口改为“插件安装”按钮，向上展开“从本地文件安装”和“从网络直链安装”。直链仅支持 http/https，下载 ZIP 后按普通插件包校验并安装。版本号保持 0.0.16/10016。</p>
+<p>v0.0.17：插件页安装入口为“插件安装”按钮，向上展开“从本地文件安装”和“从网络直链安装”。直链仅支持 http/https，下载 ZIP 后按普通插件包校验并安装。</p>
 </blockquote>
 <h3 id="181">18.1 打包</h3>
 <pre><code class="language-bash">cd com.example.myplugin
@@ -1874,12 +2125,18 @@ zip -r ../com.example.myplugin.zip .
 <li>Fastboot 同时只保持一个活动会话；切换设备会断开旧设备。</li>
 <li>取消不能回滚已写入设备的一个 USB chunk。</li>
 <li>不支持 7z、RAR、XZ、加密 ZIP。</li>
+<li><code>archive.payloadInspect</code> / <code>payloadExtract</code> 只支持 payload major version 2 的完整
+  OTA；增量、<code>partial_update</code>、<code>SOURCE_*</code> 等不支持的 payload 不能提取。</li>
+<li><code>archive.superPack</code> 只支持 slot <code>a</code>、header <code>10.2</code>、logical block 4096；
+  不生成 slot <code>b</code> 数据，也不会删除或修改源镜像。源镜像缺失 <code>AVBf</code> 只给 warning。</li>
+<li><code>payloadExtract</code> / <code>superPack</code> 的取消是协作式的，在下一个数据块边界生效；
+  raw <code>super.img</code> 输出需要 <code>superSize</code> 字节空间，sparse 输出按需分配。</li>
 <li>没有原始 TCP/UDP/WebSocket API；本地服务请用
   <code>adb.forwardAdd</code> + <code>http.fetch</code>。</li>
 <li><code>archive.extract</code> 不创建符号链接/硬链接。</li>
 <li>WebView 禁止远程脚本、图片、<code>fetch</code>；所有联网走 Bridge。</li>
 <li>增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。</li>
-<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.16 沿用同一固定 release 签名，可从 v0.0.15 正常覆盖升级。</li>
+<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.17 沿用同一固定 release 签名，可从 v0.0.16 正常覆盖升级。</li>
 <li>OEM 对 <code>Android/data</code>、<code>Android/obb</code> 可能还有额外限制。</li>
 <li>错误码与能力字段以 <code>getHostCapabilities()</code> 与实际运行环境为准。</li>
 </ul>
