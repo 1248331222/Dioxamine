@@ -974,11 +974,12 @@ internal object SuperImagePacker {
             var remaining = length
             while (remaining > 0) {
                 val chunk = findChunk(block)
-                val available = chunk.blocks * BLOCK_SIZE - within
+                val offsetInChunk = (block - chunk.rawStartBlock) * BLOCK_SIZE + within
+                val available = chunk.blocks * BLOCK_SIZE - offsetInChunk
                 val take = minOf(remaining.toLong(), available).toInt()
                 when (chunk.type) {
                     SPARSE_RAW -> {
-                        input.seek(chunk.dataOffset + within)
+                        input.seek(chunk.dataOffset + offsetInChunk)
                         input.readFully(dest, destPos, take)
                     }
                     SPARSE_DONT_CARE -> dest.fill(0.toByte(), destPos, destPos + take)

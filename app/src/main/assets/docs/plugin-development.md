@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.19 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.20 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.19**
+适用版本：**Dioxamine 增强版 v0.0.20**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.19` |
-| versionCode | `10019` |
+| versionName | `0.0.20` |
+| versionCode | `10020` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -67,11 +67,11 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.19 |
+| 项目 | 官方版 | 增强版 v0.0.20 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.19 |
-| versionCode | 10006 | 10019 |
+| versionName | 0.0.6 | 0.0.20 |
+| versionCode | 10006 | 10020 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -141,7 +141,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10019,
+  "minAppVersionCode": 10020,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -573,7 +573,12 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
 
 `verify: true` 会回读输出与源镜像逐字节比对，并校验 metadata/sparse 结构；
 `verify: false` 跳过数据回读，但仍校验 metadata 与 sparse 结构。输出已存在且
-`overwrite: false` 时抛 `OUTPUT_EXISTS`。源镜像不会被删除；输出路径不能与
+`overwrite: false` 时抛 `OUTPUT_EXISTS`。
+
+v0.0.20 修复了 sparse 输出校验时 `SparseRawAccess.readRaw` 缺少 chunk 内块偏移的问题：
+镜像超过 1 MiB 后回读会重复读 chunk 开头，导致 `verify: true` 误报
+`INVALID_SUPER: Data mismatch for <partition>_a`。现在按 chunk 内块偏移定位并修正
+可用长度；新增大于 1 MiB 的 `verify: true` 回归测试。源镜像不会被删除；输出路径不能与
 任一输入镜像相同。写入使用输出目录下的 `.part` 临时文件，成功后重命名，
 失败或取消会清理。
 
@@ -706,7 +711,18 @@ const result = await dioxamine.archive.zipPack(
   `payloadThreads` 和 `zipDefaultLevel: 1`。
 
 
-### 8.11 v0.0.18 的“创意工坊”界面更名
+### 8.11 v0.0.20 的 super 校验修复
+
+- 修复 `SparseRawAccess.readRaw` 在 chunk 内非起始块读取时缺少
+  `(block - chunk.rawStartBlock) * 4096` 偏移的问题；同时修正跨 chunk 的可用长度。
+- `superPack` 的 `verify: true` 现在可正确校验大于 1 MiB 的分区镜像，不再误报
+  `INVALID_SUPER: Data mismatch for <partition>_a`。
+- 新增回归测试：1 MiB + 512 字节镜像在 `verify: true` 下打包并逐字节回读校验。
+- 插件侧无需修改参数；`verify: false` 仍可用于临时绕过，但宿主修复后建议保持
+  `verify: true`。宿主错误对象包含 `code` 与详细 `message`，插件日志应展示
+  `err.message`，避免把 `INVALID_SUPER` 统一翻译成“super 参数无效”。
+
+### 8.12 v0.0.18 的“创意工坊”界面更名
 
 v0.0.18 将底部 tab 和用户可见的插件模块文案更名为 **创意工坊**：
 
@@ -965,8 +981,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10019,
-  "appVersionName": "0.0.19",
+  "appVersionCode": 10020,
+  "appVersionName": "0.0.20",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1748,7 +1764,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
 - 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.19 沿用同一固定 release 签名，可从 v0.0.18 正常覆盖升级。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.20 沿用同一固定 release 签名，可从 v0.0.19 正常覆盖升级。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

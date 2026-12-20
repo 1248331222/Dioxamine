@@ -172,6 +172,30 @@ class SuperImagePackerTest {
     }
 
     @Test
+    fun sparseVerificationReadsLargeImageAcrossBufferBoundaries() {
+        val size = 1024L * 1024L + 512L
+        val image = createImage("system", size, 0x73)
+        val output = File(tempDir, "super-large.img")
+        val result =
+            SuperImagePacker.pack(
+                options(
+                    output = output,
+                    superSize = 4L * 1024L * 1024L,
+                    groupMaxA = 2L * 1024L * 1024L,
+                    groupMaxB = 2L * 1024L * 1024L,
+                    sparse = true,
+                    images = listOf(image),
+                ),
+                ArchiveTaskReporter("super-large", {}),
+            )
+        assertEquals(size, result.partitions.single().bytes)
+        val raw = decodeSparse(output)
+        val start = result.partitions.single().startSector * 512L
+        val source = image.file.readBytes()
+        assertArrayEquals(source, raw.copyOfRange(start.toInt(), start.toInt() + source.size))
+    }
+
+    @Test
     fun rawSuperAndMissingAvbFooterWarning() {
         val image = createImage("boot", 8192L, 0x71, withAvbFooter = false)
         val output = File(tempDir, "super-raw.img")

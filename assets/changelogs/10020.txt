@@ -1,0 +1,6 @@
+v0.0.20
+
+- 修复 superPack verify=true 校验大于 1MB 镜像时 sparse 读取缺少 chunk 内偏移，误报 INVALID_SUPER: Data mismatch 的问题。
+- 修正 SparseRawAccess 跨 chunk 可用长度计算，避免越界读取。
+- 新增 1MB+512B 镜像 verify=true 回归测试；现有校验、进度和取消行为不变。
+- 版本号 0.0.20/10020；固定 release 签名不变，v0.0.19 可直接覆盖升级。
