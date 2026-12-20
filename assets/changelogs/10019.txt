@@ -1,0 +1,8 @@
+v0.0.19
+
+- payloadExtract 增加自动并行：默认按分区解压，最多 4 线程；直接 payload 和 ZIP 内 STORED payload 支持并行，压缩 ZIP entry 自动回退顺序。
+- zipPack 增加按文件并行 deflate：多文件默认最多 4 线程，压缩结果写入临时文件后按原顺序组装标准 ZIP；store/单文件保持顺序。
+- zipPack 默认压缩级别从 6 改为 1（速度优先）；需要更小体积可显式传 level 6 等。
+- payloadExtract/zipPack 新增 threads 选项（0=自动，1–4 手动），结果返回实际 threads；能力清单增加 zipThreads、payloadThreads、zipDefaultLevel。
+- 旧进度、取消、哈希校验和 .part 清理语义不变；不修改内置天树刷机插件。
+- 版本号 0.0.19/10019；固定 release 签名不变，v0.0.18 可直接覆盖升级。

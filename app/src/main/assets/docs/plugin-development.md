@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.18 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.19 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.18**
+适用版本：**Dioxamine 增强版 v0.0.19**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.18` |
-| versionCode | `10018` |
+| versionName | `0.0.19` |
+| versionCode | `10019` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -67,11 +67,11 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.18 |
+| 项目 | 官方版 | 增强版 v0.0.19 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.18 |
-| versionCode | 10006 | 10018 |
+| versionName | 0.0.6 | 0.0.19 |
+| versionCode | 10006 | 10019 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -82,7 +82,7 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 | 真实文件系统读写 | `storage` | `dioxamine.fs.*` | 共享存储需系统「所有文件访问」 |
 | 压缩包解压 / 线刷包识别 | `archive` | `dioxamine.archive.*` | 读写共享存储需系统授权 |
 | OTA payload 解析/提取与 super 打包 | `archive` | `archive.payloadInspect`、`payloadExtract`、`superPack`、`cancel` | 共享存储需系统授权；payload 仅完整 v2；super 仅 slot `a` |
-| ZIP 打包 | `archive` | `archive.zipPack` | 源目录必须存在；共享存储需系统授权 |
+| ZIP 打包 | `archive` | `archive.zipPack` | 源目录必须存在；共享存储需系统授权；默认自动并行，最多 4 线程 |
 | 流式下载 / 二进制响应 | `network` | `http.download()`、`fetch({responseType})` | 写共享存储还需 `storage` |
 | 参数化 Fastboot CLI 执行 | `fastboot` | `fastboot.exec()` | 需 Fastboot 设备 |
 | 参数化刷写 / vbmeta 改写 | `fastboot`（+ `storage`） | `flashFile(..., options)`、`--disable-verity` 等 | 沙盒外路径需存储授权 |
@@ -141,7 +141,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10018,
+  "minAppVersionCode": 10019,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -634,7 +634,8 @@ const result = await dioxamine.archive.zipPack(
     {
         entries: ["boot.img", "images/"], // 可选；省略或空数组=递归全部
         compression: "deflate",           // "deflate" | "store"；默认 deflate
-        level: 6,                         // 1–9；仅 deflate 有效
+        level: 1,                         // 默认 1（速度优先）；1–9；仅 deflate 有效
+        threads: 0,                       // 默认 0=自动，最多 4 线程
         overwrite: true,                  // 默认 true
         taskId: "pack-rom",               // 可选
         onProgress: p => {}               // 任务进度
@@ -652,12 +653,14 @@ const result = await dioxamine.archive.zipPack(
   entries: 42,
   bytes: 234567890,
   compression: "deflate",
-  level: 6,
+  level: 1,
   warnings: []
 }
 ```
 
-- 只使用标准 ZIP `store` / `deflate`，不使用 zstd；默认 level 6。
+- 只使用标准 ZIP `store` / `deflate`，不使用 zstd；默认 level 1（速度优先）。
+- 多文件 deflate 自动按文件并行，默认最多 4 线程；`threads: 1` 可强制顺序压缩。
+- 输出中返回实际 `threads`；`store` 不做压缩，始终单线程。
 - 自动支持 ZIP64；文件名使用 UTF-8，保留修改时间。
 - 递归子目录，包含空文件和空目录；符号链接跳过并记入 `warnings`。
 - 入口必须是 `sourceDir` 内的相对路径；拒绝绝对路径、`..` 和越界路径。
@@ -689,7 +692,21 @@ const result = await dioxamine.archive.zipPack(
 `zipPack` 错误码：`INVALID_ARGUMENT`、`FILE_NOT_FOUND`、`OUTPUT_EXISTS`、
 `PERMISSION_DENIED`、`IO_ERROR`、`CANCELLED`。
 
-### 8.10 v0.0.18 的“创意工坊”界面更名
+### 8.10 v0.0.19 的性能优化
+
+- `payloadExtract`：默认自动按分区并行解压（最多 4 线程）。`threads` 可选
+  `0`（自动）或 `1`–`4`；结果为 `threads` 实际使用值。直接读取 `payload.bin` 或
+  ZIP 中 STORED 的 `payload.bin` 时启用并行；压缩 ZIP entry 自动回退顺序解压。
+  分区选择、哈希校验、进度、取消和 `.part` 清理语义不变。
+- `zipPack`：多文件 `deflate` 默认自动并行压缩（最多 4 线程），按文件写入临时
+  压缩数据后按原顺序组装标准 ZIP，支持 ZIP64/UTF-8/CRC；`store` 和单文件仍走
+  顺序路径。默认 `level` 从 6 改为 1，速度优先；需要更小体积显式传 `level: 6` 等。
+- 两个接口的 `threads: 0` 表示自动；非法值（负数或大于 4）抛 `INVALID_ARGUMENT`。
+  结果增加 `threads` 字段；`getHostCapabilities().archive` 声明 `zipThreads`、
+  `payloadThreads` 和 `zipDefaultLevel: 1`。
+
+
+### 8.11 v0.0.18 的“创意工坊”界面更名
 
 v0.0.18 将底部 tab 和用户可见的插件模块文案更名为 **创意工坊**：
 
@@ -948,8 +965,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10018,
-  "appVersionName": "0.0.18",
+  "appVersionCode": 10019,
+  "appVersionName": "0.0.19",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -983,7 +1000,10 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
     "payloadCompression": ["none", "bzip2", "xz", "zstd"],
     "superSparse": true,
     "zipCompression": ["store", "deflate"],
-    "zipLevels": [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    "zipLevels": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "zipDefaultLevel": 1,
+    "zipThreads": 4,
+    "payloadThreads": 4
   },
   "wireless": {
     "pairing": true,
@@ -1728,7 +1748,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
 - 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.18 沿用同一固定 release 签名，可从 v0.0.17 正常覆盖升级。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.19 沿用同一固定 release 签名，可从 v0.0.18 正常覆盖升级。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

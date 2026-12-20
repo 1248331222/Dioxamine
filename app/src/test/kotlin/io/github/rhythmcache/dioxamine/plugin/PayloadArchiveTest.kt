@@ -117,6 +117,78 @@ class PayloadArchiveTest {
         assertTrue(File(dest, "multi.img").readBytes().contentEquals(built.images.getValue("multi")))
     }
 
+
+    @Test
+    fun parallelExtractionMatchesSequentialForDirectAndStoredZipPayloads() {
+        val built = buildPayload()
+        val payload = File(tempDir, "payload.bin").apply { writeBytes(built.bytes) }
+        val zip = File(tempDir, "parallel-ota.zip")
+        writeStoredZip(zip, "payload.bin", built.bytes)
+        listOf(payload to "direct", zip to "zip").forEach { (source, label) ->
+            val sequentialDest = File(tempDir, "$label-sequential")
+            val parallelDest = File(tempDir, "$label-parallel")
+            val sequential =
+                PayloadArchive.extract(
+                    source,
+                    sequentialDest,
+                    PayloadExtractOptions(overwrite = true, verify = true, threads = 1),
+                    ArchiveTaskReporter("$label-seq", {}),
+                )
+            val parallel =
+                PayloadArchive.extract(
+                    source,
+                    parallelDest,
+                    PayloadExtractOptions(overwrite = true, verify = true, threads = 4),
+                    ArchiveTaskReporter("$label-par", {}),
+                )
+            assertEquals(1, sequential.threads)
+            assertEquals(4, parallel.threads)
+            assertEquals(sequential.partitions.map { it.name }.toSet(), parallel.partitions.map { it.name }.toSet())
+            built.images.forEach { (name, expected) ->
+                assertTrue(File(parallelDest, "$name.img").readBytes().contentEquals(expected))
+            }
+        }
+    }
+
+    @Test
+    fun compressedZipEntryFallsBackToSequentialExtraction() {
+        val built = buildPayload()
+        val zip = File(tempDir, "deflated-ota.zip")
+        ZipOutputStream(FileOutputStream(zip)).use { output ->
+            val entry = ZipEntry("payload.bin").apply { method = ZipEntry.DEFLATED }
+            output.putNextEntry(entry)
+            output.write(built.bytes)
+            output.closeEntry()
+        }
+        val dest = File(tempDir, "deflated-out")
+        val result =
+            PayloadArchive.extract(
+                zip,
+                dest,
+                PayloadExtractOptions(partitions = listOf("raw", "mix"), overwrite = true, verify = true, threads = 4),
+                ArchiveTaskReporter("deflated", {}),
+            )
+        assertEquals(1, result.threads)
+        assertTrue(File(dest, "raw.img").readBytes().contentEquals(built.images.getValue("raw")))
+        assertTrue(File(dest, "mix.img").readBytes().contentEquals(built.images.getValue("mix")))
+    }
+
+    @Test
+    fun payloadThreadCountIsValidated() {
+        val built = buildPayload()
+        val payload = File(tempDir, "threads-invalid.bin").apply { writeBytes(built.bytes) }
+        val error =
+            expectThrows<ArchiveOperationException> {
+                PayloadArchive.extract(
+                    payload,
+                    File(tempDir, "threads-invalid-out"),
+                    PayloadExtractOptions(partitions = listOf("raw"), threads = 5),
+                    ArchiveTaskReporter("threads-invalid", {}),
+                )
+            }
+        assertEquals(ArchiveErrorCodes.INVALID_ARGUMENT, error.code)
+    }
+
     @Test
     fun incrementalPayloadIsRejectedForExtraction() {
         val built = buildPayload(minorVersion = 1)

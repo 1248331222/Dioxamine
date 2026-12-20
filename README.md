@@ -5,7 +5,7 @@
 > 本仓库由 [1248331222](https://github.com/1248331222) 维护，基于官方 v0.0.6 二次开发；
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权和许可证保留不变。
 
-当前版本：**v0.0.18**（`versionCode 10018`）
+当前版本：**v0.0.19**（`versionCode 10019`）
 包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
 中文名：**九头蛇**（英文/项目名仍保留 Dioxamine）。
 
@@ -16,6 +16,7 @@
 - **OTA payload / super 打包**：v0.0.17 起原生解析和提取 OTA `payload.bin`（v2 完整 payload，支持 REPLACE/BZ/XZ/ZSTD/ZERO/DISCARD），并按 liblp 格式生成 `super.img`（默认 1 MiB 对齐、6 份 metadata、sparse/raw 输出）。
 - **原生 ZIP 打包**：v0.0.18 起新增 `dioxamine.archive.zipPack`，支持 store/deflate、level 1–9、递归目录、ZIP64、进度与取消。
 - **创意工坊**：v0.0.18 将底部 tab 及用户可见的“插件”文案更名为“创意工坊”，配有原创“创意”图标，8 种语言同步。
+- **并行加速**：v0.0.19 为 `payloadExtract` 和 `zipPack` 增加自动并行（最多 4 线程），`zipPack` 默认 deflate level 1 速度优先；可用 `threads` 显式控制。
 - **插件 API 扩展**：`fs`、`archive`、`network`、权限与能力清单、Fastboot 参数化 API。
 - **插件自更新 API**：`dioxamine.plugin.*`，支持 http/https、file://、content:// 和本机路径更新源；安装前宿主确认。
 - **Flash Package 检查**：识别、列出和检查常见线刷包结构。
@@ -26,24 +27,24 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.18）。
+1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.19）。
 2. 允许“安装未知应用”后安装。
 3. 官方版与增强版包名不同，可并存；增强版之间的覆盖升级必须使用同一签名。
 
 ## 文档
 
 - [增强版文档索引](docs/enhanced/README.md)
-- [创意工坊开发文档 v0.0.18 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.18-完整版.md)
+- [创意工坊开发文档 v0.0.19 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.19-完整版.md)
 - [插件自更新 API](docs/src/plugins/api/plugin-update.md)
 - [Manifest 规范](docs/src/plugins/manifest.md)
-- [v0.0.18 发布说明](docs/enhanced/README-v0.0.18.md)
+- [v0.0.19 发布说明](docs/enhanced/README-v0.0.19.md)
 - [上游官方 README（参考）](docs/upstream/README.md)
 
 ## 软件更新
 
 设置 → 关于 → 检查更新 会查询本仓库的 GitHub Releases 最新版本，并打开 APK 下载链接。
 发布 Release 时需使用固定 release keystore 签名；同一签名才能覆盖升级。
-v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.17 可直接升级到 v0.0.18。
+v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.18 可直接升级到 v0.0.19。
 
 ## 构建
 

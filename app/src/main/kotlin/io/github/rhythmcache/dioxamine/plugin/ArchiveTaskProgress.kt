@@ -31,6 +31,35 @@ internal object ArchiveErrorCodes {
     const val IO_ERROR = "IO_ERROR"
 }
 
+internal object ArchiveConcurrency {
+    const val MAX_THREADS = 4
+
+    /**
+     * Resolves the requested archive worker count. 0 means automatic
+     * (up to [MAX_THREADS], capped by the number of jobs). Explicit values
+     * must be between 1 and [MAX_THREADS].
+     */
+    fun resolve(
+        requested: Int,
+        jobs: Int,
+    ): Int {
+        if (requested < 0 || requested > MAX_THREADS) {
+            throw ArchiveOperationException(
+                ArchiveErrorCodes.INVALID_ARGUMENT,
+                "threads must be 0 (auto) or between 1 and $MAX_THREADS",
+            )
+        }
+        if (jobs <= 1) return 1
+        val desired =
+            if (requested == 0) {
+                minOf(MAX_THREADS, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+            } else {
+                requested
+            }
+        return desired.coerceIn(1, minOf(MAX_THREADS, jobs))
+    }
+}
+
 internal open class ArchiveOperationException(
     val code: String,
     message: String,

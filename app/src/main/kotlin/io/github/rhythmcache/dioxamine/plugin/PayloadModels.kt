@@ -96,6 +96,7 @@ internal data class PayloadExtractOptions(
     val partitions: List<String>? = null,
     val overwrite: Boolean = true,
     val verify: Boolean = true,
+    val threads: Int = 0,
 )
 
 internal data class PayloadExtractedPartition(
@@ -110,6 +111,7 @@ internal data class PayloadExtractResult(
     val partitions: List<PayloadExtractedPartition>,
     val skipped: List<String>,
     val warnings: List<String>,
+    val threads: Int = 1,
 ) {
     val files: Int get() = partitions.size
     val bytes: Long get() = partitions.sumOf { it.size }

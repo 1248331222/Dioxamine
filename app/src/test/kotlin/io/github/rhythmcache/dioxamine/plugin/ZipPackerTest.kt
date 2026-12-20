@@ -81,6 +81,54 @@ class ZipPackerTest {
         assertEquals(6, progress.last().entriesDone)
     }
 
+
+    @Test
+    fun parallelDeflateMatchesSequentialContentAndLeavesNoTempFiles() {
+        val files = (0 until 8).map { index ->
+            val bytes = ByteArray(256 * 1024 + index * 17) { value ->
+                ((value * 31 + index * 13) % 251).toByte()
+            }
+            write("images/part-$index.img", bytes)
+            "images/part-$index.img" to bytes
+        }
+        write("boot.img", ByteArray(64 * 1024) { (it % 23).toByte() })
+        val sequential = File(tempDir, "sequential.zip")
+        val parallel = File(tempDir, "parallel.zip")
+        ZipPacker.pack(
+            ZipPackOptions(sourceDir, sequential, level = 1, threads = 1),
+            ArchiveTaskReporter("zip-seq", {}),
+        )
+        val result =
+            ZipPacker.pack(
+                ZipPackOptions(sourceDir, parallel, level = 1, threads = 4),
+                ArchiveTaskReporter("zip-par", {}),
+            )
+        assertEquals(4, result.threads)
+        assertEquals(ZipFile(sequential).use { it.size() }, ZipFile(parallel).use { it.size() })
+        ZipFile(parallel).use { zip ->
+            files.forEach { (name, expected) ->
+                assertEquals(ZipEntry.DEFLATED, zip.getEntry(name).method)
+                assertArrayEquals(expected, readEntry(zip, name))
+            }
+        }
+        assertTrue(tempDir.listFiles().orEmpty().none { it.name.startsWith("zip-entry-") })
+    }
+
+    @Test
+    fun threadCountIsValidated() {
+        write("boot.img", ByteArray(1024))
+        val errors =
+            listOf(-1, 5).map { threads ->
+                expectThrows<ArchiveOperationException> {
+                    ZipPacker.pack(
+                        ZipPackOptions(sourceDir, File(tempDir, "thread-$threads.zip"), threads = threads),
+                        ArchiveTaskReporter("zip-threads", {}),
+                    )
+                }.code
+            }
+        assertEquals(listOf(ArchiveErrorCodes.INVALID_ARGUMENT, ArchiveErrorCodes.INVALID_ARGUMENT), errors)
+    }
+
     @Test
     fun storePacksWithoutChangingEntrySizes() {
         val data = ByteArray(128 * 1024) { index -> ((index * 7) % 251).toByte() }

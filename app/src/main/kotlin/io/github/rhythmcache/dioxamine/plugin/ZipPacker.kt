@@ -6,19 +6,30 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.apache.commons.compress.archivers.zip.Zip64Mode
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 
 internal data class ZipPackOptions(
     val sourceDir: File,
     val destFile: File,
     val entries: List<String> = emptyList(),
     val compression: String = "deflate",
-    val level: Int = 6,
+    val level: Int = 1,
     val overwrite: Boolean = true,
+    val threads: Int = 0,
 )
 
 internal data class ZipPackResult(
@@ -28,6 +39,7 @@ internal data class ZipPackResult(
     val bytes: Long,
     val compression: String,
     val level: Int,
+    val threads: Int = 1,
     val warnings: List<String>,
 )
 
@@ -91,6 +103,12 @@ internal object ZipPacker {
         if (plan.files.isEmpty() && plan.directories.isEmpty()) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "No matching entries to pack")
         }
+        val threads =
+            if (compression == "deflate") {
+                ArchiveConcurrency.resolve(options.threads, plan.files.size)
+            } else {
+                1
+            }
         reporter.report(
             phase = "checking",
             current = 0L,
@@ -102,7 +120,7 @@ internal object ZipPacker {
         )
         val temp = File.createTempFile("zip-${dest.name}.", ".part", destParent)
         try {
-            val packed = writeZip(temp, rootCanonical, plan, options, compression, reporter)
+            val packed = writeZip(temp, rootCanonical, plan, options, compression, reporter, threads)
             reporter.checkCancelled()
             if (!commitTemp(temp, dest)) {
                 throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, "Cannot replace ${dest.absolutePath}")
@@ -123,6 +141,7 @@ internal object ZipPacker {
                 bytes = packed.bytes,
                 compression = compression,
                 level = options.level,
+                threads = threads,
                 warnings = plan.warnings,
             )
         } finally {
@@ -131,6 +150,22 @@ internal object ZipPacker {
     }
 
     private fun writeZip(
+        temp: File,
+        root: File,
+        plan: ZipPlan,
+        options: ZipPackOptions,
+        compression: String,
+        reporter: ArchiveTaskReporter,
+        threads: Int,
+    ): Packed {
+        val deflate = compression == "deflate"
+        if (deflate && threads > 1 && plan.files.size > 1) {
+            return writeZipParallel(temp, root, plan, options, reporter, threads)
+        }
+        return writeZipSequential(temp, root, plan, options, compression, reporter)
+    }
+
+    private fun writeZipSequential(
         temp: File,
         root: File,
         plan: ZipPlan,
@@ -215,6 +250,178 @@ internal object ZipPacker {
             }
         }
         return Packed(entries = entries, bytes = bytes)
+    }
+
+    private fun writeZipParallel(
+        temp: File,
+        root: File,
+        plan: ZipPlan,
+        options: ZipPackOptions,
+        reporter: ArchiveTaskReporter,
+        threads: Int,
+    ): Packed {
+        val totalEntries = plan.files.size + plan.directories.size
+        val bytesDone = AtomicLong(0L)
+        val entriesDone = AtomicInteger(plan.directories.size)
+        val tempParent = temp.parentFile ?: File(".")
+        val tempFiles = ConcurrentLinkedQueue<File>()
+        val executor = Executors.newFixedThreadPool(threads)
+        try {
+            val futures =
+                plan.files.mapIndexed { index, file ->
+                    val relative = file.relativeTo(root).path.replace(File.separatorChar, '/')
+                    executor.submit(
+                        Callable {
+                            reporter.checkCancelled()
+                            val compressed = compressFile(file, options.level, tempParent, tempFiles) { delta ->
+                                reporter.checkCancelled()
+                                if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+                                val current = bytesDone.addAndGet(delta)
+                                reporter.report(
+                                    phase = "packing",
+                                    current = current,
+                                    total = plan.totalBytes,
+                                    message = "Compressing $relative",
+                                    entry = relative,
+                                    entriesDone = entriesDone.get(),
+                                    entriesTotal = totalEntries,
+                                )
+                            }
+                            entriesDone.incrementAndGet()
+                            reporter.report(
+                                phase = "packing",
+                                current = bytesDone.get(),
+                                total = plan.totalBytes,
+                                message = "Compressed $relative",
+                                entry = relative,
+                                entriesDone = entriesDone.get(),
+                                entriesTotal = totalEntries,
+                            )
+                            CompressedFile(
+                                index = index,
+                                file = file,
+                                relative = relative,
+                                metadata = compressed,
+                            )
+                        },
+                    )
+                }
+            val compressedFiles =
+                try {
+                    futures.map { future ->
+                        try {
+                            future.get()
+                        } catch (e: ExecutionException) {
+                            futures.forEach { it.cancel(true) }
+                            val cause = e.cause
+                            when (cause) {
+                                is ArchiveOperationException -> throw cause
+                                is IOException -> throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, cause.message ?: "zip compression failed")
+                                else -> throw ArchiveOperationException(
+                                    ArchiveErrorCodes.IO_ERROR,
+                                    cause?.message ?: "zip compression failed",
+                                )
+                            }
+                        }
+                    }
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw ArchiveCancelledException()
+                }
+            reporter.checkCancelled()
+            ZipArchiveOutputStream(BufferedOutputStream(FileOutputStream(temp), COPY_BUFFER)).use { zip ->
+                zip.setEncoding("UTF-8")
+                zip.setFallbackToUTF8(true)
+                zip.setUseZip64(Zip64Mode.AsNeeded)
+                plan.directories.forEach { directory ->
+                    reporter.checkCancelled()
+                    val name = "${directory.relativeTo(root).path.replace(File.separatorChar, '/')}/"
+                    val entry = ZipArchiveEntry(name)
+                    entry.method = ZipEntry.STORED
+                    entry.size = 0L
+                    entry.compressedSize = 0L
+                    entry.crc = 0L
+                    entry.time = directory.lastModified()
+                    zip.putArchiveEntry(entry)
+                    zip.closeArchiveEntry()
+                }
+                compressedFiles.sortedBy { it.index }.forEach { result ->
+                    reporter.checkCancelled()
+                    val entry = ZipArchiveEntry(result.relative)
+                    entry.method = ZipEntry.DEFLATED
+                    entry.size = result.metadata.size
+                    entry.compressedSize = result.metadata.compressedSize
+                    entry.crc = result.metadata.crc
+                    entry.time = result.file.lastModified()
+                    FileInputStream(result.metadata.compressed).use { input ->
+                        zip.addRawArchiveEntry(entry, input)
+                    }
+                }
+            }
+            return Packed(
+                entries = totalEntries,
+                bytes = bytesDone.get(),
+            )
+        } finally {
+            executor.shutdownNow()
+            runCatching { executor.awaitTermination(5, TimeUnit.SECONDS) }
+            tempFiles.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    private fun compressFile(
+        source: File,
+        level: Int,
+        tempParent: File,
+        tempFiles: ConcurrentLinkedQueue<File>,
+        onBytes: (Long) -> Unit,
+    ): CompressedFileData {
+        val temp = File.createTempFile("zip-entry-", ".part", tempParent)
+        tempFiles += temp
+        val crc = CRC32()
+        var size = 0L
+        var compressedSize = 0L
+        val deflater = Deflater(level, true)
+        try {
+            FileOutputStream(temp).use { output ->
+                BufferedInputStream(FileInputStream(source), COPY_BUFFER).use { input ->
+                    val buffer = ByteArray(COPY_BUFFER)
+                    val outBuffer = ByteArray(COPY_BUFFER)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        crc.update(buffer, 0, read)
+                        size += read
+                        onBytes(read.toLong())
+                        deflater.setInput(buffer, 0, read)
+                        while (!deflater.needsInput()) {
+                            val written = deflater.deflate(outBuffer)
+                            if (written > 0) {
+                                output.write(outBuffer, 0, written)
+                                compressedSize += written
+                            }
+                        }
+                    }
+                    deflater.finish()
+                    while (!deflater.finished()) {
+                        val written = deflater.deflate(outBuffer)
+                        if (written > 0) {
+                            output.write(outBuffer, 0, written)
+                            compressedSize += written
+                        }
+                    }
+                }
+            }
+        } finally {
+            deflater.end()
+        }
+        return CompressedFileData(
+            compressed = temp,
+            size = size,
+            compressedSize = compressedSize,
+            crc = crc.value,
+        )
     }
 
     private fun buildPlan(
@@ -376,5 +583,19 @@ internal object ZipPacker {
     private data class Stat(
         val size: Long,
         val crc: Long,
+    )
+
+    private data class CompressedFileData(
+        val compressed: File,
+        val size: Long,
+        val compressedSize: Long,
+        val crc: Long,
+    )
+
+    private data class CompressedFile(
+        val index: Int,
+        val file: File,
+        val relative: String,
+        val metadata: CompressedFileData,
     )
 }

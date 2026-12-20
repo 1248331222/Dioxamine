@@ -633,7 +633,8 @@
                 var payload = {
                     partitions: options.partitions || [],
                     overwrite: options.overwrite !== false,
-                    verify: options.verify !== false
+                    verify: options.verify !== false,
+                    threads: options.threads == null ? 0 : options.threads
                 };
                 if (options.taskId != null && options.taskId !== '') payload.taskId = options.taskId;
                 return callNativeWithProgress(
@@ -675,8 +676,9 @@
                 var payload = {
                     entries: options.entries || [],
                     compression: options.compression || 'deflate',
-                    level: options.level == null ? 6 : options.level,
-                    overwrite: options.overwrite !== false
+                    level: options.level == null ? 1 : options.level,
+                    overwrite: options.overwrite !== false,
+                    threads: options.threads == null ? 0 : options.threads
                 };
                 if (options.taskId != null && options.taskId !== '') payload.taskId = options.taskId;
                 return callNativeWithProgress(

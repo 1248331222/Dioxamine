@@ -2188,6 +2188,7 @@ class DioxaminePluginBridge(
                                 partitions = selected.takeIf { it.isNotEmpty() },
                                 overwrite = options.optBoolean("overwrite", true),
                                 verify = options.optBoolean("verify", true),
+                                threads = options.optInt("threads", 0),
                             ),
                         reporter = reporter,
                     )
@@ -2214,6 +2215,7 @@ class DioxaminePluginBridge(
                             },
                         )
                         put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
+                        put("threads", result.threads)
                         put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
                     },
                 )
@@ -2391,8 +2393,9 @@ class DioxaminePluginBridge(
                             destFile = dest,
                             entries = entries,
                             compression = options.optString("compression", "deflate"),
-                            level = options.optInt("level", 6),
+                            level = options.optInt("level", 1),
                             overwrite = options.optBoolean("overwrite", true),
+                            threads = options.optInt("threads", 0),
                         ),
                         reporter,
                     )
@@ -2404,6 +2407,7 @@ class DioxaminePluginBridge(
                         put("size", result.size)
                         put("entries", result.entries)
                         put("bytes", result.bytes)
+                        put("threads", result.threads)
                         put("compression", result.compression)
                         put("level", result.level)
                         put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
@@ -3223,6 +3227,9 @@ class DioxaminePluginBridge(
                                         for (level in 1..9) add(level)
                                     },
                                 )
+                                put("zipDefaultLevel", 1)
+                                put("zipThreads", ArchiveConcurrency.MAX_THREADS)
+                                put("payloadThreads", ArchiveConcurrency.MAX_THREADS)
                                 put(
                                     "payloadCompression",
                                     buildJsonArray {
