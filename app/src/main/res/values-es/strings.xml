@@ -1004,4 +1004,6 @@
     <string name="plugin_background_continue">Continuar</string>
     <string name="plugin_background_exit">Salir</string>
 
+    <string name="plugin_force_exit_prompt">Pulsa atrás otra vez para forzar la salida del extensión</string>
+    <string name="plugin_force_exit_done">Se ha cerrado el extensión</string>
 </resources>

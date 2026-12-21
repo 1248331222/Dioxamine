@@ -1021,6 +1021,8 @@
     <string name="plugin_background_continue">继续</string>
     <string name="plugin_background_exit">退出</string>
 
+    <string name="plugin_force_exit_prompt">再按一次返回键强制退出创意工坊</string>
+    <string name="plugin_force_exit_done">已退出创意工坊</string>
     <string name="wireless_pairing_title">无线调试配对</string>
     <string name="wireless_pairing_channel_name">无线调试配对</string>
     <string name="wireless_pairing_channel_desc">在开发者选项保持打开时提供配对输入</string>

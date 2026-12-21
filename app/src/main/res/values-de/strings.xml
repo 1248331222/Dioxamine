@@ -1004,4 +1004,6 @@
     <string name="plugin_background_continue">Weiter</string>
     <string name="plugin_background_exit">Beenden</string>
 
+    <string name="plugin_force_exit_prompt">Erneut Zurück drücken, um das Beenden des Erweiterungen zu erzwingen</string>
+    <string name="plugin_force_exit_done">Erweiterung beendet</string>
 </resources>

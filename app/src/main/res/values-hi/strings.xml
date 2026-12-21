@@ -1003,4 +1003,6 @@
     <string name="plugin_background_continue">जारी रखें</string>
     <string name="plugin_background_exit">बंद करें</string>
 
+    <string name="plugin_force_exit_prompt">एक्सटेंशन से जबरन बाहर निकलने के लिए एक बार फिर बैक दबाएं</string>
+    <string name="plugin_force_exit_done">एक्सटेंशन से बाहर निकल गए</string>
 </resources>

@@ -34,6 +34,8 @@ import io.github.rhythmcache.dioxamine.fastboot.ListenForFastbootDevices
 import io.github.rhythmcache.dioxamine.scrcpy.ScrcpyScreen
 import io.github.rhythmcache.dioxamine.scrcpy.ScrcpyViewModel
 import io.github.rhythmcache.dioxamine.settings.SettingsScreen
+import io.github.rhythmcache.dioxamine.plugin.PluginHost
+import io.github.rhythmcache.dioxamine.plugin.PluginHostState
 import io.github.rhythmcache.dioxamine.plugin.PluginsScreen
 import io.github.rhythmcache.adb.AdbDeviceMode
 import androidx.core.view.WindowCompat
@@ -128,6 +130,7 @@ class MainActivity : AppCompatActivity() {
 fun DioxamineApp(keyDir: File) {
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableStateOf(Tab.ADB) }
+    val pluginHost = remember { PluginHostState() }
     val vm: AdbViewModel = viewModel(factory = object : androidx.lifecycle.ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -159,7 +162,7 @@ fun DioxamineApp(keyDir: File) {
     }
 
     var isScrcpyFullScreen by remember { mutableStateOf(false) }
-    var isPluginActive by remember { mutableStateOf(false) }
+    val isPluginActive = pluginHost.isForeground && pluginHost.activePluginId != null
 
     DisposableEffect(isScrcpyFullScreen) {
         val activity = context as? ComponentActivity
@@ -201,6 +204,7 @@ fun DioxamineApp(keyDir: File) {
         isScrcpyFullScreen = false
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             if (!hideBottomBar) {
@@ -245,22 +249,32 @@ fun DioxamineApp(keyDir: File) {
                 Tab.SCRCPY -> ScrcpyScreen(vm, scrcpyVm = scrcpyVm, onFullScreenChange = { isScrcpyFullScreen = it })
                 Tab.FASTBOOT -> FastbootScreen(fastbootVm)
                 Tab.PLUGINS -> PluginsScreen(
-                    vm = vm,
-                    fastbootVm = fastbootVm,
-                    pluginRepo = pluginRepo,
+                    repo = pluginRepo,
                     permissionGate = permissionGate,
-                    dialogGate = dialogGate,
-                    safBridge = safBridge,
-                    // Opening a (possibly backgrounded) plugin switches the app to the
-                    // Creative Workshop tab and hides the bottom navigation while it is on screen.
-                    onPluginActiveChange = {
-                        isPluginActive = it
-                        if (it) selectedTab = Tab.PLUGINS
-                    },
-                    onPluginForegroundChange = { isPluginActive = it },
+                    permissionStore = permissionStore,
+                    host = pluginHost,
                 )
                 Tab.SETTINGS -> SettingsScreen(vm)
             }
         }
+    }
+
+    // The live plugin WebView lives at the app root, outside the tab switch, so a
+    // parked plugin survives ADB / Scrcpy / Fastboot / Settings. The host draws
+    // nothing when no plugin is open, so the normal tab content stays untouched.
+    // isPluginActive is derived from the host state above, so the bottom bar reacts
+    // in the same composition instead of one frame later.
+    // Always composed: a parked plugin's WebView must survive while other tabs are used.
+    // PluginHost itself draws nothing when no plugin is open and stays zero-sized while
+    // the plugin is parked.
+    PluginHost(
+        host = pluginHost,
+        vm = vm,
+        fastbootVm = fastbootVm,
+        repo = pluginRepo,
+        permissionGate = permissionGate,
+        dialogGate = dialogGate,
+        safBridge = safBridge,
+    )
     }
 }

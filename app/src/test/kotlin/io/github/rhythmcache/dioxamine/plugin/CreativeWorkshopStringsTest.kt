@@ -94,17 +94,32 @@ class CreativeWorkshopStringsTest {
     }
 
     @Test
-    fun firstBackPressOpensDialogInsteadOfForceExit() {
+    fun firstBackPressOpensDialogAndTripleBackStillForceExits() {
+        val host = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginsScreen.kt").readText()
         val runner = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
-        assertFalse("v0.0.23 removed the triple-press force exit", runner.contains("rapidBackPressCount"))
-        assertFalse("v0.0.23 removed the force-exit toast", runner.contains("plugin_force_exit_done"))
-        // The back handler asks the host for the leave prompt on every press.
-        assertTrue(runner.contains("BackHandler"))
+        assertTrue("v0.0.26 restores the triple-press policy", host.contains("BackAction.FORCE_EXIT"))
+        assertTrue("force-exit prompt is restored", host.contains("plugin_force_exit_prompt"))
+        assertTrue("force-exit toast is restored", host.contains("plugin_force_exit_done"))
+        assertTrue("host owns the back handler", host.contains("BackHandler"))
         // While the prompt is open, back only dismisses it.
-        assertTrue(runner.contains("navigation.isLeavePromptOpen()"))
+        assertTrue(host.contains("host.leavePromptVisible"))
         // A cancelled prompt forwards the back press to an intercepting plugin ("1转").
         assertTrue(runner.contains("cancelBackRequest"))
         assertTrue(runner.contains("bridge.dispatchBackButton()"))
+    }
+
+    @Test
+    fun pluginHostLivesAtRootAndBackgroundHidesTheNativeView() {
+        val main = File("src/main/kotlin/io/github/rhythmcache/dioxamine/MainActivity.kt").readText()
+        val host = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginsScreen.kt").readText()
+        val runner = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
+        assertTrue("PluginHost is composed at app root", main.contains("PluginHost("))
+        assertTrue("PluginHost is outside the tab switch", main.contains("PluginHostState()"))
+        assertTrue("workshop tab only shows the list", main.contains("Tab.PLUGINS -> PluginsScreen("))
+        assertTrue("background plugin is tracked", host.contains("isForeground"))
+        assertTrue("background WebView is explicitly invisible", runner.contains("android.view.View.INVISIBLE"))
+        assertTrue("background WebView clears focus", runner.contains("clearFocus()"))
+        assertTrue("background WebView container collapses", runner.contains("Modifier.size(0.dp)"))
     }
 
     @Test

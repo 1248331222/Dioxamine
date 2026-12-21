@@ -1013,4 +1013,6 @@
     <string name="plugin_background_continue">Продолжить</string>
     <string name="plugin_background_exit">Закрыть</string>
 
+    <string name="plugin_force_exit_prompt">Нажмите «Назад» еще раз для принудительного выхода из расширения</string>
+    <string name="plugin_force_exit_done">Расширение закрыт</string>
 </resources>

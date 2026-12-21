@@ -1004,4 +1004,6 @@
     <string name="plugin_background_continue">ادامه</string>
     <string name="plugin_background_exit">خروج</string>
 
+    <string name="plugin_force_exit_prompt">برای خروج اجباری از افزونه، یک‌بار دیگر دکمه بازگشت را بزنید</string>
+    <string name="plugin_force_exit_done">از افزونه خارج شدید</string>
 </resources>

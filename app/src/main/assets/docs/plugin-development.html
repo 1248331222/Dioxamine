@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: c307c2bac4fc66d839db6265bd1743749d9cbe4cf968a97c30e742adf3feabd1 -->
+<!-- source-sha256: 19655dc3c3aaed7a484881eaadcf2ec511a0600aecc932d038ef945133015d33 -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0023">Dioxamine 增强版插件开发文档（v0.0.23 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.23</strong></p>
+<h1 id="dioxamine-v0026">Dioxamine 增强版插件开发文档（v0.0.26 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.26</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.23</code></td>
+<td><code>0.0.26</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10023</code></td>
+<td><code>10026</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -108,7 +108,7 @@ v0.0.10 变更：<strong>彻底移除悬浮窗配对方式，只保留通知栏�
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></strong>（<code>getInfo</code>/<code>checkUpdate</code>/
 <code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA <code>payload.bin</code> 原生解析/提取与 <code>super.img</code> 打包；v0.0.18 新增原生 <code>archive.zipPack</code>，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件。</p>
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA <code>payload.bin</code> 原生解析/提取与 <code>super.img</code> 打包；v0.0.18 新增原生 <code>archive.zipPack</code>，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出，恢复第二次提示、第三次强制退出。</p>
 <p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
 <blockquote>
@@ -152,7 +152,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.23</th>
+<th>增强版 v0.0.26</th>
 </tr>
 </thead>
 <tbody>
@@ -164,12 +164,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.23</td>
+<td>0.0.26</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10023</td>
+<td>10026</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -304,7 +304,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10023,
+  "minAppVersionCode": 10026,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -1138,16 +1138,26 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
   开发者选项在前台而错过配对窗口。</li>
 <li><strong>插件页顶部固定栏移除</strong>：插件全屏显示插件内容，不再显示插件名、版本与返回按钮；状态栏
   与手势导航条保留安全内边距。退出路径改为：插件内 <code>exitPlugin()</code>、系统返回键、工坊后台列表。</li>
-<li><strong>插件后台运行</strong>：返回软件时可在「后台运行 / 退出插件」中选择。后台运行时插件 WebView、
-  JS 定时器、已打开的桥接会话保留，工坊顶部显示“正在后台运行：&lt;插件名&gt;”，可继续或退出；
-  重复打开插件不会重新加载页面。同一时间只运行一个前台插件。</li>
-<li>v0.0.23 调整返回键：第一次按返回就弹「离开插件」选择框，三个操作为“后台运行 / 退出插件 /
-  取消”；取消等于误触，留在插件页并把返回事件转给 <code>interceptBackButton</code> 插件。移除了旧版本
-  的“连按 3 次强制退出”隐藏逻辑和连按 Toast。</li>
+<li><strong>插件后台运行（v0.0.26 修复）</strong>：插件 WebView 宿主已从工坊 tab 分支移到 <code>MainActivity</code>
+  根部（<code>when (selectedTab)</code> 之外）；选择“后台运行”后切到 ADB/Scrcpy/Fastboot/设置页，
+  WebView 不再被销毁或重建。后台时容器零尺寸、原生 WebView 设为 <code>INVISIBLE</code> 并清除焦点，
+  页面不再残留，普通界面保持可操作；只有前台插件才全屏覆盖。工坊顶部显示后台入口，可继续
+  或退出；同一时间只运行一个插件。</li>
+<li><strong>返回键</strong>：第一次按返回弹「离开插件」选择框；取消后不重置计数并转发返回事件；第二次
+  提示“再按一次返回键强制退出”；第三次强制退出。</li>
 <li><strong>工坊页标题移除</strong>：不再单独占用一行显示“创意工坊”，页面顶部直接是“已安装 / 浏览”切换栏。</li>
 <li><strong>说明文案</strong>：中文改为“创意无限，想打造自己的工具，请参阅创意工坊文档”，其余 7 种语言同步。</li>
 </ul>
-<h3 id="815-v0018">8.15 v0.0.18 的“创意工坊”界面更名</h3>
+<h3 id="815-v0026">8.15 v0.0.26 插件后台运行修复</h3>
+<ul>
+<li>拆分 <code>PluginsScreen</code>（工坊列表，留在工坊 tab）与 <code>PluginHost</code>（运行中的 WebView，放在
+  <code>MainActivity</code> 根部），因此切 tab 不再销毁插件，也不会在默认 ADB 页叠加工坊列表。</li>
+<li>后台插件零尺寸，原生 WebView 显式 <code>View.INVISIBLE</code>、清除焦点、不安装返回键处理，不会
+  残留画面或阻挡触摸；选择“继续”时恢复原实例，不重新加载。</li>
+<li>恢复三次返回：第一次弹窗、第二次提示、第三次强制退出；弹窗打开时返回只关闭弹窗。</li>
+<li>单插件后台保留；同一时间一个前台插件。</li>
+</ul>
+<h3 id="816-v0018">8.16 v0.0.18 的“创意工坊”界面更名</h3>
 <p>v0.0.18 将底部 tab 和用户可见的插件模块文案更名为 <strong>创意工坊</strong>：</p>
 <ul>
 <li>底部 tab 使用原创“创意”图标，短标签为“工坊”，整体显示为创意工坊。</li>
@@ -1471,8 +1481,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10023,
-  "appVersionName": "0.0.23",
+  "appVersionCode": 10026,
+  "appVersionName": "0.0.26",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1936,11 +1946,11 @@ dioxamine.exitPlugin();                // 别名 closePlugin；直接销毁插�
 dioxamine.openBrowser("https://example.com"); // 会先弹原生确认
 </code></pre>
 <p><code>buttonIndex</code> 从 0 开始，取消/返回 -1。</p>
-<p>v0.0.23 起：<code>exitPlugin()</code> 仍是“确定退出”，立即销毁 WebView 与会话；用户按系统返回键时，
-无论网页有没有可后退的历史，宿主都<strong>第一次就</strong>弹出「离开插件」对话框，提供“后台运行”“退出插件”
-和“取消”（关闭弹窗/点空白/按返回键等于误触取消）。取消后不累计连按次数，也不再有任何
-“连按 3 次强制退出”的隐藏机制；外面重开只能走弹窗里的“退出插件”。后台运行时插件页面隐藏，
-但 WebView、JS 定时器和桥接会话继续运行，工坊显示后台入口；插件不显示固定标题栏。</p>
+<p>v0.0.26 起：<code>exitPlugin()</code> 仍是“确定退出”，立即销毁 WebView 与会话；用户按系统返回键时，
+宿主第一次弹出「离开插件」对话框，提供“后台运行”“退出插件”和“取消”；取消后计数不归零，
+第二次按返回显示“再按一次返回键强制退出”，第三次强制退出。后台运行时插件页面真正隐藏
+（WebView 设为 INVISIBLE、容器零尺寸、清焦点），但 WebView、JS 定时器和桥接会话继续运行，
+切到 ADB/Scrcpy/Fastboot/设置页也不会销毁；工坊显示后台入口；插件不显示固定标题栏。</p>
 <h3 id="132">13.2 主题与语言</h3>
 <pre><code class="language-javascript">const theme = dioxamine.getTheme();    // { isDark }
 dioxamine.onThemeChange(t =&gt; console.log(t.isDark));
@@ -1965,10 +1975,10 @@ dioxamine.defaultBack();
 </code></pre>
 <p>DOM 事件：<code>dioxamine-back-button</code>、<code>dioxamine-volume-button</code>、<code>dioxamine-button</code>。
 设置 <code>onBackButton(null)</code> / <code>onVolumeButton(null)</code> 关闭拦截。</p>
-<p>v0.0.23 起，宿主统一按系统返回键先弹「离开插件」对话框（不再先执行网页后退）。
-若用户取消（误触）：网页有可后退历史时执行网页后退；否则把这次返回事件转给声明了
-<code>interceptBackButton</code> 的插件，插件自己的二级页面或面板可以照常关闭。插件若需要自己的
-返回逻辑，继续用 <code>onBackButton</code> / <code>interceptBackButton</code>。宿主不再提供“连按 3 次强制退出”。</p>
+<p>v0.0.26 起，宿主统一按系统返回键：第一次弹「离开插件」对话框；取消后网页有可后退历史时
+执行网页后退，否则把这次返回事件转给声明了 <code>interceptBackButton</code> 的插件。第二次显示
+“再按一次返回键强制退出”提示，第三次强制退出。插件若需要自己的返回逻辑，继续用
+<code>onBackButton</code> / <code>interceptBackButton</code>。</p>
 <h3 id="134">13.4 震动 / 触觉</h3>
 <pre><code class="language-javascript">dioxamine.vibrate(100);               // 1–3000 ms，默认 50
 dioxamine.haptics.selection();
@@ -2296,7 +2306,7 @@ zip -r ../com.example.myplugin.zip .
 <li><code>archive.extract</code> 不创建符号链接/硬链接。</li>
 <li>WebView 禁止远程脚本、图片、<code>fetch</code>；所有联网走 Bridge。</li>
 <li>增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。</li>
-<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.23 沿用同一固定 release 签名，可从 v0.0.22 正常覆盖升级。</li>
+<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.26 沿用同一固定 release 签名，可从 v0.0.23 正常覆盖升级。</li>
 <li>OEM 对 <code>Android/data</code>、<code>Android/obb</code> 可能还有额外限制。</li>
 <li>错误码与能力字段以 <code>getHostCapabilities()</code> 与实际运行环境为准。</li>
 </ul>

@@ -8,11 +8,9 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import io.github.rhythmcache.dioxamine.MainActivity
 import io.github.rhythmcache.dioxamine.core.AppLogger
-import android.widget.Toast
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
@@ -57,6 +55,7 @@ fun PluginRunnerScreen(
     exitRequest: Int = 0,
     leavePromptOpen: Boolean = false,
     cancelBackRequest: Int = 0,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -252,7 +251,8 @@ fun PluginRunnerScreen(
                     }
                 },
                 onFullScreenChanged = { enable ->
-                    isFullScreen = enable
+                    // A hidden background plugin must never take over the window.
+                    if (isActive) isFullScreen = enable
                 },
                 onClosePlugin = { navigation.onBack() },
                 onDefaultBack = {
@@ -293,17 +293,14 @@ fun PluginRunnerScreen(
         }
     }
 
-    BackHandler {
-        // While the leave prompt is open, back only dismisses it (= cancel).
-        if (navigation.isLeavePromptOpen()) return@BackHandler
-        // v0.0.23: the first back press always asks what to do — background running,
-        // exiting the plugin, or "oops, take me back". The secret three-press force
-        // exit and the constant double-press toast are gone.
-        navigation.onBackground()
-    }
+    // v0.0.26: the host now owns the back-key policy so the counter survives the
+    // leave dialog (1st press = dialog, 2nd = prompt, 3rd = force exit). The runner
+    // only exposes what happened to the host.
+    // System back-key handling lives in PluginHost, so the 1st/2nd/3rd press counter
+    // survives the leave dialog. The runner does not install its own BackHandler.
 
-    DisposableEffect(interceptVolumeButtons, bridge) {
-        if (interceptVolumeButtons) {
+    DisposableEffect(interceptVolumeButtons, bridge, isActive) {
+        if (interceptVolumeButtons && isActive) {
             MainActivity.setKeyEventInterceptor(bridge) { event ->
                 val keyCode = event.keyCode
                 if (keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
@@ -390,7 +387,7 @@ fun PluginRunnerScreen(
             PaddingValues(top = top, bottom = bottom)
         }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = if (isActive) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
         Box(
             modifier =
                 Modifier
@@ -403,6 +400,12 @@ fun PluginRunnerScreen(
             }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
+                update = { view ->
+                    // Do not just shrink the Compose container: a hardware WebView layer
+                    // can keep its last frame visible. Toggle the native view explicitly.
+                    view.visibility = if (isActive) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                    if (!isActive) view.clearFocus()
+                },
                 factory = { ctx ->
                     WebView.setWebContentsDebuggingEnabled(webViewDebugEnabled)
                     WebView(ctx).apply {
@@ -422,6 +425,7 @@ fun PluginRunnerScreen(
                         )
                         isFocusable = true
                         isFocusableInTouchMode = true
+                        visibility = if (isActive) android.view.View.VISIBLE else android.view.View.INVISIBLE
                         setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
 
                         addJavascriptInterface(bridge, "DioxamineNative")
