@@ -1012,4 +1012,7 @@
     <string name="plugin_background_exit">Sair</string>
 
     <string name="plugin_background_many_warning">Várias extensões estão em segundo plano; isso pode aumentar o uso de bateria e memória.</string>
+    <string name="settings_glass_title">Barra de vidro líquido</string>
+    <string name="settings_glass_desc">A barra flutuante desfoca a página atrás dela.</string>
+    <string name="settings_glass_unsupported">Vidro líquido requer Android 12 ou mais recente.</string>
 </resources>

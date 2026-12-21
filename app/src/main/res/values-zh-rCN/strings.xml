@@ -1060,4 +1060,7 @@
     <string name="wireless_pairing_connect_port_hint">连接端口（无线调试页面）</string>
     <string name="wireless_pairing_enter_port">输入配对端口</string>
     <string name="plugin_background_many_warning">后台插件较多，可能增加电量和内存占用。</string>
+    <string name="settings_glass_title">液态玻璃底栏</string>
+    <string name="settings_glass_desc">悬浮底栏会模糊其后的页面内容。</string>
+    <string name="settings_glass_unsupported">液态玻璃需要 Android 12 或更高版本。</string>
 </resources>

@@ -1005,4 +1005,7 @@
     <string name="plugin_background_exit">Salir</string>
 
     <string name="plugin_background_many_warning">Varias extensiones se ejecutan en segundo plano; esto puede aumentar el consumo de batería y memoria.</string>
+    <string name="settings_glass_title">Barra de cristal líquido</string>
+    <string name="settings_glass_desc">La barra flotante difumina la página que tiene detrás.</string>
+    <string name="settings_glass_unsupported">Cristal líquido requiere Android 12 o posterior.</string>
 </resources>

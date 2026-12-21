@@ -1005,4 +1005,7 @@
     <string name="plugin_background_exit">خروج</string>
 
     <string name="plugin_background_many_warning">چند افزونه در پس‌زمینه اجرا می‌شوند؛ این ممکن است مصرف باتری و حافظه را افزایش دهد.</string>
+    <string name="settings_glass_title">نوار شیشه مایع</string>
+    <string name="settings_glass_desc">نوار شناور صفحه پشت خود را مات می‌کند.</string>
+    <string name="settings_glass_unsupported">شیشه مایع به اندروید ۱۲ یا جدیدتر نیاز دارد.</string>
 </resources>

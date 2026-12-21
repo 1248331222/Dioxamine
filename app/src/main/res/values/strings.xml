@@ -1062,4 +1062,7 @@
     <string name="wireless_pairing_connect_port_hint">Connect port (Wireless debugging page)</string>
     <string name="wireless_pairing_enter_port">Enter pairing port</string>
     <string name="plugin_background_many_warning">Several plugins are running in the background; this may increase battery and memory usage.</string>
+    <string name="settings_glass_title">Liquid glass bottom bar</string>
+    <string name="settings_glass_desc">Blurs the page behind the floating bar.</string>
+    <string name="settings_glass_unsupported">Liquid glass needs Android 12 or newer.</string>
 </resources>

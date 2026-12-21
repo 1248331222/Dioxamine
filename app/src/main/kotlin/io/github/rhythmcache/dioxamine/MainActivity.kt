@@ -11,6 +11,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.text.style.TextOverflow
+import android.os.Build
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -28,6 +41,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.rhythmcache.dioxamine.adb.*
 import io.github.rhythmcache.dioxamine.core.*
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.rhythmcache.dioxamine.ui.liquid.LiquidBottomTabs
+import androidx.compose.ui.util.fastCoerceIn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.layout.Box
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalDropletPosition
+import kotlin.math.abs
 import io.github.rhythmcache.dioxamine.fastboot.FastbootScreen
 import io.github.rhythmcache.dioxamine.fastboot.FastbootViewModel
 import io.github.rhythmcache.dioxamine.fastboot.ListenForFastbootDevices
@@ -105,6 +127,9 @@ class MainActivity : AppCompatActivity() {
             var currentUseMonet by remember {
                 mutableStateOf(prefsState.getBoolean("use_monet", false))
             }
+            var liquidGlass by remember {
+                mutableStateOf(prefsState.getBoolean("liquid_glass_enabled", true))
+            }
 
             DisposableEffect(Unit) {
                 val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
@@ -113,6 +138,8 @@ class MainActivity : AppCompatActivity() {
                             .getOrDefault(AppTheme.SYSTEM)
                     } else if (key == "use_monet") {
                         currentUseMonet = prefs.getBoolean("use_monet", false)
+                    } else if (key == "liquid_glass_enabled") {
+                        liquidGlass = prefs.getBoolean("liquid_glass_enabled", true)
                     }
                 }
                 prefsState.registerOnSharedPreferenceChangeListener(listener)
@@ -120,14 +147,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             DioxamineTheme(appTheme = currentAppTheme, useMonet = currentUseMonet) {
-                DioxamineApp(keyDir = filesDir)
+                DioxamineApp(keyDir = filesDir, liquidGlass = liquidGlass && Build.VERSION.SDK_INT >= 31)
             }
         }
     }
 }
 
 @Composable
-fun DioxamineApp(keyDir: File) {
+fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableStateOf(Tab.ADB) }
     val pluginHost = remember { PluginHostState() }
@@ -204,57 +231,104 @@ fun DioxamineApp(keyDir: File) {
         isScrcpyFullScreen = false
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-    Scaffold(
-        bottomBar = {
-            if (!hideBottomBar) {
-                NavigationBar {
-                    Tab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                            label = { Text(stringResource(tab.labelRes)) }
-                        )
+    val page: @Composable (PaddingValues) -> Unit = { padding ->
+            val layoutDirection = LocalLayoutDirection.current
+            val contentPadding = remember(padding, isImeVisible, layoutDirection) {
+                if (isImeVisible) {
+                    PaddingValues(
+                        start = padding.calculateStartPadding(layoutDirection),
+                        top = padding.calculateTopPadding(),
+                        end = padding.calculateEndPadding(layoutDirection),
+                        bottom = 0.dp
+                    )
+                } else {
+                    padding
+                }
+            }
+            Box(
+                modifier = if (isFullScreen) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .padding(contentPadding)
+                        .consumeWindowInsets(contentPadding)
+                        .fillMaxSize()
+                    // Keep the last list item clear of the floating glass bar.
+                    .padding(bottom = if (liquidGlass) 88.dp else 0.dp)
+                }
+            ) {
+                when (selectedTab) {
+                    Tab.ADB -> AdbScreen(vm)
+                    Tab.SCRCPY -> ScrcpyScreen(vm, scrcpyVm = scrcpyVm, onFullScreenChange = { isScrcpyFullScreen = it })
+                    Tab.FASTBOOT -> FastbootScreen(fastbootVm)
+                    Tab.PLUGINS -> PluginsScreen(
+                        repo = pluginRepo,
+                        permissionGate = permissionGate,
+                        permissionStore = permissionStore,
+                        host = pluginHost,
+                    )
+                    Tab.SETTINGS -> SettingsScreen(vm)
+                }
+            }
+    }
+
+    if (!liquidGlass) {
+        Scaffold(
+            bottomBar = {
+                if (!hideBottomBar) {
+                    NavigationBar {
+                        Tab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = selectedTab == tab,
+                                onClick = { selectedTab = tab },
+                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                                label = { Text(stringResource(tab.labelRes)) }
+                            )
+                        }
                     }
                 }
             }
+        ) { padding ->
+            page(padding)
         }
-    ) { padding ->
-        val layoutDirection = LocalLayoutDirection.current
-        val contentPadding = remember(padding, isImeVisible, layoutDirection) {
-            if (isImeVisible) {
-                PaddingValues(
-                    start = padding.calculateStartPadding(layoutDirection),
-                    top = padding.calculateTopPadding(),
-                    end = padding.calculateEndPadding(layoutDirection),
-                    bottom = 0.dp
-                )
-            } else {
-                padding
+    } else {
+        // Liquid glass (Kyant0 AndroidLiquidGlass): the page is recorded as the backdrop and
+        // the floating bar samples it. Only this copy of the page is composed.
+        val backdrop = rememberLayerBackdrop()
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                bottomBar = {},
+                containerColor = Color.Transparent,
+            ) { padding ->
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                    page(padding)
+                }
             }
-        }
-        Box(
-            modifier = if (isFullScreen) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier
-                    .padding(contentPadding)
-                    .consumeWindowInsets(contentPadding)
-                    .fillMaxSize()
-            }
-        ) {
-            when (selectedTab) {
-                Tab.ADB -> AdbScreen(vm)
-                Tab.SCRCPY -> ScrcpyScreen(vm, scrcpyVm = scrcpyVm, onFullScreenChange = { isScrcpyFullScreen = it })
-                Tab.FASTBOOT -> FastbootScreen(fastbootVm)
-                Tab.PLUGINS -> PluginsScreen(
-                    repo = pluginRepo,
-                    permissionGate = permissionGate,
-                    permissionStore = permissionStore,
-                    host = pluginHost,
-                )
-                Tab.SETTINGS -> SettingsScreen(vm)
+            if (!hideBottomBar) {
+                val tabLabels = Tab.entries.map { stringResource(it.labelRes) }
+                // One stable provider, so the bar does not see a new lambda on every recomposition.
+                val selectedTabState = rememberUpdatedState(selectedTab)
+                val selectedIndexProvider = remember {
+                    { Tab.entries.indexOf(selectedTabState.value).coerceAtLeast(0) }
+                }
+                LiquidBottomTabs(
+                    selectedTabIndex = selectedIndexProvider,
+                    onTabSelected = { selectedTab = Tab.entries[it] },
+                    backdrop = backdrop,
+                    tabsCount = Tab.entries.size,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                ) {
+                    Tab.entries.forEachIndexed { index, tab ->
+                        LiquidTabItem(
+                            icon = tab.icon,
+                            label = tabLabels[index],
+                            index = index,
+                        )
+                    }
+                }
             }
         }
     }
@@ -276,5 +350,52 @@ fun DioxamineApp(keyDir: File) {
         dialogGate = dialogGate,
         safBridge = safBridge,
     )
+}
+
+/** One tab of the liquid glass bar. The label stays crisp; only the droplet moves. */
+@Composable
+private fun RowScope.LiquidTabItem(icon: ImageVector, label: String, index: Int) {
+    // Two copies of the label that fade into each other as the droplet arrives: the plain
+    // one fades OUT while the enlarged accent one fades IN, so they never show at the same
+    // time (showing both at once made the text look doubled). The position is read in the
+    // layer block only, so a moving droplet re-draws the labels but never recomposes them.
+    val position = LocalDropletPosition.current
+    val accent = MaterialTheme.colorScheme.primary
+    val neutral = MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier.weight(1f).fillMaxHeight(),
+        contentAlignment = Alignment.Center,
+    ) {
+        @Composable
+        fun Label(tint: Color, isAccentCopy: Boolean) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val closeness = (1f - abs(position.value - index)).fastCoerceIn(0f, 1f)
+                        if (isAccentCopy) {
+                            val scale = 1f + 0.12f * closeness
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = closeness
+                        } else {
+                            alpha = 1f - closeness
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = if (isAccentCopy) null else label,
+                    tint = tint,
+                    modifier = Modifier.size(25.dp),
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+            }
+        }
+        Label(tint = neutral, isAccentCopy = false)
+        Label(tint = accent, isAccentCopy = true)
     }
 }

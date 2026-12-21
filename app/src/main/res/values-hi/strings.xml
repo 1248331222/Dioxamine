@@ -1004,4 +1004,7 @@
     <string name="plugin_background_exit">बंद करें</string>
 
     <string name="plugin_background_many_warning">कई एक्सटेंशन पृष्ठभूमि में चल रहे हैं; इससे बैटरी और मेमोरी उपयोग बढ़ सकता है।</string>
+    <string name="settings_glass_title">लिक्विड ग्लास पट्टी</string>
+    <string name="settings_glass_desc">तैरती पट्टी अपने पीछे के पेज को धुंधला करती है।</string>
+    <string name="settings_glass_unsupported">लिक्विड ग्लास के लिए Android 12 या नया चाहिए।</string>
 </resources>

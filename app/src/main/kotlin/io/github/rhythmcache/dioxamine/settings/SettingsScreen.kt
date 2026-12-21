@@ -82,6 +82,8 @@ fun SettingsScreen(vm: AdbViewModel) {
     var useMonet by remember {
         mutableStateOf(prefs.getBoolean("use_monet", false))
     }
+    var liquidGlass by remember { mutableStateOf(prefs.getBoolean("liquid_glass_enabled", true)) }
+    val glassSupported = android.os.Build.VERSION.SDK_INT >= 31
 
     var loggingEnabled by remember {
         mutableStateOf(prefs.getBoolean("app_logging_enabled", true))
@@ -309,6 +311,35 @@ fun SettingsScreen(vm: AdbViewModel) {
                                 onCheckedChange = { checked ->
                                     useMonet = checked
                                     prefs.edit().putBoolean("use_monet", checked).apply()
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                                Text(
+                                    stringResource(R.string.settings_glass_title),
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (glassSupported) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                )
+                                Text(
+                                    stringResource(if (glassSupported) R.string.settings_glass_desc else R.string.settings_glass_unsupported),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = liquidGlass && glassSupported,
+                                enabled = glassSupported,
+                                onCheckedChange = { checked ->
+                                    liquidGlass = checked
+                                    prefs.edit().putBoolean("liquid_glass_enabled", checked).apply()
                                 }
                             )
                         }

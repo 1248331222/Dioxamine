@@ -1005,4 +1005,7 @@
     <string name="plugin_background_exit">Beenden</string>
 
     <string name="plugin_background_many_warning">Mehrere Erweiterungen laufen im Hintergrund; das kann Akku- und Speicherverbrauch erhöhen.</string>
+    <string name="settings_glass_title">Flüssigglas-Leiste</string>
+    <string name="settings_glass_desc">Die schwebende Leiste verwischt die Seite dahinter.</string>
+    <string name="settings_glass_unsupported">Flüssigglas benötigt Android 12 oder neuer.</string>
 </resources>
