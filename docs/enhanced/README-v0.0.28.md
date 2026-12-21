@@ -21,7 +21,7 @@
 - 按住和拖动过程中的动画为人工确认，未做自动化帧率测量。
 - Release APK 使用固定 release 签名（证书 SHA-256
   `9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
-- APK SHA-256：`__APK_SHA256__`
+- APK SHA-256：`6e2cfbb1a272f9a512396cb54041b2a4ae794f76528412bddce559eee9345be5`
 
 ## 第三方组件
 
