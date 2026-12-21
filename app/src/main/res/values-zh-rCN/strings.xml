@@ -1021,8 +1021,6 @@
     <string name="plugin_background_continue">继续</string>
     <string name="plugin_background_exit">退出</string>
 
-    <string name="plugin_force_exit_prompt">再按一次返回键强制退出创意工坊</string>
-    <string name="plugin_force_exit_done">已退出创意工坊</string>
     <string name="wireless_pairing_title">无线调试配对</string>
     <string name="wireless_pairing_channel_name">无线调试配对</string>
     <string name="wireless_pairing_channel_desc">在开发者选项保持打开时提供配对输入</string>
@@ -1061,4 +1059,5 @@
     <string name="plugin_perm_wireless">管理本机无线调试的配对和连接，打开开发者选项并请求通知权限</string>
     <string name="wireless_pairing_connect_port_hint">连接端口（无线调试页面）</string>
     <string name="wireless_pairing_enter_port">输入配对端口</string>
+    <string name="plugin_background_many_warning">后台插件较多，可能增加电量和内存占用。</string>
 </resources>

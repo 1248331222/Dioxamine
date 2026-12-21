@@ -1023,8 +1023,6 @@
     <string name="plugin_background_continue">Continue</string>
     <string name="plugin_background_exit">Exit</string>
 
-    <string name="plugin_force_exit_prompt">Press back once more to force exit Creative Workshop</string>
-    <string name="plugin_force_exit_done">Exited Creative Workshop</string>
     <string name="wireless_pairing_title">Wireless debugging pairing</string>
     <string name="wireless_pairing_channel_name">Wireless debugging pairing</string>
     <string name="wireless_pairing_channel_desc">Shows pairing controls while Developer options stays open</string>
@@ -1063,4 +1061,5 @@
     <string name="plugin_perm_wireless">Manage this device’s wireless debugging pairing and connections, open Developer options, and request notification permission</string>
     <string name="wireless_pairing_connect_port_hint">Connect port (Wireless debugging page)</string>
     <string name="wireless_pairing_enter_port">Enter pairing port</string>
+    <string name="plugin_background_many_warning">Several plugins are running in the background; this may increase battery and memory usage.</string>
 </resources>

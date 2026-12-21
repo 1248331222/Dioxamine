@@ -162,7 +162,7 @@ fun DioxamineApp(keyDir: File) {
     }
 
     var isScrcpyFullScreen by remember { mutableStateOf(false) }
-    val isPluginActive = pluginHost.isForeground && pluginHost.activePluginId != null
+    val isPluginActive = pluginHost.isForeground
 
     DisposableEffect(isScrcpyFullScreen) {
         val activity = context as? ComponentActivity

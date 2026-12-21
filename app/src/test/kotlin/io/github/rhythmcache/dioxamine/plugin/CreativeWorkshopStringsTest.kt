@@ -59,6 +59,7 @@ class CreativeWorkshopStringsTest {
                 "plugin_background_hint",
                 "plugin_background_continue",
                 "plugin_background_exit",
+                "plugin_background_many_warning",
             ).forEach { name ->
                 assertTrue("$folder is missing $name", !string(folder, name).isNullOrBlank())
             }
@@ -94,29 +95,31 @@ class CreativeWorkshopStringsTest {
     }
 
     @Test
-    fun firstBackPressOpensDialogAndTripleBackStillForceExits() {
+    fun firstBackOpensLeavePromptWithoutTripleForceExit() {
         val host = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginsScreen.kt").readText()
         val runner = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
-        assertTrue("v0.0.26 restores the triple-press policy", host.contains("BackAction.FORCE_EXIT"))
-        assertTrue("force-exit prompt is restored", host.contains("plugin_force_exit_prompt"))
-        assertTrue("force-exit toast is restored", host.contains("plugin_force_exit_done"))
+        assertFalse("v0.0.27 removed the triple-press force exit", host.contains("FORCE_EXIT"))
+        assertFalse("force-exit strings are gone", host.contains("plugin_force_exit_prompt"))
         assertTrue("host owns the back handler", host.contains("BackHandler"))
+        assertTrue("first back opens the leave prompt", host.contains("requestLeavePrompt()"))
         // While the prompt is open, back only dismisses it.
         assertTrue(host.contains("host.leavePromptVisible"))
-        // A cancelled prompt forwards the back press to an intercepting plugin ("1转").
+        // A cancelled prompt forwards the back press to an intercepting plugin.
         assertTrue(runner.contains("cancelBackRequest"))
         assertTrue(runner.contains("bridge.dispatchBackButton()"))
     }
 
     @Test
-    fun pluginHostLivesAtRootAndBackgroundHidesTheNativeView() {
+    fun pluginHostLivesAtRootSupportsMultiBackgroundAndOpaqueFullscreen() {
         val main = File("src/main/kotlin/io/github/rhythmcache/dioxamine/MainActivity.kt").readText()
         val host = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginsScreen.kt").readText()
         val runner = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
         assertTrue("PluginHost is composed at app root", main.contains("PluginHost("))
         assertTrue("PluginHost is outside the tab switch", main.contains("PluginHostState()"))
         assertTrue("workshop tab only shows the list", main.contains("Tab.PLUGINS -> PluginsScreen("))
-        assertTrue("background plugin is tracked", host.contains("isForeground"))
+        assertTrue("multiple live plugins are tracked", host.contains("livePlugins"))
+        assertTrue("background ids exclude the foreground", host.contains("backgroundPluginIds"))
+        assertTrue("foreground covers with opaque surface", runner.contains(".background(MaterialTheme.colorScheme.surface)"))
         assertTrue("background WebView is explicitly invisible", runner.contains("android.view.View.INVISIBLE"))
         assertTrue("background WebView clears focus", runner.contains("clearFocus()"))
         assertTrue("background WebView container collapses", runner.contains("Modifier.size(0.dp)"))

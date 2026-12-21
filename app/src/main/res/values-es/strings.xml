@@ -1004,6 +1004,5 @@
     <string name="plugin_background_continue">Continuar</string>
     <string name="plugin_background_exit">Salir</string>
 
-    <string name="plugin_force_exit_prompt">Pulsa atrás otra vez para forzar la salida del extensión</string>
-    <string name="plugin_force_exit_done">Se ha cerrado el extensión</string>
+    <string name="plugin_background_many_warning">Varias extensiones se ejecutan en segundo plano; esto puede aumentar el consumo de batería y memoria.</string>
 </resources>

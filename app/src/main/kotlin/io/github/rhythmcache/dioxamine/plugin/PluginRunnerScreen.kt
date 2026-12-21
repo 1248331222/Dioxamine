@@ -11,6 +11,7 @@ import io.github.rhythmcache.dioxamine.core.AppLogger
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
@@ -101,6 +102,27 @@ fun PluginRunnerScreen(
     }
 
     var isFullScreen by remember(manifest.id) { mutableStateOf(manifest.fullscreen) }
+    val activity = context as? android.app.Activity
+    DisposableEffect(isFullScreen, isActive) {
+        val window = activity?.window
+        if (window != null && isActive) {
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            if (isFullScreen) {
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior =
+                    androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            val w = activity?.window
+            if (w != null) {
+                androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                    .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
     var interceptBackButton by remember(manifest.id) { mutableStateOf(manifest.interceptBackButton) }
     var interceptVolumeButtons by remember(manifest.id) { mutableStateOf(manifest.interceptVolumeButtons) }
 
@@ -375,25 +397,20 @@ fun PluginRunnerScreen(
 
     val entryUrl = "https://appassets.androidplatform.net/plugin/${manifest.entry}"
 
-    // v0.0.22 removed the fixed plugin header (name / version / back button). Plugins own
-    // the whole window; the system gesture and the workshop's background list are the
-    // ways back. Only the padding for the status bar stays, so content is never clipped.
-    val contentInsets =
-        if (isFullScreen) {
-            PaddingValues(0.dp)
-        } else {
-            val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            PaddingValues(top = top, bottom = bottom)
-        }
-
-    Box(modifier = if (isActive) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
-        Box(
-            modifier =
+    // v0.0.27: a foreground plugin always covers the whole window edge-to-edge with an
+    // opaque surface, so the underlying tab content can never show through or be tapped.
+    // The manifest.fullscreen flag no longer adds status/navigation bar padding.
+    Box(
+        modifier =
+            if (isActive) {
                 Modifier
                     .fillMaxSize()
-                    .padding(contentInsets),
-        ) {
+                    .background(MaterialTheme.colorScheme.surface)
+            } else {
+                Modifier.size(0.dp)
+            },
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             val webViewDebugEnabled = remember {
                 context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
                     .getBoolean("plugin_webview_debug", false)

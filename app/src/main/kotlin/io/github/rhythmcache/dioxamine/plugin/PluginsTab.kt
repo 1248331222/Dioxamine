@@ -78,9 +78,9 @@ fun PluginsTab(
     permissionGate: PluginPermissionGate? = null,
     permissionStore: PluginPermissionStore? = null,
     onOpenPlugin: (pluginId: String) -> Unit,
-    backgroundPlugin: PluginManifest? = null,
-    onContinueBackground: () -> Unit = {},
-    onExitBackground: () -> Unit = {},
+    backgroundPlugins: List<PluginManifest> = emptyList(),
+    onContinueBackground: (pluginId: String) -> Unit = {},
+    onExitBackground: (pluginId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -155,7 +155,15 @@ fun PluginsTab(
         // already names the page, so the list starts right below the status bar.
         Spacer(Modifier.height(8.dp))
 
-        backgroundPlugin?.let { manifest ->
+        if (backgroundPlugins.size >= 3) {
+            Text(
+                text = stringResource(R.string.plugin_background_many_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+        }
+        backgroundPlugins.forEach { manifest ->
             Surface(
                 modifier =
                     Modifier
@@ -179,10 +187,10 @@ fun PluginsTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = onContinueBackground) {
+                        TextButton(onClick = { onContinueBackground(manifest.id) }) {
                             Text(stringResource(R.string.plugin_background_continue))
                         }
-                        TextButton(onClick = onExitBackground) {
+                        TextButton(onClick = { onExitBackground(manifest.id) }) {
                             Text(stringResource(R.string.plugin_background_exit))
                         }
                     }

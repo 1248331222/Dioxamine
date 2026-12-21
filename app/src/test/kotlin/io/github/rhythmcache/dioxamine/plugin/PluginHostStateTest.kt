@@ -8,11 +8,12 @@ import org.junit.Test
 
 class PluginHostStateTest {
     @Test
-    fun firstSecondThirdBackPressFollowLeavePolicy() {
+    fun firstBackOpensLeavePromptAndCancelForwards() {
         val host = PluginHostState()
         host.openPlugin("p1")
+        assertTrue(host.isForeground)
 
-        assertEquals(BackAction.LEAVE_PROMPT, host.onBackPressed())
+        host.requestLeavePrompt()
         assertTrue(host.leavePromptVisible)
         assertTrue(host.isForeground)
 
@@ -20,42 +21,48 @@ class PluginHostStateTest {
         assertFalse(host.leavePromptVisible)
         assertEquals(1, host.cancelBackRequest)
         assertTrue(host.isForeground)
-
-        assertEquals(BackAction.FORCE_EXIT_PROMPT, host.onBackPressed())
-        assertEquals(BackAction.FORCE_EXIT, host.onBackPressed())
-        assertNull(host.activePluginId)
-        assertFalse(host.isForeground)
     }
 
     @Test
-    fun backgroundingResetsBackCounterAndKeepsInstance() {
+    fun multiplePluginsStayAliveInBackground() {
         val host = PluginHostState()
         host.openPlugin("p1")
-        assertEquals(BackAction.LEAVE_PROMPT, host.onBackPressed())
+        host.openPlugin("p2")
+        assertEquals(listOf("p1", "p2"), host.livePlugins.toList())
+        assertEquals("p2", host.foregroundPluginId)
+        assertEquals(listOf("p1"), host.backgroundPluginIds)
+
         host.park()
-        assertFalse(host.isForeground)
-        assertEquals("p1", host.activePluginId)
+        assertNull(host.foregroundPluginId)
+        assertEquals(listOf("p1", "p2"), host.backgroundPluginIds)
 
-        host.resume()
-        assertTrue(host.isForeground)
-        assertEquals(BackAction.LEAVE_PROMPT, host.onBackPressed())
+        host.resume("p1")
+        assertEquals("p1", host.foregroundPluginId)
+        assertEquals(listOf("p2"), host.backgroundPluginIds)
     }
 
     @Test
-    fun closeDestroysPlugin() {
+    fun closingOnePluginKeepsOthers() {
         val host = PluginHostState()
         host.openPlugin("p1")
-        host.close()
-        assertNull(host.activePluginId)
+        host.openPlugin("p2")
+        host.close("p1")
+        assertEquals(listOf("p2"), host.livePlugins.toList())
+        assertEquals("p2", host.foregroundPluginId)
+
+        host.close("p2")
+        assertTrue(host.livePlugins.isEmpty())
+        assertNull(host.foregroundPluginId)
         assertFalse(host.isForeground)
-        assertFalse(host.leavePromptVisible)
     }
 
     @Test
-    fun uninstalledPluginIsClosed() {
+    fun uninstallRemovesOnlyThatPlugin() {
         val host = PluginHostState()
         host.openPlugin("p1")
-        host.clearIfUninstalled(setOf("p2"))
-        assertNull(host.activePluginId)
+        host.openPlugin("p2")
+        host.clearUninstalled(setOf("p2"))
+        assertEquals(listOf("p2"), host.livePlugins.toList())
+        assertEquals("p2", host.foregroundPluginId)
     }
 }

@@ -1,7 +1,6 @@
 package io.github.rhythmcache.dioxamine.plugin
 
 import androidx.activity.compose.BackHandler
-import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.rhythmcache.dioxamine.R
@@ -21,57 +19,52 @@ import io.github.rhythmcache.dioxamine.fastboot.FastbootViewModel
 /**
  * State shared by the Creative Workshop tab and the plugin host.
  *
- * The host is rendered at the app root, outside the tab switch. Only one plugin is
- * alive at a time; it may be in the foreground (full screen) or parked in the
- * background (WebView kept alive, but hidden and not interactive).
+ * v0.0.27: any number of plugins can stay alive in the background (one WebView each);
+ * only one is in the foreground at a time. The host lives at the app root, outside the
+ * tab switch, so switching tabs never disposes a parked plugin.
  */
-enum class BackAction { LEAVE_PROMPT, FORCE_EXIT_PROMPT, FORCE_EXIT }
-
 @Stable
 class PluginHostState {
-    var activePluginId by mutableStateOf<String?>(null)
-        private set
-    var isForeground by mutableStateOf(false)
+    val livePlugins = mutableStateListOf<String>()
+    var foregroundPluginId by mutableStateOf<String?>(null)
         private set
     var leavePromptVisible by mutableStateOf(false)
         private set
     var cancelBackRequest by mutableIntStateOf(0)
         private set
-    var backPressCount by mutableIntStateOf(0)
-        private set
-    var lastBackPressTime by mutableLongStateOf(0L)
-        private set
+
+    val isForeground: Boolean get() = foregroundPluginId != null
+    val backgroundPluginIds: List<String> get() = livePlugins.filter { it != foregroundPluginId }
 
     fun openPlugin(pluginId: String) {
-        activePluginId = pluginId
-        isForeground = true
+        if (!livePlugins.contains(pluginId)) livePlugins.add(pluginId)
+        foregroundPluginId = pluginId
         leavePromptVisible = false
     }
 
-    fun resume() {
-        if (activePluginId != null) {
-            isForeground = true
+    fun resume(pluginId: String) {
+        if (livePlugins.contains(pluginId)) {
+            foregroundPluginId = pluginId
             leavePromptVisible = false
         }
     }
 
+    /** Park the current foreground plugin; it keeps running in the background. */
     fun park() {
-        if (activePluginId != null) {
-            isForeground = false
+        if (foregroundPluginId != null) {
+            foregroundPluginId = null
             leavePromptVisible = false
-            resetBackCounter()
         }
     }
 
-    fun close() {
-        activePluginId = null
-        isForeground = false
-        leavePromptVisible = false
-        resetBackCounter()
+    fun close(pluginId: String) {
+        livePlugins.remove(pluginId)
+        if (foregroundPluginId == pluginId) foregroundPluginId = null
+        if (leavePromptVisible && foregroundPluginId == null) leavePromptVisible = false
     }
 
     fun requestLeavePrompt() {
-        if (activePluginId != null) leavePromptVisible = true
+        if (foregroundPluginId != null) leavePromptVisible = true
     }
 
     fun dismissLeavePromptAsCancel() {
@@ -81,38 +74,15 @@ class PluginHostState {
         }
     }
 
-    /** Records one system back press while the plugin is in the foreground. */
-    fun onBackPressed(): BackAction {
-        // The count spans the whole foreground session so the leave dialog can be read
-        // without the sequence expiring. It resets when the plugin is parked or closed.
-        backPressCount++
-        return when (backPressCount) {
-            1 -> {
-                leavePromptVisible = true
-                BackAction.LEAVE_PROMPT
-            }
-            2 -> BackAction.FORCE_EXIT_PROMPT
-            else -> {
-                close()
-                BackAction.FORCE_EXIT
-            }
-        }
-    }
-
-    fun resetBackCounter() {
-        backPressCount = 0
-        lastBackPressTime = 0L
-    }
-
-    fun clearIfUninstalled(installedIds: Set<String>) {
-        val id = activePluginId ?: return
-        if (id !in installedIds) close()
+    fun clearUninstalled(installedIds: Set<String>) {
+        val vanished = livePlugins.filter { it !in installedIds }
+        vanished.forEach { close(it) }
     }
 }
 
 /**
- * The Creative Workshop tab: only the list. The plugin WebView is owned by
- * [PluginHost] at the app root, so switching tabs never disposes it.
+ * The Creative Workshop tab: only the list plus the background-plugin entries.
+ * The plugin WebViews are owned by [PluginHost] at the app root.
  */
 @Composable
 fun PluginsScreen(
@@ -122,25 +92,23 @@ fun PluginsScreen(
     host: PluginHostState,
 ) {
     val installedPlugins by repo.installedPlugins.collectAsState()
-    val backgroundManifest =
-        host.activePluginId
-            ?.takeIf { !host.isForeground }
-            ?.let { id -> installedPlugins.firstOrNull { it.id == id } }
+    val backgroundManifests =
+        host.backgroundPluginIds.mapNotNull { id -> installedPlugins.firstOrNull { it.id == id } }
     PluginsTab(
         repo = repo,
         permissionGate = permissionGate,
         permissionStore = permissionStore,
         onOpenPlugin = { pluginId -> host.openPlugin(pluginId) },
-        backgroundPlugin = backgroundManifest,
-        onContinueBackground = { host.resume() },
-        onExitBackground = { host.close() },
+        backgroundPlugins = backgroundManifests,
+        onContinueBackground = { pluginId -> host.resume(pluginId) },
+        onExitBackground = { pluginId -> host.close(pluginId) },
     )
 }
 
 /**
- * Hosts the live plugin WebView at the app root. When the plugin is parked, the
- * container collapses to zero size and the native view is set INVISIBLE; the
- * WebView instance and its JavaScript heap remain alive for "continue".
+ * Hosts every live plugin WebView at the app root. The foreground one covers the whole
+ * window with an opaque surface; parked ones collapse to zero size and are INVISIBLE,
+ * but their WebView instance and JavaScript heap stay alive for "continue".
  */
 @Composable
 fun PluginHost(
@@ -152,49 +120,40 @@ fun PluginHost(
     dialogGate: PluginDialogGate,
     safBridge: PluginSafBridge,
 ) {
-    val context = LocalContext.current
     val installedPlugins by repo.installedPlugins.collectAsState()
     LaunchedEffect(installedPlugins) {
-        host.clearIfUninstalled(installedPlugins.map { it.id }.toSet())
+        host.clearUninstalled(installedPlugins.map { it.id }.toSet())
     }
 
-    val activePluginId = host.activePluginId
-    if (activePluginId != null && (host.isForeground || host.leavePromptVisible)) {
+    val foregroundId = host.foregroundPluginId
+    if (foregroundId != null || host.leavePromptVisible) {
         BackHandler {
             if (host.leavePromptVisible) {
-                // Back closes the dialog (= cancel), it does not count as a new press.
+                // Back closes the dialog (= cancel); the press is forwarded to the plugin.
                 host.dismissLeavePromptAsCancel()
             } else {
-                when (host.onBackPressed()) {
-                    BackAction.LEAVE_PROMPT -> Unit
-                    BackAction.FORCE_EXIT_PROMPT -> {
-                        Toast.makeText(context, R.string.plugin_force_exit_prompt, Toast.LENGTH_SHORT).show()
-                    }
-                    BackAction.FORCE_EXIT -> {
-                        Toast.makeText(context, R.string.plugin_force_exit_done, Toast.LENGTH_SHORT).show()
-                    }
-                }
+                host.requestLeavePrompt()
             }
         }
     }
-    if (activePluginId != null) {
-        val active = host.isForeground
+
+    // Keep every live runner composed in a stable order so parked WebViews survive.
+    host.livePlugins.forEach { pluginId ->
+        val active = pluginId == foregroundId
         Box(modifier = if (active) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
             PluginRunnerScreen(
-                pluginId = activePluginId,
+                pluginId = pluginId,
                 vm = vm,
                 fastbootVm = fastbootVm,
                 repo = repo,
                 permissionGate = permissionGate,
                 dialogGate = dialogGate,
                 safBridge = safBridge,
-                onBack = { host.close() },
-                // defaultBack() inside the plugin is a back request too, so it goes through
-                // the same 1st/2nd/3rd policy as the system back key.
-                onBackground = { host.onBackPressed() },
+                onBack = { host.close(pluginId) },
+                onBackground = { host.requestLeavePrompt() },
                 exitRequest = 0,
-                leavePromptOpen = host.leavePromptVisible,
-                cancelBackRequest = host.cancelBackRequest,
+                leavePromptOpen = host.leavePromptVisible && active,
+                cancelBackRequest = if (active) host.cancelBackRequest else 0,
                 isActive = active,
             )
         }
@@ -216,7 +175,12 @@ fun PluginHost(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { host.close() }) {
+                TextButton(
+                    onClick = {
+                        val id = host.foregroundPluginId
+                        if (id != null) host.close(id)
+                    },
+                ) {
                     Text(stringResource(R.string.plugin_leave_exit))
                 }
             },
