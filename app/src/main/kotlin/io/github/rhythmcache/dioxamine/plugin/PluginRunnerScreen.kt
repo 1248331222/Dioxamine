@@ -57,6 +57,7 @@ fun PluginRunnerScreen(
     exitRequest: Int = 0,
     leavePromptOpen: Boolean = false,
     cancelBackRequest: Int = 0,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -252,7 +253,8 @@ fun PluginRunnerScreen(
                     }
                 },
                 onFullScreenChanged = { enable ->
-                    isFullScreen = enable
+                    // A hidden background plugin must never take over the window.
+                    if (isActive) isFullScreen = enable
                 },
                 onClosePlugin = { navigation.onBack() },
                 onDefaultBack = {
@@ -293,13 +295,41 @@ fun PluginRunnerScreen(
         }
     }
 
-    BackHandler {
-        // While the leave prompt is open, back only dismisses it (= cancel).
-        if (navigation.isLeavePromptOpen()) return@BackHandler
-        // v0.0.23: the first back press always asks what to do — background running,
-        // exiting the plugin, or "oops, take me back". The secret three-press force
-        // exit and the constant double-press toast are gone.
-        navigation.onBackground()
+    // v0.0.24 restores the old escape hatch: 1st back press opens the leave prompt,
+    // 2nd shows "press again to force exit", 3rd forces the plugin to exit. The counter
+    // resets when the prompt is cancelled or when the plugin stops being foreground.
+    var lastHandledCancelForCount by remember { mutableIntStateOf(cancelBackRequest) }
+    var backPressCount by remember { mutableIntStateOf(0) }
+    var lastBackPressTime by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(cancelBackRequest) {
+        if (cancelBackRequest != lastHandledCancelForCount) {
+            lastHandledCancelForCount = cancelBackRequest
+            backPressCount = 0
+        }
+    }
+    LaunchedEffect(isActive) {
+        if (!isActive) backPressCount = 0
+    }
+
+    // Only the plugin on screen may consume the system back key; a background instance
+    // keeps its WebView alive without shadowing the foreground UI.
+    if (isActive) {
+        BackHandler {
+            // While the leave prompt is open, back only dismisses it (= cancel).
+            if (navigation.isLeavePromptOpen()) return@BackHandler
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressTime > 2000L) backPressCount = 0
+            lastBackPressTime = now
+            backPressCount++
+            when (backPressCount) {
+                1 -> navigation.onBackground()
+                2 -> Toast.makeText(context, R.string.plugin_force_exit_prompt, Toast.LENGTH_SHORT).show()
+                else -> {
+                    Toast.makeText(context, R.string.plugin_force_exit_done, Toast.LENGTH_SHORT).show()
+                    navigation.onBack()
+                }
+            }
+        }
     }
 
     DisposableEffect(interceptVolumeButtons, bridge) {
@@ -390,7 +420,7 @@ fun PluginRunnerScreen(
             PaddingValues(top = top, bottom = bottom)
         }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = if (isActive) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
         Box(
             modifier =
                 Modifier

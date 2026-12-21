@@ -244,23 +244,28 @@ fun DioxamineApp(keyDir: File) {
                 Tab.ADB -> AdbScreen(vm)
                 Tab.SCRCPY -> ScrcpyScreen(vm, scrcpyVm = scrcpyVm, onFullScreenChange = { isScrcpyFullScreen = it })
                 Tab.FASTBOOT -> FastbootScreen(fastbootVm)
-                Tab.PLUGINS -> PluginsScreen(
-                    vm = vm,
-                    fastbootVm = fastbootVm,
-                    pluginRepo = pluginRepo,
-                    permissionGate = permissionGate,
-                    dialogGate = dialogGate,
-                    safBridge = safBridge,
-                    // Opening a (possibly backgrounded) plugin switches the app to the
-                    // Creative Workshop tab and hides the bottom navigation while it is on screen.
-                    onPluginActiveChange = {
-                        isPluginActive = it
-                        if (it) selectedTab = Tab.PLUGINS
-                    },
-                    onPluginForegroundChange = { isPluginActive = it },
-                )
                 Tab.SETTINGS -> SettingsScreen(vm)
+                // The plugin host lives outside the tab switch, so switching to another
+                // tab never disposes background plugin WebViews.
+                Tab.PLUGINS -> Unit
             }
         }
     }
+
+    // v0.0.24: keep the plugin host composed for the whole app lifetime. It is drawn on
+    // top of the normal UI when a plugin is foreground and shrinks to nothing when all
+    // plugins are parked in the background. This is what makes background running real.
+    PluginsScreen(
+        vm = vm,
+        fastbootVm = fastbootVm,
+        pluginRepo = pluginRepo,
+        permissionGate = permissionGate,
+        dialogGate = dialogGate,
+        safBridge = safBridge,
+        onPluginActiveChange = {
+            isPluginActive = it
+            if (it) selectedTab = Tab.PLUGINS
+        },
+        onPluginForegroundChange = { isPluginActive = it },
+    )
 }
