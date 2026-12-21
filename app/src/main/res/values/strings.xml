@@ -1023,8 +1023,6 @@
     <string name="plugin_background_continue">Continue</string>
     <string name="plugin_background_exit">Exit</string>
 
-    <string name="plugin_force_exit_prompt">Press back once more to force exit Creative Workshop</string>
-    <string name="plugin_force_exit_done">Exited Creative Workshop</string>
     <string name="wireless_pairing_title">Wireless debugging pairing</string>
     <string name="wireless_pairing_channel_name">Wireless debugging pairing</string>
     <string name="wireless_pairing_channel_desc">Shows pairing controls while Developer options stays open</string>

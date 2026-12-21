@@ -94,28 +94,17 @@ class CreativeWorkshopStringsTest {
     }
 
     @Test
-    fun firstBackPressOpensDialogAndTripleBackStillForceExits() {
+    fun firstBackPressOpensDialogInsteadOfForceExit() {
         val runner = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
-        assertTrue("v0.0.24 restored the triple-press force exit", runner.contains("backPressCount"))
-        assertTrue("force-exit toast is restored", runner.contains("plugin_force_exit_done"))
-        // The back handler asks the host for the leave prompt on the first press.
+        assertFalse("v0.0.23 removed the triple-press force exit", runner.contains("rapidBackPressCount"))
+        assertFalse("v0.0.23 removed the force-exit toast", runner.contains("plugin_force_exit_done"))
+        // The back handler asks the host for the leave prompt on every press.
         assertTrue(runner.contains("BackHandler"))
         // While the prompt is open, back only dismisses it.
         assertTrue(runner.contains("navigation.isLeavePromptOpen()"))
         // A cancelled prompt forwards the back press to an intercepting plugin ("1转").
         assertTrue(runner.contains("cancelBackRequest"))
         assertTrue(runner.contains("bridge.dispatchBackButton()"))
-    }
-
-    @Test
-    fun pluginHostStaysOutsideTabSwitchAndSupportsMultipleBackgroundPlugins() {
-        val main = File("src/main/kotlin/io/github/rhythmcache/dioxamine/MainActivity.kt").readText()
-        val host = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginsScreen.kt").readText()
-        assertTrue("plugin host must be composed outside the tab switch", main.contains("PluginsScreen("))
-        assertTrue("tab switch keeps only a placeholder", main.contains("Tab.PLUGINS -> Unit"))
-        assertTrue("background plugins are tracked as a list", host.contains("backgroundPlugins"))
-        assertTrue("each live plugin gets a runner", host.contains("livePlugins.forEach"))
-        assertFalse("hidden runners must stay out of the back stack", host.contains("onPluginBackgroundChange(visiblePluginId"))
     }
 
     @Test

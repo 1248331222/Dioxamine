@@ -78,9 +78,9 @@ fun PluginsTab(
     permissionGate: PluginPermissionGate? = null,
     permissionStore: PluginPermissionStore? = null,
     onOpenPlugin: (pluginId: String) -> Unit,
-    backgroundPlugins: List<PluginManifest> = emptyList(),
-    onContinueBackground: (pluginId: String) -> Unit = {},
-    onExitBackground: (pluginId: String) -> Unit = {},
+    backgroundPlugin: PluginManifest? = null,
+    onContinueBackground: () -> Unit = {},
+    onExitBackground: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -155,7 +155,7 @@ fun PluginsTab(
         // already names the page, so the list starts right below the status bar.
         Spacer(Modifier.height(8.dp))
 
-        backgroundPlugins.forEach { manifest ->
+        backgroundPlugin?.let { manifest ->
             Surface(
                 modifier =
                     Modifier
@@ -179,10 +179,10 @@ fun PluginsTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = { onContinueBackground(manifest.id) }) {
+                        TextButton(onClick = onContinueBackground) {
                             Text(stringResource(R.string.plugin_background_continue))
                         }
-                        TextButton(onClick = { onExitBackground(manifest.id) }) {
+                        TextButton(onClick = onExitBackground) {
                             Text(stringResource(R.string.plugin_background_exit))
                         }
                     }
