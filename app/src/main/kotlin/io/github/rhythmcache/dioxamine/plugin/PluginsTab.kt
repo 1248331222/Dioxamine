@@ -78,6 +78,9 @@ fun PluginsTab(
     permissionGate: PluginPermissionGate? = null,
     permissionStore: PluginPermissionStore? = null,
     onOpenPlugin: (pluginId: String) -> Unit,
+    backgroundPlugin: PluginManifest? = null,
+    onContinueBackground: () -> Unit = {},
+    onExitBackground: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -148,12 +151,44 @@ fun PluginsTab(
     var selectedTopTab by rememberSaveable { mutableStateOf(PluginTopTab.INSTALLED) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.tab_plugins),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-        )
+        // v0.0.22 drops the standalone "Creative Workshop" heading: the bottom tab
+        // already names the page, so the list starts right below the status bar.
+        Spacer(Modifier.height(8.dp))
+
+        backgroundPlugin?.let { manifest ->
+            Surface(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(
+                        text = stringResource(R.string.plugin_background_running, manifest.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.plugin_background_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = onContinueBackground) {
+                            Text(stringResource(R.string.plugin_background_continue))
+                        }
+                        TextButton(onClick = onExitBackground) {
+                            Text(stringResource(R.string.plugin_background_exit))
+                        }
+                    }
+                }
+            }
+        }
 
         Surface(
             modifier =

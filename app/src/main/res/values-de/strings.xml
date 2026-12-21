@@ -63,8 +63,8 @@
 
     <string name="plugins_title">Kreativwerkstatt</string>
     <string name="plugins_description">"Die Kreativwerkstatt ermöglicht die Installation eigener Erweiterungen oder solcher von anderen Entwicklern."</string>
-    <string name="plugins_docs_prompt">"Die Dokumentation zu Erweiterungen findest du in der "</string>
-    <string name="plugins_docs_link">"Erweiterung-Dokumentation"</string>
+    <string name="plugins_docs_prompt">Unendliche Ideen – um eigene Werkzeuge zu bauen, lies die</string>
+    <string name="plugins_docs_link">Kreativwerkstatt-Dokumentation</string>
     <string name="plugin_docs_dialog_title">Erweiterung-Dokumentation</string>
     <string name="plugin_docs_copy_all">Alles kopieren</string>
     <string name="plugin_docs_copied">Gesamter Text kopiert</string>
@@ -994,6 +994,14 @@
     <string name="notification_keep_alive_stop_action">Stoppen</string>
     <string name="settings_battery_opt_denied_warning">Akkuoptimierung wurde nicht deaktiviert. Hintergrundverbindungen können im Doze-Modus unterbrochen werden.</string>
     <string name="settings_notif_perm_denied_warning">Benachrichtigungsberechtigung verweigert. Die Hintergrundstatus-Benachrichtigung ist nicht sichtbar.</string>
+    <string name="plugin_leave_title">Erweiterung verlassen</string>
+    <string name="plugin_leave_message">Im Hintergrund weiterlaufen lassen oder die Erweiterung beenden?</string>
+    <string name="plugin_leave_background">Im Hintergrund laufen</string>
+    <string name="plugin_leave_exit">Erweiterung beenden</string>
+    <string name="plugin_background_running">Läuft im Hintergrund: %1$s</string>
+    <string name="plugin_background_hint">Die Erweiterung läuft weiter; tippe auf Weiter, um zurückzukehren.</string>
+    <string name="plugin_background_continue">Weiter</string>
+    <string name="plugin_background_exit">Beenden</string>
     <string name="plugin_force_exit_prompt">Erneut Zurück drücken, um das Beenden des Erweiterungen zu erzwingen</string>
     <string name="plugin_force_exit_done">Erweiterung beendet</string>
 </resources>

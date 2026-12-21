@@ -251,7 +251,13 @@ fun DioxamineApp(keyDir: File) {
                     permissionGate = permissionGate,
                     dialogGate = dialogGate,
                     safBridge = safBridge,
-                    onPluginActiveChange = { isPluginActive = it }
+                    // Opening a (possibly backgrounded) plugin switches the app to the
+                    // Creative Workshop tab and hides the bottom navigation while it is on screen.
+                    onPluginActiveChange = {
+                        isPluginActive = it
+                        if (it) selectedTab = Tab.PLUGINS
+                    },
+                    onPluginForegroundChange = { isPluginActive = it },
                 )
                 Tab.SETTINGS -> SettingsScreen(vm)
             }

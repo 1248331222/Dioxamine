@@ -15,7 +15,6 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.ConfigurationCompat
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
@@ -55,6 +53,8 @@ fun PluginRunnerScreen(
     dialogGate: PluginDialogGate,
     safBridge: PluginSafBridge,
     onBack: () -> Unit,
+    onBackground: () -> Unit = onBack,
+    exitRequest: Int = 0,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -205,6 +205,24 @@ fun PluginRunnerScreen(
             )
         }
 
+    // Keep the latest callbacks in a holder so the long-lived bridge (and the WebView's
+    // JS interface) always dispatches to current state without being recreated.
+    val navigation =
+        remember {
+            object {
+                var onBack: () -> Unit = {}
+                var onBackground: () -> Unit = {}
+                var canGoBack: () -> Boolean = { false }
+                var goBack: () -> Unit = {}
+            }
+        }
+    SideEffect {
+        navigation.onBack = onBack
+        navigation.onBackground = onBackground
+        navigation.canGoBack = { webViewRef?.canGoBack() == true }
+        navigation.goBack = { webViewRef?.goBack() }
+    }
+
     val bridge =
         remember(manifest.id, bridgeScope) {
             DioxaminePluginBridge(
@@ -232,12 +250,12 @@ fun PluginRunnerScreen(
                 onFullScreenChanged = { enable ->
                     isFullScreen = enable
                 },
-                onClosePlugin = onBack,
+                onClosePlugin = { navigation.onBack() },
                 onDefaultBack = {
-                    if (webViewRef?.canGoBack() == true) {
-                        webViewRef?.goBack()
+                    if (navigation.canGoBack()) {
+                        navigation.goBack()
                     } else {
-                        onBack()
+                        navigation.onBackground()
                     }
                 },
                 initialInterceptBackButton = manifest.interceptBackButton,
@@ -254,6 +272,16 @@ fun PluginRunnerScreen(
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     var rapidBackPressCount by remember { mutableIntStateOf(0) }
 
+    // A confirmed exit request from the workshop screen (background list) must tear
+    // the plugin down immediately, without asking the user a second time.
+    var lastHandledExitRequest by remember { mutableIntStateOf(exitRequest) }
+    LaunchedEffect(exitRequest) {
+        if (exitRequest != lastHandledExitRequest) {
+            lastHandledExitRequest = exitRequest
+            navigation.onBack()
+        }
+    }
+
     BackHandler {
         if (interceptBackButton) {
             val now = System.currentTimeMillis()
@@ -266,17 +294,17 @@ fun PluginRunnerScreen(
 
             if (rapidBackPressCount >= 3) {
                 Toast.makeText(context, R.string.plugin_force_exit_done, Toast.LENGTH_SHORT).show()
-                onBack()
+                navigation.onBack()
             } else {
                 if (rapidBackPressCount == 2) {
                     Toast.makeText(context, R.string.plugin_force_exit_prompt, Toast.LENGTH_SHORT).show()
                 }
                 bridge.dispatchBackButton()
             }
-        } else if (webViewRef?.canGoBack() == true) {
-            webViewRef?.goBack()
+        } else if (navigation.canGoBack()) {
+            navigation.goBack()
         } else {
-            onBack()
+            navigation.onBackground()
         }
     }
 
@@ -356,43 +384,24 @@ fun PluginRunnerScreen(
 
     val entryUrl = "https://appassets.androidplatform.net/plugin/${manifest.entry}"
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            if (!isFullScreen) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = manifest.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "v${manifest.version}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_nav_back),
-                            )
-                        }
-                    },
-                    windowInsets = TopAppBarDefaults.windowInsets,
-                )
-            }
-        },
-    ) { padding ->
+    // v0.0.22 removed the fixed plugin header (name / version / back button). Plugins own
+    // the whole window; the system gesture and the workshop's background list are the
+    // ways back. Only the padding for the status bar stays, so content is never clipped.
+    val contentInsets =
+        if (isFullScreen) {
+            PaddingValues(0.dp)
+        } else {
+            val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            PaddingValues(top = top, bottom = bottom)
+        }
+
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(contentInsets),
         ) {
             val webViewDebugEnabled = remember {
                 context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)

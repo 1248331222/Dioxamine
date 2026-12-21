@@ -63,8 +63,8 @@
 
     <string name="plugins_title">کارگاه خلاقیت</string>
     <string name="plugins_description">"کارگاه خلاقیت به شما امکان می‌دهد افزونه‌های خلاقانه نوشته‌شده توسط خودتان یا سایر توسعه‌دهندگان را نصب کنید."</string>
-    <string name="plugins_docs_prompt">"برای مستندات افزونه، به "</string>
-    <string name="plugins_docs_link">"مستندات افزونه"</string>
+    <string name="plugins_docs_prompt">خلاقیت بی‌پایان — برای ساخت ابزارهای خودت، به</string>
+    <string name="plugins_docs_link">مستندات کارگاه خلاقیت</string>
     <string name="plugin_docs_dialog_title">مستندات افزونه</string>
     <string name="plugin_docs_copy_all">کپی همه</string>
     <string name="plugin_docs_copied">متن کامل کپی شد</string>
@@ -994,6 +994,14 @@
     <string name="notification_keep_alive_stop_action">توقف</string>
     <string name="settings_battery_opt_denied_warning">بهینه‌سازی باتری غیرفعال نشده است. اتصالات پس‌زمینه ممکن است در حالت Doze تعلیق شوند.</string>
     <string name="settings_notif_perm_denied_warning">مجوز ارسال اعلان رد شد. وضعیت اعلان پس‌زمینه نمایش داده نخواهد شد.</string>
+    <string name="plugin_leave_title">خروج از افزونه</string>
+    <string name="plugin_leave_message">افزونه در پس‌زمینه ادامه یابد یا کاملاً بسته شود؟</string>
+    <string name="plugin_leave_background">اجرا در پس‌زمینه</string>
+    <string name="plugin_leave_exit">خروج از افزونه</string>
+    <string name="plugin_background_running">در حال اجرا در پس‌زمینه: %1$s</string>
+    <string name="plugin_background_hint">افزونه هنوز در پس‌زمینه اجرا می‌شود؛ برای بازگشت، «ادامه» را بزنید.</string>
+    <string name="plugin_background_continue">ادامه</string>
+    <string name="plugin_background_exit">خروج</string>
     <string name="plugin_force_exit_prompt">برای خروج اجباری از افزونه، یک‌بار دیگر دکمه بازگشت را بزنید</string>
     <string name="plugin_force_exit_done">از افزونه خارج شدید</string>
 </resources>

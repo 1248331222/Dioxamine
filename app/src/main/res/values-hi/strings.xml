@@ -63,8 +63,8 @@
 
     <string name="plugins_title">क्रिएटिव वर्कशॉप</string>
     <string name="plugins_description">"एक्सटेंशन आपको अपने या अन्य डेवलपर्स द्वारा बनाए गए क्रिएटिव वर्कशॉप इंस्टॉल करने की सुविधा देते हैं।"</string>
-    <string name="plugins_docs_prompt">"एक्सटेंशन दस्तावेज़ के लिए, देखें: "</string>
-    <string name="plugins_docs_link">"एक्सटेंशन दस्तावेज़"</string>
+    <string name="plugins_docs_prompt">असीम कल्पना — अपने टूल बनाने के लिए, देखें</string>
+    <string name="plugins_docs_link">क्रिएटिव वर्कशॉप दस्तावेज़</string>
     <string name="plugin_docs_dialog_title">एक्सटेंशन दस्तावेज़</string>
     <string name="plugin_docs_copy_all">सभी कॉपी करें</string>
     <string name="plugin_docs_copied">पूरा टेक्स्ट कॉपी हो गया</string>
@@ -993,6 +993,14 @@
     <string name="notification_keep_alive_stop_action">रोकें</string>
     <string name="settings_battery_opt_denied_warning">बैटरी ऑप्टिमाइज़ेशन अक्षम नहीं किया गया। Doze मोड के दौरान बैकग्राउंड कनेक्शन निलंबित हो सकते हैं।</string>
     <string name="settings_notif_perm_denied_warning">सूचना अनुमति अस्वीकृत। बैकग्राउंड स्थिति सूचना दिखाई नहीं देगी।</string>
+    <string name="plugin_leave_title">एक्सटेंशन छोड़ें</string>
+    <string name="plugin_leave_message">एक्सटेंशन को पृष्ठभूमि में चलाएँ या पूरी तरह बंद करें?</string>
+    <string name="plugin_leave_background">पृष्ठभूमि में चलाएँ</string>
+    <string name="plugin_leave_exit">एक्सटेंशन बंद करें</string>
+    <string name="plugin_background_running">पृष्ठभूमि में चल रहा है: %1$s</string>
+    <string name="plugin_background_hint">एक्सटेंशन अभी भी पृष्ठभूमि में चल रहा है; लौटने के लिए जारी रखें दबाएँ।</string>
+    <string name="plugin_background_continue">जारी रखें</string>
+    <string name="plugin_background_exit">बंद करें</string>
     <string name="plugin_force_exit_prompt">एक्सटेंशन से जबरन बाहर निकलने के लिए एक बार फिर बैक दबाएं</string>
     <string name="plugin_force_exit_done">एक्सटेंशन से बाहर निकल गए</string>
 </resources>

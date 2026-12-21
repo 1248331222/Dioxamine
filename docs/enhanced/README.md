@@ -2,10 +2,10 @@
 
 本目录保存增强版的说明与插件开发文档。
 
-## 当前文档（v0.0.21）
+## 当前文档（v0.0.22）
 
-- [v0.0.21 发布说明](README-v0.0.21.md)
-- [创意工坊开发文档 v0.0.21 完整版](Dioxamine增强版插件开发文档-v0.0.21-完整版.md)
+- [v0.0.22 发布说明](README-v0.0.22.md)
+- [创意工坊开发文档 v0.0.22 完整版](Dioxamine增强版插件开发文档-v0.0.22-完整版.md)
 - [插件自更新 API](../src/plugins/api/plugin-update.md)
 - [Manifest 规范](../src/plugins/manifest.md)
 

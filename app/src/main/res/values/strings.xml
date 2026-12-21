@@ -63,7 +63,7 @@
 
     <string name="plugins_title">Creative Workshop</string>
     <string name="plugins_description">Creative Workshop lets you install creative extensions written by yourself or other developers.</string>
-    <string name="plugins_docs_prompt">For Creative Workshop documentation, see the </string>
+    <string name="plugins_docs_prompt">Endless ideas — to build your own tools, see the</string>
     <string name="plugins_docs_link">Creative Workshop Documentation</string>
     <string name="plugin_docs_dialog_title">Creative Workshop Documentation</string>
     <string name="plugin_docs_copy_all">Copy All</string>
@@ -1013,6 +1013,14 @@
     <string name="notification_keep_alive_stop_action">Stop</string>
     <string name="settings_battery_opt_denied_warning">Battery optimization not disabled. Background connections may be suspended during Doze mode.</string>
     <string name="settings_notif_perm_denied_warning">Notification permission denied. Background status notification will not be visible.</string>
+    <string name="plugin_leave_title">Leave plugin</string>
+    <string name="plugin_leave_message">Keep it running in the background, or exit it completely?</string>
+    <string name="plugin_leave_background">Run in background</string>
+    <string name="plugin_leave_exit">Exit plugin</string>
+    <string name="plugin_background_running">Running in background: %1$s</string>
+    <string name="plugin_background_hint">The plugin keeps running; tap Continue to return to it.</string>
+    <string name="plugin_background_continue">Continue</string>
+    <string name="plugin_background_exit">Exit</string>
     <string name="plugin_force_exit_prompt">Press back once more to force exit Creative Workshop</string>
     <string name="plugin_force_exit_done">Exited Creative Workshop</string>
     <string name="wireless_pairing_title">Wireless debugging pairing</string>

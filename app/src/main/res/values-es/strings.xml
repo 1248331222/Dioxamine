@@ -63,8 +63,8 @@
 
     <string name="plugins_title">Taller creativo</string>
     <string name="plugins_description">"El taller creativo te permite instalar extensiones creativas creadas por ti o por otros desarrolladores."</string>
-    <string name="plugins_docs_prompt">"Para más información, consulta la "</string>
-    <string name="plugins_docs_link">"documentación de extensiones"</string>
+    <string name="plugins_docs_prompt">Creatividad sin límites: para crear tus propias herramientas, consulta la</string>
+    <string name="plugins_docs_link">documentación del taller creativo</string>
     <string name="plugin_docs_dialog_title">Documentación de extensiones</string>
     <string name="plugin_docs_copy_all">Copiar todo</string>
     <string name="plugin_docs_copied">Texto completo copiado</string>
@@ -994,6 +994,14 @@
     <string name="notification_keep_alive_stop_action">Detener</string>
     <string name="settings_battery_opt_denied_warning">La optimización de batería no está desactivada. Las conexiones en segundo plano pueden suspenderse en el modo Descanso (Doze).</string>
     <string name="settings_notif_perm_denied_warning">Se ha denegado el permiso de notificaciones. No se mostrará la notificación de estado en segundo plano.</string>
+    <string name="plugin_leave_title">Salir de la extensión</string>
+    <string name="plugin_leave_message">¿Mantenerla en segundo plano o salir de ella?</string>
+    <string name="plugin_leave_background">Ejecutar en segundo plano</string>
+    <string name="plugin_leave_exit">Salir de la extensión</string>
+    <string name="plugin_background_running">En ejecución en segundo plano: %1$s</string>
+    <string name="plugin_background_hint">La extensión sigue ejecutándose; toca Continuar para volver.</string>
+    <string name="plugin_background_continue">Continuar</string>
+    <string name="plugin_background_exit">Salir</string>
     <string name="plugin_force_exit_prompt">Pulsa atrás otra vez para forzar la salida del extensión</string>
     <string name="plugin_force_exit_done">Se ha cerrado el extensión</string>
 </resources>

@@ -86,63 +86,67 @@ fun SelfWirelessPairingDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                if (session == null || session?.isTerminal == true) {
-                    PermissionRow(
-                        label = stringResource(R.string.wireless_pairing_permission_notification),
-                        granted = notificationGranted,
-                        grantedText = stringResource(R.string.wireless_pairing_permission_granted),
-                        deniedText = stringResource(R.string.wireless_pairing_permission_denied),
+                // "Open Developer options" stays available in every state: the system
+                // pairing dialog that carries the code lives there, so returning to it
+                // must never require cancelling or restarting the session.
+                PermissionRow(
+                    label = stringResource(R.string.wireless_pairing_permission_notification),
+                    granted = notificationGranted,
+                    grantedText = stringResource(R.string.wireless_pairing_permission_granted),
+                    deniedText = stringResource(R.string.wireless_pairing_permission_denied),
+                ) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        notificationGranted = true
+                    }
+                }
+
+                if (!notificationGranted) {
+                    Text(
+                        stringResource(R.string.wireless_pairing_need_permission),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                startError?.let { error ->
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (!notificationGranted) {
+                                startError = context.getString(R.string.wireless_pairing_need_permission)
+                                return@Button
+                            }
+                            startRequested = true
+                            startError = null
+                            runCatching {
+                                AdbPairingController.startSession(
+                                    host = null,
+                                    port = null,
+                                    autoConnect = true,
+                                    // Pairing stays in this dialog, so the user can watch the
+                                    // system prompt without a notification service in the way.
+                                    attachService = false,
+                                )
+                            }.onFailure { e ->
+                                startRequested = false
+                                startError = e.message ?: e.toString()
+                            }
+                        },
+                        enabled = startRequested.not(),
                     ) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            notificationGranted = true
-                        }
+                        Text(stringResource(R.string.wireless_pairing_start))
                     }
-
-                    if (!notificationGranted) {
-                        Text(
-                            stringResource(R.string.wireless_pairing_need_permission),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-
-                    startError?.let { error ->
-                        Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                if (!notificationGranted) {
-                                    startError = context.getString(R.string.wireless_pairing_need_permission)
-                                    return@Button
-                                }
-                                startRequested = true
-                                startError = null
-                                runCatching {
-                                    AdbPairingController.startSession(
-                                        host = null,
-                                        port = null,
-                                        autoConnect = true,
-                                    )
-                                }.onFailure { e ->
-                                    startRequested = false
-                                    startError = e.message ?: e.toString()
-                                }
-                            },
-                            enabled = startRequested.not(),
-                        ) {
-                            Text(stringResource(R.string.wireless_pairing_start))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                SelfPairingPermissionRequests.openDeveloperSettings(context)
-                            },
-                        ) {
-                            Text(stringResource(R.string.wireless_pairing_open_developer))
-                        }
+                    OutlinedButton(
+                        onClick = {
+                            SelfPairingPermissionRequests.openDeveloperSettings(context)
+                        },
+                    ) {
+                        Text(stringResource(R.string.wireless_pairing_open_developer))
                     }
                 }
 

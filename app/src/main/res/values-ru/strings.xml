@@ -65,8 +65,8 @@
 
     <string name="plugins_title">Творческая мастерская</string>
     <string name="plugins_description">"Творческая мастерская позволяет устанавливать творческие расширения, написанные вами или другими разработчиками."</string>
-    <string name="plugins_docs_prompt">"Документацию по расширениям см. в разделе "</string>
-    <string name="plugins_docs_link">"Документация к расширениям"</string>
+    <string name="plugins_docs_prompt">Безграничные идеи — чтобы собрать свои инструменты, читайте</string>
+    <string name="plugins_docs_link">документацию «Творческой мастерской»</string>
     <string name="plugin_docs_dialog_title">Документация по расширениям</string>
     <string name="plugin_docs_copy_all">Копировать всё</string>
     <string name="plugin_docs_copied">Полный текст скопирован</string>
@@ -1003,6 +1003,14 @@
     <string name="notification_keep_alive_stop_action">Остановить</string>
     <string name="settings_battery_opt_denied_warning">Оптимизация батареи не отключена. Фоновые соединения могут прерываться в режиме Doze.</string>
     <string name="settings_notif_perm_denied_warning">Разрешение на отправку уведомлений отклонено. Фоновый статус не будет отображаться.</string>
+    <string name="plugin_leave_title">Покинуть расширение</string>
+    <string name="plugin_leave_message">Оставить в фоне или закрыть расширение?</string>
+    <string name="plugin_leave_background">Оставить в фоне</string>
+    <string name="plugin_leave_exit">Закрыть расширение</string>
+    <string name="plugin_background_running">Работает в фоне: %1$s</string>
+    <string name="plugin_background_hint">Расширение продолжает работать; нажмите «Продолжить», чтобы вернуться.</string>
+    <string name="plugin_background_continue">Продолжить</string>
+    <string name="plugin_background_exit">Закрыть</string>
     <string name="plugin_force_exit_prompt">Нажмите «Назад» еще раз для принудительного выхода из расширения</string>
     <string name="plugin_force_exit_done">Расширение закрыт</string>
 </resources>
