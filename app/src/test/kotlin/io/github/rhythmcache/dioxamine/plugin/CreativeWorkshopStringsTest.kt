@@ -53,6 +53,7 @@ class CreativeWorkshopStringsTest {
                 "plugin_leave_title",
                 "plugin_leave_message",
                 "plugin_leave_background",
+                "plugin_leave_cancel",
                 "plugin_leave_exit",
                 "plugin_background_running",
                 "plugin_background_hint",
@@ -90,5 +91,31 @@ class CreativeWorkshopStringsTest {
         val source = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
         assertFalse("plugin runner must not render a TopAppBar", source.contains("TopAppBar("))
         assertFalse("plugin runner must not show the plugin version in a header", source.contains("\"v\${manifest.version}\""))
+    }
+
+    @Test
+    fun firstBackPressOpensDialogInsteadOfForceExit() {
+        val runner = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginRunnerScreen.kt").readText()
+        assertFalse("v0.0.23 removed the triple-press force exit", runner.contains("rapidBackPressCount"))
+        assertFalse("v0.0.23 removed the force-exit toast", runner.contains("plugin_force_exit_done"))
+        // The back handler asks the host for the leave prompt on every press.
+        assertTrue(runner.contains("BackHandler"))
+        // While the prompt is open, back only dismisses it.
+        assertTrue(runner.contains("navigation.isLeavePromptOpen()"))
+        // A cancelled prompt forwards the back press to an intercepting plugin ("1转").
+        assertTrue(runner.contains("cancelBackRequest"))
+        assertTrue(runner.contains("bridge.dispatchBackButton()"))
+    }
+
+    @Test
+    fun leavePromptOffersThreeChoices() {
+        val host = File("src/main/kotlin/io/github/rhythmcache/dioxamine/plugin/PluginsScreen.kt").readText()
+        listOf(
+            "R.string.plugin_leave_cancel",
+            "R.string.plugin_leave_background",
+            "R.string.plugin_leave_exit",
+        ).forEach { ref ->
+            assertTrue("leave prompt must offer $ref", host.contains(ref))
+        }
     }
 }

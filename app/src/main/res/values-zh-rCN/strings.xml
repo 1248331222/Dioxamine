@@ -1012,15 +1012,15 @@
     <string name="settings_battery_opt_denied_warning">未停用电池优化，后台连接可能会在低电耗模式下暂停。</string>
     <string name="settings_notif_perm_denied_warning">通知权限已被拒绝，将无法看到后台状态通知。</string>
     <string name="plugin_leave_title">离开插件</string>
-    <string name="plugin_leave_message">要保留插件在后台运行，还是彻底退出插件？</string>
+    <string name="plugin_leave_message">选择“后台运行”保留插件继续运行，选择“退出插件”彻底停止，误按返回可取消。</string>
     <string name="plugin_leave_background">后台运行</string>
+    <string name="plugin_leave_cancel">取消</string>
     <string name="plugin_leave_exit">退出插件</string>
     <string name="plugin_background_running">正在后台运行：%1$s</string>
     <string name="plugin_background_hint">插件仍在后台运行，点“继续”可回到插件。</string>
     <string name="plugin_background_continue">继续</string>
     <string name="plugin_background_exit">退出</string>
-    <string name="plugin_force_exit_prompt">再按一次返回键强制退出创意工坊</string>
-    <string name="plugin_force_exit_done">已退出创意工坊</string>
+
     <string name="wireless_pairing_title">无线调试配对</string>
     <string name="wireless_pairing_channel_name">无线调试配对</string>
     <string name="wireless_pairing_channel_desc">在开发者选项保持打开时提供配对输入</string>

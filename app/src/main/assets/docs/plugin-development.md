@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.22 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.23 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.22**
+适用版本：**Dioxamine 增强版 v0.0.23**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.22` |
-| versionCode | `10022` |
+| versionName | `0.0.23` |
+| versionCode | `10023` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -67,11 +67,11 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.22 |
+| 项目 | 官方版 | 增强版 v0.0.23 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.22 |
-| versionCode | 10006 | 10022 |
+| versionName | 0.0.6 | 0.0.23 |
+| versionCode | 10006 | 10023 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -141,7 +141,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10022,
+  "minAppVersionCode": 10023,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -755,6 +755,9 @@ const result = await dioxamine.archive.zipPack(
 - **插件后台运行**：返回软件时可在「后台运行 / 退出插件」中选择。后台运行时插件 WebView、
   JS 定时器、已打开的桥接会话保留，工坊顶部显示“正在后台运行：<插件名>”，可继续或退出；
   重复打开插件不会重新加载页面。同一时间只运行一个前台插件。
+- v0.0.23 调整返回键：第一次按返回就弹「离开插件」选择框，三个操作为“后台运行 / 退出插件 /
+  取消”；取消等于误触，留在插件页并把返回事件转给 `interceptBackButton` 插件。移除了旧版本
+  的“连按 3 次强制退出”隐藏逻辑和连按 Toast。
 - **工坊页标题移除**：不再单独占用一行显示“创意工坊”，页面顶部直接是“已安装 / 浏览”切换栏。
 - **说明文案**：中文改为“创意无限，想打造自己的工具，请参阅创意工坊文档”，其余 7 种语言同步。
 
@@ -1017,8 +1020,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10022,
-  "appVersionName": "0.0.22",
+  "appVersionCode": 10023,
+  "appVersionName": "0.0.23",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1500,10 +1503,11 @@ dioxamine.openBrowser("https://example.com"); // 会先弹原生确认
 
 `buttonIndex` 从 0 开始，取消/返回 -1。
 
-v0.0.22 起：`exitPlugin()` 仍是“确定退出”，立即销毁 WebView 与会话；用户按系统返回键时，
-若网页没有可后退的历史，宿主会弹出「后台运行 / 退出插件」选择。后台运行时插件页面隐藏，
-但 WebView、JS 定时器和桥接会话继续运行，宿主会显示“返回软件”提示；插件不显示固定标题栏，
-顶部不再有插件名、版本和返回按钮。
+v0.0.23 起：`exitPlugin()` 仍是“确定退出”，立即销毁 WebView 与会话；用户按系统返回键时，
+无论网页有没有可后退的历史，宿主都**第一次就**弹出「离开插件」对话框，提供“后台运行”“退出插件”
+和“取消”（关闭弹窗/点空白/按返回键等于误触取消）。取消后不累计连按次数，也不再有任何
+“连按 3 次强制退出”的隐藏机制；外面重开只能走弹窗里的“退出插件”。后台运行时插件页面隐藏，
+但 WebView、JS 定时器和桥接会话继续运行，工坊显示后台入口；插件不显示固定标题栏。
 
 ### 13.2 主题与语言
 
@@ -1538,8 +1542,10 @@ dioxamine.defaultBack();
 DOM 事件：`dioxamine-back-button`、`dioxamine-volume-button`、`dioxamine-button`。
 设置 `onBackButton(null)` / `onVolumeButton(null)` 关闭拦截。
 
-未拦截返回键时，宿主按 W3C/APP 习惯处理：网页可后退则后退，否则进入「后台运行 / 退出插件」
-选择。插件若需要自己的返回逻辑，继续用 `interceptBackButton`。
+v0.0.23 起，宿主统一按系统返回键先弹「离开插件」对话框（不再先执行网页后退）。
+若用户取消（误触）：网页有可后退历史时执行网页后退；否则把这次返回事件转给声明了
+`interceptBackButton` 的插件，插件自己的二级页面或面板可以照常关闭。插件若需要自己的
+返回逻辑，继续用 `onBackButton` / `interceptBackButton`。宿主不再提供“连按 3 次强制退出”。
 
 ### 13.4 震动 / 触觉
 
@@ -1808,7 +1814,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
 - 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.22 沿用同一固定 release 签名，可从 v0.0.21 正常覆盖升级。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.23 沿用同一固定 release 签名，可从 v0.0.22 正常覆盖升级。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

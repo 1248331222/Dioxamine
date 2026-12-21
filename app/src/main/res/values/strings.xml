@@ -1014,15 +1014,15 @@
     <string name="settings_battery_opt_denied_warning">Battery optimization not disabled. Background connections may be suspended during Doze mode.</string>
     <string name="settings_notif_perm_denied_warning">Notification permission denied. Background status notification will not be visible.</string>
     <string name="plugin_leave_title">Leave plugin</string>
-    <string name="plugin_leave_message">Keep it running in the background, or exit it completely?</string>
+    <string name="plugin_leave_message">Pick "Run in background" to keep the plugin alive, "Exit plugin" to stop it completely, or cancel if you pressed back by mistake.</string>
     <string name="plugin_leave_background">Run in background</string>
+    <string name="plugin_leave_cancel">Cancel</string>
     <string name="plugin_leave_exit">Exit plugin</string>
     <string name="plugin_background_running">Running in background: %1$s</string>
     <string name="plugin_background_hint">The plugin keeps running; tap Continue to return to it.</string>
     <string name="plugin_background_continue">Continue</string>
     <string name="plugin_background_exit">Exit</string>
-    <string name="plugin_force_exit_prompt">Press back once more to force exit Creative Workshop</string>
-    <string name="plugin_force_exit_done">Exited Creative Workshop</string>
+
     <string name="wireless_pairing_title">Wireless debugging pairing</string>
     <string name="wireless_pairing_channel_name">Wireless debugging pairing</string>
     <string name="wireless_pairing_channel_desc">Shows pairing controls while Developer options stays open</string>

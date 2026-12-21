@@ -1,6 +1,7 @@
 package io.github.rhythmcache.dioxamine.plugin
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -44,6 +45,9 @@ fun PluginsScreen(
     var pluginForeground by remember { mutableStateOf(false) }
     var exitRequestId by remember { mutableIntStateOf(0) }
     var exitPromptVisible by remember { mutableStateOf(false) }
+    // Incremented every time the user dismisses the leave prompt (cancel / tap outside
+    // / back) so the runner can forward that same back press to the plugin (1转).
+    var cancelBackForward by remember { mutableIntStateOf(0) }
 
     val installedPlugins by pluginRepo.installedPlugins.collectAsState()
 
@@ -88,6 +92,13 @@ fun PluginsScreen(
         exitPromptVisible = false
     }
 
+    fun dismissLeavePromptAsCancel() {
+        if (exitPromptVisible) {
+            exitPromptVisible = false
+            cancelBackForward++
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // The workshop list is always composed underneath. A live plugin is drawn on top
         // of it; when the plugin runs in the background it is collapsed into a zero-size
@@ -122,6 +133,8 @@ fun PluginsScreen(
                     onBack = { destroyPlugin() },
                     onBackground = { exitPromptVisible = true },
                     exitRequest = exitRequestId,
+                    cancelBackRequest = cancelBackForward,
+                    leavePromptOpen = exitPromptVisible,
                 )
             }
         }
@@ -129,23 +142,33 @@ fun PluginsScreen(
 
     if (exitPromptVisible) {
         AlertDialog(
-            onDismissRequest = { exitPromptVisible = false },
+            onDismissRequest = { dismissLeavePromptAsCancel() },
             title = { Text(stringResource(R.string.plugin_leave_title)) },
             text = { Text(stringResource(R.string.plugin_leave_message)) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        // Park the plugin: it keeps running off-screen while the app stays usable.
-                        exitPromptVisible = false
-                        pluginForeground = false
-                        onPluginActiveChange(false)
-                    },
-                ) {
-                    Text(stringResource(R.string.plugin_leave_background))
+                Row {
+                    TextButton(onClick = { dismissLeavePromptAsCancel() }) {
+                        Text(stringResource(R.string.plugin_leave_cancel))
+                    }
+                    TextButton(
+                        onClick = {
+                            // Park the plugin: it keeps running off-screen while the app stays usable.
+                            exitPromptVisible = false
+                            pluginForeground = false
+                            onPluginActiveChange(false)
+                        },
+                    ) {
+                        Text(stringResource(R.string.plugin_leave_background))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { destroyPlugin() }) {
+                TextButton(
+                    onClick = {
+                        exitPromptVisible = false
+                        destroyPlugin()
+                    },
+                ) {
                     Text(stringResource(R.string.plugin_leave_exit))
                 }
             },

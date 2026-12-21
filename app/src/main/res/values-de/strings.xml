@@ -995,13 +995,13 @@
     <string name="settings_battery_opt_denied_warning">Akkuoptimierung wurde nicht deaktiviert. Hintergrundverbindungen können im Doze-Modus unterbrochen werden.</string>
     <string name="settings_notif_perm_denied_warning">Benachrichtigungsberechtigung verweigert. Die Hintergrundstatus-Benachrichtigung ist nicht sichtbar.</string>
     <string name="plugin_leave_title">Erweiterung verlassen</string>
-    <string name="plugin_leave_message">Im Hintergrund weiterlaufen lassen oder die Erweiterung beenden?</string>
+    <string name="plugin_leave_message">Wähle „Im Hintergrund laufen“, um die Erweiterung weiter laufen zu lassen, „Erweiterung beenden“, um sie zu stoppen, oder abbrechen bei versehentlichem Zurück.</string>
     <string name="plugin_leave_background">Im Hintergrund laufen</string>
+    <string name="plugin_leave_cancel">Abbrechen</string>
     <string name="plugin_leave_exit">Erweiterung beenden</string>
     <string name="plugin_background_running">Läuft im Hintergrund: %1$s</string>
     <string name="plugin_background_hint">Die Erweiterung läuft weiter; tippe auf Weiter, um zurückzukehren.</string>
     <string name="plugin_background_continue">Weiter</string>
     <string name="plugin_background_exit">Beenden</string>
-    <string name="plugin_force_exit_prompt">Erneut Zurück drücken, um das Beenden des Erweiterungen zu erzwingen</string>
-    <string name="plugin_force_exit_done">Erweiterung beendet</string>
+
 </resources>

@@ -1002,13 +1002,13 @@
     <string name="settings_battery_opt_denied_warning">Otimização da bateria não desativada. As conexões em segundo plano podem ser suspensas durante o modo Soneca.</string>
     <string name="settings_notif_perm_denied_warning">Permissão de notificação negada. A notificação de status em segundo plano não estará visível.</string>
     <string name="plugin_leave_title">Sair da extensão</string>
-    <string name="plugin_leave_message">Manter em segundo plano ou encerrar a extensão?</string>
+    <string name="plugin_leave_message">Escolha "Executar em segundo plano" para manter a extensão ativa, "Sair da extensão" para encerrá-la ou cancele se tocou em voltar por engano.</string>
     <string name="plugin_leave_background">Executar em segundo plano</string>
+    <string name="plugin_leave_cancel">Cancelar</string>
     <string name="plugin_leave_exit">Sair da extensão</string>
     <string name="plugin_background_running">Em execução em segundo plano: %1$s</string>
     <string name="plugin_background_hint">A extensão continua em execução; toque em Continuar para voltar.</string>
     <string name="plugin_background_continue">Continuar</string>
     <string name="plugin_background_exit">Sair</string>
-    <string name="plugin_force_exit_prompt">Pressione voltar mais uma vez para forçar a saída do extensão</string>
-    <string name="plugin_force_exit_done">Extensão encerrado</string>
+
 </resources>

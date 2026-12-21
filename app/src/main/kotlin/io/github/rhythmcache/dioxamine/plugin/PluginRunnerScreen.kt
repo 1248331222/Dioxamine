@@ -55,6 +55,8 @@ fun PluginRunnerScreen(
     onBack: () -> Unit,
     onBackground: () -> Unit = onBack,
     exitRequest: Int = 0,
+    leavePromptOpen: Boolean = false,
+    cancelBackRequest: Int = 0,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -214,6 +216,7 @@ fun PluginRunnerScreen(
                 var onBackground: () -> Unit = {}
                 var canGoBack: () -> Boolean = { false }
                 var goBack: () -> Unit = {}
+                var isLeavePromptOpen: () -> Boolean = { false }
             }
         }
     SideEffect {
@@ -221,6 +224,7 @@ fun PluginRunnerScreen(
         navigation.onBackground = onBackground
         navigation.canGoBack = { webViewRef?.canGoBack() == true }
         navigation.goBack = { webViewRef?.goBack() }
+        navigation.isLeavePromptOpen = { leavePromptOpen }
     }
 
     val bridge =
@@ -252,11 +256,8 @@ fun PluginRunnerScreen(
                 },
                 onClosePlugin = { navigation.onBack() },
                 onDefaultBack = {
-                    if (navigation.canGoBack()) {
-                        navigation.goBack()
-                    } else {
-                        navigation.onBackground()
-                    }
+                    // The host decides: back always opens the leave prompt first.
+                    navigation.onBackground()
                 },
                 initialInterceptBackButton = manifest.interceptBackButton,
                 initialInterceptVolumeButtons = manifest.interceptVolumeButtons,
@@ -269,9 +270,6 @@ fun PluginRunnerScreen(
             )
         }
 
-    var lastBackPressTime by remember { mutableLongStateOf(0L) }
-    var rapidBackPressCount by remember { mutableIntStateOf(0) }
-
     // A confirmed exit request from the workshop screen (background list) must tear
     // the plugin down immediately, without asking the user a second time.
     var lastHandledExitRequest by remember { mutableIntStateOf(exitRequest) }
@@ -281,31 +279,27 @@ fun PluginRunnerScreen(
             navigation.onBack()
         }
     }
-
-    BackHandler {
-        if (interceptBackButton) {
-            val now = System.currentTimeMillis()
-            if (now - lastBackPressTime < 2000L) {
-                rapidBackPressCount++
-            } else {
-                rapidBackPressCount = 1
-            }
-            lastBackPressTime = now
-
-            if (rapidBackPressCount >= 3) {
-                Toast.makeText(context, R.string.plugin_force_exit_done, Toast.LENGTH_SHORT).show()
-                navigation.onBack()
-            } else {
-                if (rapidBackPressCount == 2) {
-                    Toast.makeText(context, R.string.plugin_force_exit_prompt, Toast.LENGTH_SHORT).show()
-                }
+    // The user dismissed the leave prompt (cancel / tap outside / back). Forward that
+    // single back press to the plugin so its own sub-page or panel can still close.
+    var lastHandledCancelBack by remember { mutableIntStateOf(cancelBackRequest) }
+    LaunchedEffect(cancelBackRequest) {
+        if (cancelBackRequest != lastHandledCancelBack) {
+            lastHandledCancelBack = cancelBackRequest
+            if (navigation.canGoBack()) {
+                navigation.goBack()
+            } else if (interceptBackButton) {
                 bridge.dispatchBackButton()
             }
-        } else if (navigation.canGoBack()) {
-            navigation.goBack()
-        } else {
-            navigation.onBackground()
         }
+    }
+
+    BackHandler {
+        // While the leave prompt is open, back only dismisses it (= cancel).
+        if (navigation.isLeavePromptOpen()) return@BackHandler
+        // v0.0.23: the first back press always asks what to do — background running,
+        // exiting the plugin, or "oops, take me back". The secret three-press force
+        // exit and the constant double-press toast are gone.
+        navigation.onBackground()
     }
 
     DisposableEffect(interceptVolumeButtons, bridge) {

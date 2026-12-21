@@ -1004,13 +1004,13 @@
     <string name="settings_battery_opt_denied_warning">Оптимизация батареи не отключена. Фоновые соединения могут прерываться в режиме Doze.</string>
     <string name="settings_notif_perm_denied_warning">Разрешение на отправку уведомлений отклонено. Фоновый статус не будет отображаться.</string>
     <string name="plugin_leave_title">Покинуть расширение</string>
-    <string name="plugin_leave_message">Оставить в фоне или закрыть расширение?</string>
+    <string name="plugin_leave_message">Выберите «Оставить в фоне», чтобы расширение продолжило работу, «Закрыть расширение» — чтобы остановить его, или отмените, если нажали «Назад» по ошибке.</string>
     <string name="plugin_leave_background">Оставить в фоне</string>
+    <string name="plugin_leave_cancel">Отмена</string>
     <string name="plugin_leave_exit">Закрыть расширение</string>
     <string name="plugin_background_running">Работает в фоне: %1$s</string>
     <string name="plugin_background_hint">Расширение продолжает работать; нажмите «Продолжить», чтобы вернуться.</string>
     <string name="plugin_background_continue">Продолжить</string>
     <string name="plugin_background_exit">Закрыть</string>
-    <string name="plugin_force_exit_prompt">Нажмите «Назад» еще раз для принудительного выхода из расширения</string>
-    <string name="plugin_force_exit_done">Расширение закрыт</string>
+
 </resources>
