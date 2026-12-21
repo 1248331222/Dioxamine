@@ -2,7 +2,7 @@
 
 包名：`io.github.rhythmcache.dioxamine.enhanced` · versionName `0.0.27` · versionCode `10027`
 基于官方 v0.0.6 + 之前全部增强补丁，使用固定 release 签名。
-APK SHA-256：`__APK_SHA256__`
+APK SHA-256：`2f8c6b6bcd1c02f4ba602d3de1e1860e45e87e583ab971248a460ea094192760`
 
 ## v0.0.27 变更
 
