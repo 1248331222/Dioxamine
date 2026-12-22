@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.fastboot
 
+import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,8 +29,8 @@ private fun OperationFeedback(vm: FastbootViewModel) {
     if (vm.isBusy) {
         Spacer(modifier = Modifier.height(24.dp))
         val progress = vm.currentProgress
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {

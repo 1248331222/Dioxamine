@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin
 
+import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -23,7 +25,7 @@ fun AdbActionTile(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Card(
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)

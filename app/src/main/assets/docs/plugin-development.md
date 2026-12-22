@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.28 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.29 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.28**
+适用版本：**Dioxamine 增强版 v0.0.29**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.28` |
-| versionCode | `10028` |
+| versionName | `0.0.29` |
+| versionCode | `10029` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -21,7 +21,7 @@ v0.0.10 变更：**彻底移除悬浮窗配对方式，只保留通知栏配对*
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`checkUpdate`/
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出；v0.0.27 前台插件整屏不透明覆盖、取消三次强退回到第一次弹窗、支持多个插件后台运行。；v0.0.28 新增液态玻璃底栏（Kyant0 AndroidLiquidGlass）、蓝灰配色与底栏开关。
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出；v0.0.27 前台插件整屏不透明覆盖、取消三次强退回到第一次弹窗、支持多个插件后台运行。；v0.0.28 新增液态玻璃底栏（Kyant0 AndroidLiquidGlass）、蓝灰配色与底栏开关。；v0.0.29 将同款玻璃切换条用到工坊、ADB、Fastboot、scrcpy 页面，卡片统一为磨砂样式，插件以圆形展开方式进入和退出。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -67,11 +67,11 @@ v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFi
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.28 |
+| 项目 | 官方版 | 增强版 v0.0.29 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.28 |
-| versionCode | 10006 | 10028 |
+| versionName | 0.0.6 | 0.0.29 |
+| versionCode | 10006 | 10029 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -141,7 +141,7 @@ HTML 只能引用包内资源：
   "author": "Your Name",
   "entry": "index.html",
   "icon": "icon.png",
-  "minAppVersionCode": 10028,
+  "minAppVersionCode": 10029,
   "permissions": {
     "adb": ["shell"],
     "common": ["storage", "archive", "network"],
@@ -796,7 +796,22 @@ const result = await dioxamine.archive.zipPack(
   不可用，自动使用原底栏。
 - **说明**：仅底栏使用液态玻璃；工坊切换条、卡片、对话框未改动。
 
-### 8.18 v0.0.18 的“创意工坊”界面更名
+### 8.18 v0.0.29 更多页面的玻璃切换条、磨砂卡片与插件过渡
+
+- **玻璃切换条**：工坊页（已安装/浏览）、ADB 页（内置工具/ADB Shell）、Fastboot 页（操作/Shell）、
+  scrcpy 页（配置/日志/录制）顶部的标签栏改为与底栏同款的液态玻璃胶囊。切换条叠在页面上方，与底栏
+  共用同一份页面背景；手势与底栏相同（按下即液滴跟随，松手才切换）。
+- **切换条外观**：标签后不再绘制白色底板、高光层和阴影，标签与液滴直接浮在页面上。
+- **磨砂卡片**：设置分组、ADB 设备连接卡、内置工具条目、Fastboot 条目与状态卡、scrcpy 配置卡、
+  工坊插件卡片与浏览卡片统一为静态磨砂样式（半透明底色、顶边高光、细边框、窄阴影）。卡片背后是
+  纯色背景，因此不做背景采样，无额外性能开销。
+- **列表滚动**：ADB 内置工具、Fastboot 操作、工坊已安装、设置四个列表的边距移到滚动内容上，
+  内容滑到栏下方被玻璃模糊，不再被空白带切断。
+- **后台插件**：移除“正在后台运行”提示条；“继续”“退出”按钮显示在对应插件卡片的标题行。
+- **插件过渡**：进入插件时从卡片位置以圆形展开铺满屏幕；退出或转入后台时以圆形收回到卡片位置。
+- 关闭「液态玻璃底栏」后，以上切换条恢复为原来的标签栏；Android 12 以下同样使用原标签栏。
+
+### 8.19 v0.0.18 的“创意工坊”界面更名
 
 v0.0.18 将底部 tab 和用户可见的插件模块文案更名为 **创意工坊**：
 
@@ -1055,8 +1070,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10028,
-  "appVersionName": "0.0.28",
+  "appVersionCode": 10029,
+  "appVersionName": "0.0.29",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -1850,7 +1865,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
 - `archive.extract` 不创建符号链接/硬链接。
 - WebView 禁止远程脚本、图片、`fetch`；所有联网走 Bridge。
 - 增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。
-- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.28 沿用同一固定 release 签名，可从 v0.0.27 正常覆盖升级。
+- v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.29 沿用同一固定 release 签名，可从 v0.0.28 正常覆盖升级。
 - OEM 对 `Android/data`、`Android/obb` 可能还有额外限制。
 - 错误码与能力字段以 `getHostCapabilities()` 与实际运行环境为准。
 

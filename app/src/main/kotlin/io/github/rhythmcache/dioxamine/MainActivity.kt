@@ -1,5 +1,8 @@
 package io.github.rhythmcache.dioxamine
 
+import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -44,6 +47,15 @@ import io.github.rhythmcache.dioxamine.core.*
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.rhythmcache.dioxamine.ui.liquid.LiquidBottomTabs
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import io.github.rhythmcache.dioxamine.fastboot.FastbootTopTab
+import io.github.rhythmcache.dioxamine.ui.liquid.ScrcpySwitcher
+import io.github.rhythmcache.dioxamine.ui.liquid.FastbootSwitcher
+import io.github.rhythmcache.dioxamine.ui.liquid.AdbSwitcher
+import io.github.rhythmcache.dioxamine.ui.liquid.LiquidTabItem
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -257,6 +269,9 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
                     .padding(bottom = if (liquidGlass) 88.dp else 0.dp)
                 }
             ) {
+                CompositionLocalProvider(
+                    LocalBottomBarInset provides if (liquidGlass) 88.dp else 0.dp,
+                ) {
                 when (selectedTab) {
                     Tab.ADB -> AdbScreen(vm)
                     Tab.SCRCPY -> ScrcpyScreen(vm, scrcpyVm = scrcpyVm, onFullScreenChange = { isScrcpyFullScreen = it })
@@ -268,6 +283,7 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
                         host = pluginHost,
                     )
                     Tab.SETTINGS -> SettingsScreen(vm)
+                }
                 }
             }
     }
@@ -300,9 +316,100 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
                 bottomBar = {},
                 containerColor = Color.Transparent,
             ) { padding ->
-                Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                    page(padding)
+                CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
+                    Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                        page(padding)
+                    }
                 }
+            }
+            // The workshop's "installed / browse" switcher uses the same glass, drawn above
+            // the page so it samples the page behind it (and never itself).
+            if (selectedTab == Tab.PLUGINS && !isFullScreen) {
+                val switchLabels = io.github.rhythmcache.dioxamine.plugin.PluginTopTab.entries.map {
+                    stringResource(it.labelRes)
+                }
+                LiquidBottomTabs(
+                    selectedTabIndex = {
+                        io.github.rhythmcache.dioxamine.plugin.PluginTopTab.entries
+                            .indexOf(io.github.rhythmcache.dioxamine.plugin.WorkshopSwitcher.selected)
+                            .coerceAtLeast(0)
+                    },
+                    onTabSelected = {
+                        io.github.rhythmcache.dioxamine.plugin.WorkshopSwitcher.selected =
+                            io.github.rhythmcache.dioxamine.plugin.PluginTopTab.entries[it]
+                    },
+                    backdrop = backdrop,
+                    tabsCount = io.github.rhythmcache.dioxamine.plugin.PluginTopTab.entries.size,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+                ) {
+                    io.github.rhythmcache.dioxamine.plugin.PluginTopTab.entries.forEachIndexed { index, tab ->
+                        LiquidTabItem(icon = tab.icon, label = switchLabels[index], index = index)
+                    }
+                }
+            }
+            // The ADB and Fastboot pages have a switcher at the top of the page, the scrcpy
+            // page one at the top of its lower panel. All use the same glass as the bars.
+            @Composable
+            fun glassSwitcher(
+                labels: List<String>,
+                selected: () -> Int,
+                onSelect: (Int) -> Unit,
+                modifier: Modifier,
+                enabled: (Int) -> Boolean = { true },
+            ) {
+                LiquidBottomTabs(
+                    selectedTabIndex = selected,
+                    onTabSelected = onSelect,
+                    backdrop = backdrop,
+                    tabsCount = labels.size,
+                    modifier = modifier,
+                ) {
+                    labels.forEachIndexed { index, label ->
+                        LiquidTabItem(icon = null, label = label, index = index, enabled = enabled(index))
+                    }
+                }
+            }
+            val topSwitcher = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+            when (selectedTab) {
+                Tab.ADB -> if (!isFullScreen && AdbSwitcher.visible) {
+                    val labels = listOf(stringResource(R.string.adb_subtab_builtin), stringResource(R.string.adb_subtab_adb_shell))
+                    glassSwitcher(labels, { AdbSwitcher.selected }, { AdbSwitcher.selected = it }, topSwitcher)
+                }
+                Tab.FASTBOOT -> if (!isFullScreen) {
+                    val labels = FastbootTopTab.entries.map { stringResource(it.labelRes) }
+                    glassSwitcher(labels, { FastbootSwitcher.selected }, { FastbootSwitcher.selected = it }, topSwitcher)
+                }
+                Tab.SCRCPY -> if (ScrcpySwitcher.panelVisible) {
+                    val labels = listOf(
+                        stringResource(R.string.scrcpy_tab_configurator),
+                        stringResource(R.string.scrcpy_tab_logs),
+                        stringResource(R.string.scrcpy_tab_recordings),
+                    )
+                    // Placed just below the top of scrcpy's lower panel, which the page reports.
+                    val panelSwitcher = Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(0, (ScrcpySwitcher.panelTop + 8.dp.toPx()).roundToInt()) }
+                        .padding(start = 16.dp, end = 16.dp)
+                        .fillMaxWidth()
+                    glassSwitcher(
+                        labels,
+                        { ScrcpySwitcher.selected },
+                        { index ->
+                            // The first two tabs need a connected device; recordings is always available.
+                            if (index == 2 || ScrcpySwitcher.deviceConnected) ScrcpySwitcher.selected = index
+                        },
+                        panelSwitcher,
+                        // The first two tabs need a connected device; recordings is always available.
+                        enabled = { index -> index == 2 || ScrcpySwitcher.deviceConnected },
+                    )
+                }
+                else -> Unit
             }
             if (!hideBottomBar) {
                 val tabLabels = Tab.entries.map { stringResource(it.labelRes) }
@@ -352,50 +459,3 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
     )
 }
 
-/** One tab of the liquid glass bar. The label stays crisp; only the droplet moves. */
-@Composable
-private fun RowScope.LiquidTabItem(icon: ImageVector, label: String, index: Int) {
-    // Two copies of the label that fade into each other as the droplet arrives: the plain
-    // one fades OUT while the enlarged accent one fades IN, so they never show at the same
-    // time (showing both at once made the text look doubled). The position is read in the
-    // layer block only, so a moving droplet re-draws the labels but never recomposes them.
-    val position = LocalDropletPosition.current
-    val accent = MaterialTheme.colorScheme.primary
-    val neutral = MaterialTheme.colorScheme.onSurface
-    Box(
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-        contentAlignment = Alignment.Center,
-    ) {
-        @Composable
-        fun Label(tint: Color, isAccentCopy: Boolean) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        val closeness = (1f - abs(position.value - index)).fastCoerceIn(0f, 1f)
-                        if (isAccentCopy) {
-                            val scale = 1f + 0.12f * closeness
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = closeness
-                        } else {
-                            alpha = 1f - closeness
-                        }
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = if (isAccentCopy) null else label,
-                    tint = tint,
-                    modifier = Modifier.size(25.dp),
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
-            }
-        }
-        Label(tint = neutral, isAccentCopy = false)
-        Label(tint = accent, isAccentCopy = true)
-    }
-}

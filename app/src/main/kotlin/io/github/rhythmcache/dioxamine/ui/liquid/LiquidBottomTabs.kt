@@ -63,7 +63,7 @@ import kotlin.math.sign
 fun LiquidBottomTabs(
     selectedTabIndex: () -> Int,
     onTabSelected: (index: Int) -> Unit,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     tabsCount: Int,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
@@ -197,7 +197,8 @@ fun LiquidBottomTabs(
                     translationX = panelOffset
                     translationY = dip.value * 2.5f.dp.toPx()
                 }
-                .drawBackdrop(
+                .then(
+                    if (backdrop != null) Modifier.drawBackdrop(
                     backdrop = backdrop,
                     shape = { Capsule() },
                     effects = {
@@ -211,7 +212,15 @@ fun LiquidBottomTabs(
                         scaleX = scale
                         scaleY = scale
                     },
-                    onDrawSurface = { drawRect(containerColor) }
+                    // No white base plate and no drop shadow behind the labels: the labels and
+                    // the droplet float directly on the page. The glass still blurs whatever
+                    // scrolls underneath.
+                    // No highlight either: the default one is a white wash over the whole
+                    // capsule, which read as a white plate behind the labels.
+                    highlight = null,
+                    shadow = null,
+                    onDrawSurface = {},
+                ) else Modifier.frostedPill(containerColor)
                 )
                 // The whole bar takes touches: a press or drag may start on any tab.
                 .then(interactiveHighlight.gestureModifier)
@@ -220,12 +229,10 @@ fun LiquidBottomTabs(
                 .height(64f.dp)
                 .fillMaxWidth()
                 .padding(4f.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CompositionLocalProvider(LocalDropletPosition provides dropletPosition) {
-                content()
-            }
-        }
+            verticalAlignment = Alignment.CenterVertically,
+            // The labels are drawn later, above the droplet (see below).
+            content = {},
+        )
 
         Box(
             Modifier
@@ -235,7 +242,8 @@ fun LiquidBottomTabs(
                         if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
                         else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
                 }
-                .drawBackdrop(
+                .then(
+                    if (backdrop != null) Modifier.drawBackdrop(
                     backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
                     shape = { Capsule() },
                     effects = {
@@ -281,10 +289,25 @@ fun LiquidBottomTabs(
                         )
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
                     }
+                ) else Modifier.frostedPill(accentColor.copy(alpha = if (isLightTheme) 0.18f else 0.24f))
                 )
                 .height(56f.dp)
                 .fillMaxWidth(1f / tabsCount)
         )
+
+        // Labels go above the droplet. The droplet shows whatever is behind it, which is
+        // transparent on most pages but an opaque panel on some (scrcpy); drawing the labels
+        // under it hid the selected tab there.
+        CompositionLocalProvider(LocalDropletPosition provides dropletPosition) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64f.dp)
+                    .padding(4f.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
     }
 }
 

@@ -1,4 +1,6 @@
 package io.github.rhythmcache.dioxamine.adb
+import io.github.rhythmcache.dioxamine.ui.liquid.AdbSwitcher
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -36,9 +38,16 @@ import io.github.rhythmcache.adb.AdbDeviceMode
 fun AdbScreen(
     vm: AdbViewModel,
 ) {
-    var subTab by remember { mutableStateOf(0) }
+    var subTab by remember { mutableStateOf(AdbSwitcher.selected) }
+    // Keep the page and the glass switcher (drawn above the page) on the same tab.
+    LaunchedEffect(subTab) { AdbSwitcher.selected = subTab }
+    LaunchedEffect(AdbSwitcher.selected) { subTab = AdbSwitcher.selected }
+    val glassOn = LocalLiquidGlassEnabled.current
     val activeConn = vm.devices[vm.activeDeviceId]
     val mode = activeConn?.mode ?: AdbDeviceMode.UNKNOWN
+    // Sideload and rescue modes have no switcher.
+    val hasSwitcher = mode != AdbDeviceMode.SIDELOAD && mode != AdbDeviceMode.RESCUE
+    LaunchedEffect(hasSwitcher) { AdbSwitcher.visible = hasSwitcher }
 
     // Return to Built-in sub-tab when on Shell tab
     BackHandler(enabled = subTab != 0) {
@@ -59,6 +68,11 @@ fun AdbScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // With liquid glass on, the switcher floats at the top of the page; leave its place.
+        if (glassOn && hasSwitcher) {
+            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(64.dp))
+        }
         DeviceConnectorCard(vm)
 
         when (mode) {
@@ -69,9 +83,11 @@ fun AdbScreen(
                 RescueScreen(vm)
             }
             else -> {
-                PrimaryTabRow(selectedTabIndex = subTab) {
-                    Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text(stringResource(R.string.adb_subtab_builtin)) })
-                    Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text(stringResource(R.string.adb_subtab_adb_shell)) })
+                if (!glassOn) {
+                    PrimaryTabRow(selectedTabIndex = subTab) {
+                        Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text(stringResource(R.string.adb_subtab_builtin)) })
+                        Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text(stringResource(R.string.adb_subtab_adb_shell)) })
+                    }
                 }
 
                 when (subTab) {
@@ -92,7 +108,7 @@ fun DeviceConnectorCard(vm: AdbViewModel) {
     var showQrPairing by remember { mutableStateOf(false) }
     var showSelfPairing by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
 
             Row(

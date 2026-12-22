@@ -1,5 +1,9 @@
 package io.github.rhythmcache.dioxamine.plugin
 
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
+
+import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -14,6 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +73,12 @@ import io.github.rhythmcache.dioxamine.core.formatFileSize
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Selection of the workshop's "installed / browse" switcher. Held outside the page so the
+ *  liquid glass switcher, which is drawn above the page, and the page itself stay in sync. */
+object WorkshopSwitcher {
+    var selected by mutableStateOf(PluginTopTab.INSTALLED)
+}
+
 enum class PluginTopTab(
     @StringRes val labelRes: Int,
     val icon: ImageVector,
@@ -81,6 +96,7 @@ fun PluginsTab(
     backgroundPlugins: List<PluginManifest> = emptyList(),
     onContinueBackground: (pluginId: String) -> Unit = {},
     onExitBackground: (pluginId: String) -> Unit = {},
+    onCardPosition: (pluginId: String, rect: Rect) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -148,12 +164,17 @@ fun PluginsTab(
             }
         }
 
-    var selectedTopTab by rememberSaveable { mutableStateOf(PluginTopTab.INSTALLED) }
+    var selectedTopTab by remember { mutableStateOf(WorkshopSwitcher.selected) }
+    // Keep the page and the glass switcher (drawn above the page) on the same tab.
+    LaunchedEffect(selectedTopTab) { WorkshopSwitcher.selected = selectedTopTab }
+    LaunchedEffect(WorkshopSwitcher.selected) { selectedTopTab = WorkshopSwitcher.selected }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // v0.0.22 drops the standalone "Creative Workshop" heading: the bottom tab
         // already names the page, so the list starts right below the status bar.
         Spacer(Modifier.height(8.dp))
+        // Room for the floating glass switcher, which is drawn at the top of the page.
+        if (LocalLiquidGlassEnabled.current) Spacer(Modifier.height(64.dp))
 
         if (backgroundPlugins.size >= 3) {
             Text(
@@ -163,41 +184,10 @@ fun PluginsTab(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
-        backgroundPlugins.forEach { manifest ->
-            Surface(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text(
-                        text = stringResource(R.string.plugin_background_running, manifest.name),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.plugin_background_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { onContinueBackground(manifest.id) }) {
-                            Text(stringResource(R.string.plugin_background_continue))
-                        }
-                        TextButton(onClick = { onExitBackground(manifest.id) }) {
-                            Text(stringResource(R.string.plugin_background_exit))
-                        }
-                    }
-                }
-            }
-        }
-
+        // With liquid glass on, the switcher is a floating glass pill drawn above the page
+        // (in MainActivity, like the bottom bar). Leave its height free here.
+        val glassOn = LocalLiquidGlassEnabled.current
+        if (!glassOn) {
         Surface(
             modifier =
                 Modifier
@@ -266,6 +256,7 @@ fun PluginsTab(
             }
         }
 
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             when (selectedTopTab) {
                 PluginTopTab.INSTALLED -> {
@@ -315,7 +306,15 @@ fun PluginsTab(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .drawIntoBottomInset(LocalBottomBarInset.current)
+                        .padding(horizontal = 16.dp),
+                // Padding on the scrolling content: cards slide under the bars instead of
+                // being cut off by a blank band. Extra room at the end for the last shadow.
+                contentPadding =
+                    PaddingValues(
+                        top = 12.dp + if (glassOn) 72.dp else 0.dp,
+                        bottom = 22.dp + LocalBottomBarInset.current,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
@@ -362,13 +361,13 @@ fun PluginsTab(
                         }
                     }
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors =
-                            CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            ),
+                    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // Remember where the card is, so the plugin can open from it.
+                            .onGloballyPositioned { onCardPosition(manifest.id, it.boundsInRoot()) },
                         shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -415,13 +414,34 @@ fun PluginsTab(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Text(
-                                        text = manifest.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = manifest.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        // A plugin running in the background is controlled from
+                                        // its own card instead of a separate banner.
+                                        if (backgroundPlugins.any { it.id == manifest.id }) {
+                                            TextButton(
+                                                onClick = { onContinueBackground(manifest.id) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                                modifier = Modifier.defaultMinSize(minHeight = 0.dp),
+                                            ) {
+                                                Text(stringResource(R.string.plugin_background_continue))
+                                            }
+                                            TextButton(
+                                                onClick = { onExitBackground(manifest.id) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                                modifier = Modifier.defaultMinSize(minHeight = 0.dp),
+                                            ) {
+                                                Text(stringResource(R.string.plugin_background_exit))
+                                            }
+                                        }
+                                    }
 
                                     if (manifest.description.isNotBlank()) {
                                         Text(
@@ -1087,10 +1107,8 @@ private fun PluginSinglePermissionsDialog(
                             val isSessionGranted = permissionGate?.isSessionGranted(manifest.id, perm) == true
                             val isSessionDenied = permissionGate?.isSessionDenied(manifest.id, perm) == true
 
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                ),
+                            io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                             ) {
@@ -1460,10 +1478,8 @@ private fun PluginOnlineTile(
 ) {
     val iconBitmap = remember(plugin.icon) { decodeBase64Icon(plugin.icon) }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        ),
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1753,10 +1769,8 @@ private fun PluginOnlineDetailDialog(
                             val title = perm?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: permStr
                             val desc = perm?.let { pluginPermissionDescription(it) }
 
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                ),
+                            io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {

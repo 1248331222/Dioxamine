@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.fastboot
 
+import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -49,7 +51,7 @@ fun FastbootActionTile(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Card(
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
@@ -116,8 +118,8 @@ fun OperationStatusCard(
         OperationStatus.Idle -> MaterialTheme.colorScheme.onSurface
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+        containerColor = containerColor,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(

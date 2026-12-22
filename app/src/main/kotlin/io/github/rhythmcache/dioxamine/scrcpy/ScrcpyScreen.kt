@@ -1,5 +1,9 @@
 package io.github.rhythmcache.dioxamine.scrcpy
 
+import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
+import io.github.rhythmcache.dioxamine.ui.liquid.ScrcpySwitcher
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
+
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -183,6 +187,14 @@ fun ScrcpyScreen(
     var selectedTab by remember(isDeviceConnected) {
         mutableStateOf(if (isDeviceConnected) ScrcpyTab.CONFIGURATOR else ScrcpyTab.RECORDINGS)
     }
+    // Keep the page and the glass switcher (drawn above the page) on the same tab.
+    LaunchedEffect(selectedTab) { ScrcpySwitcher.selected = selectedTab.ordinal }
+    LaunchedEffect(ScrcpySwitcher.selected) {
+        ScrcpyTab.entries.getOrNull(ScrcpySwitcher.selected)?.let { selectedTab = it }
+    }
+    val glassOn = LocalLiquidGlassEnabled.current
+    LaunchedEffect(isDeviceConnected) { ScrcpySwitcher.deviceConnected = isDeviceConnected }
+    LaunchedEffect(isFullScreen, glassOn) { ScrcpySwitcher.panelVisible = !isFullScreen && glassOn }
 
     val canRecord = (config.videoEnabled || config.audioEnabled) &&
             (!config.videoEnabled || config.videoCodec in listOf("h264", "h265")) &&
@@ -662,7 +674,17 @@ fun ScrcpyScreen(
                         .weight(1f)
                         .background(MaterialTheme.colorScheme.background)
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    // Tell the glass switcher (drawn above the page) where this panel starts.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { ScrcpySwitcher.panelTop = it.positionInRoot().y },
+                    ) {
+                        // With liquid glass on, the switcher floats at the top of this panel.
+                        if (glassOn) {
+                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(64.dp))
+                        }
                         Text(stringResource(R.string.scrcpy_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                         Text(
                             if (activeConn?.androidVersion != null) {
@@ -681,36 +703,38 @@ fun ScrcpyScreen(
 
                         val disabledTabColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
-                        PrimaryTabRow(selectedTabIndex = selectedTab.ordinal) {
-                            Tab(
-                                selected = selectedTab == ScrcpyTab.CONFIGURATOR,
-                                onClick = { if (isDeviceConnected) selectedTab = ScrcpyTab.CONFIGURATOR },
-                                enabled = isDeviceConnected,
-                                unselectedContentColor = if (isDeviceConnected) MaterialTheme.colorScheme.onSurfaceVariant else disabledTabColor,
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.scrcpy_tab_configurator),
-                                        color = if (isDeviceConnected) Color.Unspecified else disabledTabColor,
-                                    )
-                                },
-                            )
-                            Tab(
-                                selected = selectedTab == ScrcpyTab.LOGS,
-                                onClick = { if (isDeviceConnected) selectedTab = ScrcpyTab.LOGS },
-                                enabled = isDeviceConnected,
-                                unselectedContentColor = if (isDeviceConnected) MaterialTheme.colorScheme.onSurfaceVariant else disabledTabColor,
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.scrcpy_tab_logs),
-                                        color = if (isDeviceConnected) Color.Unspecified else disabledTabColor,
-                                    )
-                                },
-                            )
-                            Tab(
-                                selected = selectedTab == ScrcpyTab.RECORDINGS,
-                                onClick = { selectedTab = ScrcpyTab.RECORDINGS },
-                                text = { Text(stringResource(R.string.scrcpy_tab_recordings)) },
-                            )
+                        if (!glassOn) {
+                            PrimaryTabRow(selectedTabIndex = selectedTab.ordinal) {
+                                Tab(
+                                    selected = selectedTab == ScrcpyTab.CONFIGURATOR,
+                                    onClick = { if (isDeviceConnected) selectedTab = ScrcpyTab.CONFIGURATOR },
+                                    enabled = isDeviceConnected,
+                                    unselectedContentColor = if (isDeviceConnected) MaterialTheme.colorScheme.onSurfaceVariant else disabledTabColor,
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.scrcpy_tab_configurator),
+                                            color = if (isDeviceConnected) Color.Unspecified else disabledTabColor,
+                                        )
+                                    },
+                                )
+                                Tab(
+                                    selected = selectedTab == ScrcpyTab.LOGS,
+                                    onClick = { if (isDeviceConnected) selectedTab = ScrcpyTab.LOGS },
+                                    enabled = isDeviceConnected,
+                                    unselectedContentColor = if (isDeviceConnected) MaterialTheme.colorScheme.onSurfaceVariant else disabledTabColor,
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.scrcpy_tab_logs),
+                                            color = if (isDeviceConnected) Color.Unspecified else disabledTabColor,
+                                        )
+                                    },
+                                )
+                                Tab(
+                                    selected = selectedTab == ScrcpyTab.RECORDINGS,
+                                    onClick = { selectedTab = ScrcpyTab.RECORDINGS },
+                                    text = { Text(stringResource(R.string.scrcpy_tab_recordings)) },
+                                )
+                            }
                         }
 
                         when (selectedTab) {
@@ -721,7 +745,7 @@ fun ScrcpyScreen(
                                         .verticalScroll(scrollState)
                                         .padding(16.dp)
                                 ) {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(modifier = Modifier.fillMaxWidth()) {
                                         Column(modifier = Modifier.padding(16.dp)) {
                                             VideoSettings(
                                                 config = config,

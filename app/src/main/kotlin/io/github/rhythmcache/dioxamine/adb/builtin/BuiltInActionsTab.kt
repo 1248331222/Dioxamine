@@ -1,5 +1,8 @@
 package io.github.rhythmcache.dioxamine.adb.builtin
 
+import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -57,10 +60,15 @@ fun BuiltInActionsTab(vm: AdbViewModel) {
 
     when (activeSubScreen) {
         BuiltInSubScreen.TilesList -> {
+            // Padding lives on the scrolling content, so items slide right up to the edges
+            // (and under the floating bottom bar) instead of being cut off by a blank band.
+            val bottomInset = LocalBottomBarInset.current
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
+                    .drawIntoBottomInset(bottomInset)
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (!isConnected) {

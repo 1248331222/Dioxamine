@@ -1,5 +1,12 @@
 package io.github.rhythmcache.dioxamine.fastboot
 
+import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
+
+import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
+import io.github.rhythmcache.dioxamine.ui.liquid.FastbootSwitcher
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -30,7 +37,7 @@ import io.github.rhythmcache.dioxamine.adb.isValidPort
 import io.github.rhythmcache.dioxamine.adb.parseIpAndPort
 import io.github.rhythmcache.dioxamine.core.DeviceTransport
 
-private enum class FastbootTopTab(val labelRes: Int) {
+enum class FastbootTopTab(val labelRes: Int) {
     ACTIONS(R.string.fastboot_tab_actions),
     SHELL(R.string.fastboot_tab_shell),
 }
@@ -38,18 +45,31 @@ private enum class FastbootTopTab(val labelRes: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FastbootScreen(vm: FastbootViewModel) {
-    var topTab by remember { mutableStateOf(FastbootTopTab.ACTIONS) }
+    var topTab by remember { mutableStateOf(FastbootTopTab.entries[FastbootSwitcher.selected.coerceIn(0, FastbootTopTab.entries.size - 1)]) }
+    // Keep the page and the glass switcher (drawn above the page) on the same tab.
+    LaunchedEffect(topTab) { FastbootSwitcher.selected = topTab.ordinal }
+    LaunchedEffect(FastbootSwitcher.selected) {
+        FastbootTopTab.entries.getOrNull(FastbootSwitcher.selected)?.let { topTab = it }
+    }
+    val glassOn = LocalLiquidGlassEnabled.current
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // With liquid glass on, the switcher floats at the top of the page; leave its place.
+        if (glassOn) {
+            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(64.dp))
+        }
         FastbootDeviceConnectorCard(vm)
 
-        PrimaryTabRow(selectedTabIndex = topTab.ordinal) {
-            FastbootTopTab.entries.forEach { tab ->
-                Tab(
-                    selected = topTab == tab,
-                    onClick = { topTab = tab },
-                    text = { Text(stringResource(tab.labelRes)) },
-                )
+        if (!glassOn) {
+            PrimaryTabRow(selectedTabIndex = topTab.ordinal) {
+                FastbootTopTab.entries.forEach { tab ->
+                    Tab(
+                        selected = topTab == tab,
+                        onClick = { topTab = tab },
+                        text = { Text(stringResource(tab.labelRes)) },
+                    )
+                }
             }
         }
 
@@ -67,7 +87,7 @@ private fun FastbootDeviceConnectorCard(vm: FastbootViewModel) {
     var expanded by remember { mutableStateOf(false) }
     var showAddTcpDialog by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -345,7 +365,14 @@ fun FastbootActionsTab(vm: FastbootViewModel) {
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val bottomInset = LocalBottomBarInset.current
+                LazyColumn(
+                    modifier = Modifier.drawIntoBottomInset(bottomInset),
+                    // Padding on the scrolling content: items slide under the bottom bar
+                    // instead of being cut off by a blank band above it.
+                    contentPadding = PaddingValues(bottom = bottomInset),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     items(tileSpecs) { spec ->
                         FastbootActionTile(
                             icon = spec.icon,

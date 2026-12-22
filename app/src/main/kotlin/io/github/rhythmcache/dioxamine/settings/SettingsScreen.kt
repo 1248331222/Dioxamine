@@ -1,5 +1,9 @@
 package io.github.rhythmcache.dioxamine.settings
 
+import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
+
+import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -268,11 +272,20 @@ fun SettingsScreen(vm: AdbViewModel) {
 
     val isMonetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+    // Padding lives on the scrolling content, so it scrolls right up to the edges instead of
+    // being cut off by a blank band above the bottom bar.
+    val bottomInset = LocalBottomBarInset.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawIntoBottomInset(bottomInset),
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
+            .padding(bottom = bottomInset)
     ) {
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(16.dp))
@@ -1106,6 +1119,7 @@ fun SettingsScreen(vm: AdbViewModel) {
             onDismiss = { showPluginPermissionsDialog = false }
         )
     }
+    }
 }
 
 @Composable
@@ -1297,7 +1311,7 @@ private fun ExpandableSettingsCard(
     contentHorizontalAlignment: Alignment.Horizontal = Alignment.Start,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(modifier = modifier) {
         Column {
             Row(
                 modifier = Modifier

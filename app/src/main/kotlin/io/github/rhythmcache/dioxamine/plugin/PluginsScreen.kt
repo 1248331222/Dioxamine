@@ -9,6 +9,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import kotlin.math.hypot
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -26,10 +37,20 @@ import io.github.rhythmcache.dioxamine.fastboot.FastbootViewModel
 @Stable
 class PluginHostState {
     val livePlugins = mutableStateListOf<String>()
+    /** Where each plugin's card is on screen, for the circular open / close animation. */
+    val cardOrigins = mutableStateMapOf<String, Rect>()
+
     var foregroundPluginId by mutableStateOf<String?>(null)
         private set
-    var leavePromptVisible by mutableStateOf(false)
-        private set
+    private val leavePromptState = mutableStateOf(false)
+    /** Closing the prompt counts as "cancelled", which the plugin is told about. */
+    var leavePromptVisible: Boolean
+        get() = leavePromptState.value
+        set(value) {
+            val was = leavePromptState.value
+            leavePromptState.value = value
+            if (was && !value) cancelBackRequest++
+        }
     var cancelBackRequest by mutableIntStateOf(0)
         private set
 
@@ -68,10 +89,8 @@ class PluginHostState {
     }
 
     fun dismissLeavePromptAsCancel() {
-        if (leavePromptVisible) {
-            leavePromptVisible = false
-            cancelBackRequest++
-        }
+        // Setting the flag to false already counts this as a cancel (see the setter).
+        leavePromptVisible = false
     }
 
     fun clearUninstalled(installedIds: Set<String>) {
@@ -100,6 +119,7 @@ fun PluginsScreen(
         permissionStore = permissionStore,
         onOpenPlugin = { pluginId -> host.openPlugin(pluginId) },
         backgroundPlugins = backgroundManifests,
+        onCardPosition = { id, rect -> host.cardOrigins[id] = rect },
         onContinueBackground = { pluginId -> host.resume(pluginId) },
         onExitBackground = { pluginId -> host.close(pluginId) },
     )
@@ -125,7 +145,30 @@ fun PluginHost(
         host.clearUninstalled(installedPlugins.map { it.id }.toSet())
     }
 
+    // The plugin opens as a circle growing from its card and closes by shrinking back to it.
+    val reveal = remember { Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val foregroundId = host.foregroundPluginId
+    LaunchedEffect(foregroundId) {
+        if (foregroundId != null) {
+            closing = false
+            reveal.snapTo(0f)
+            reveal.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        }
+    }
+    fun leave(action: () -> Unit) {
+        // Shrink back to the card first, then actually park or close the plugin.
+        if (closing) return
+        foregroundId ?: return
+        closing = true
+        host.leavePromptVisible = false
+        scope.launch {
+            reveal.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+            action()
+            closing = false
+        }
+    }
     if (foregroundId != null || host.leavePromptVisible) {
         BackHandler {
             if (host.leavePromptVisible) {
@@ -140,7 +183,25 @@ fun PluginHost(
     // Keep every live runner composed in a stable order so parked WebViews survive.
     host.livePlugins.forEach { pluginId ->
         val active = pluginId == foregroundId
-        Box(modifier = if (active) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
+        Box(
+            modifier = if (active) {
+                Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val origin = host.cardOrigins[foregroundId]
+                        val centre = origin?.center ?: Offset(size.width / 2f, size.height / 2f)
+                        // Radius that still covers the farthest corner when fully open.
+                        val full = maxOf(
+                            hypot(centre.x, centre.y),
+                            hypot(size.width - centre.x, size.height - centre.y),
+                        )
+                        val circle = Path().apply { addOval(Rect(centre, reveal.value * full)) }
+                        clipPath(circle) { this@drawWithContent.drawContent() }
+                    }
+            } else {
+                Modifier.size(0.dp)
+            },
+        ) {
             PluginRunnerScreen(
                 pluginId = pluginId,
                 vm = vm,
@@ -149,7 +210,7 @@ fun PluginHost(
                 permissionGate = permissionGate,
                 dialogGate = dialogGate,
                 safBridge = safBridge,
-                onBack = { host.close(pluginId) },
+                onBack = { leave { host.close(pluginId) } },
                 onBackground = { host.requestLeavePrompt() },
                 exitRequest = 0,
                 leavePromptOpen = host.leavePromptVisible && active,
@@ -169,7 +230,7 @@ fun PluginHost(
                     TextButton(onClick = { host.dismissLeavePromptAsCancel() }) {
                         Text(stringResource(R.string.plugin_leave_cancel))
                     }
-                    TextButton(onClick = { host.park() }) {
+                    TextButton(onClick = { leave { host.park() } }) {
                         Text(stringResource(R.string.plugin_leave_background))
                     }
                 }
@@ -177,8 +238,10 @@ fun PluginHost(
             dismissButton = {
                 TextButton(
                     onClick = {
-                        val id = host.foregroundPluginId
-                        if (id != null) host.close(id)
+                        leave {
+                            val id = host.foregroundPluginId
+                            if (id != null) host.close(id)
+                        }
                     },
                 ) {
                     Text(stringResource(R.string.plugin_leave_exit))
