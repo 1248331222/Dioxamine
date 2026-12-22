@@ -19,7 +19,7 @@
 - 以下未在真机上复核：仓库页的显示与联网加载、切换条颜色、收录要求弹窗。
 - Release APK 使用固定 release 签名（证书 SHA-256
   `9654a44c10e516f83fc6b1374e1a9d8ed3cbc2627d44761235467739ad4cb1a7`）。
-- APK SHA-256：`__APK_SHA256__`
+- APK SHA-256：`39a3697771a8d3beebbd0a8764fe1b32ee62e7a060009c9d9d4d4d5e706a4bd9`
 
 ## 第三方组件
 
