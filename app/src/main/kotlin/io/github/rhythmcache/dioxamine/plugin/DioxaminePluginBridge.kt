@@ -990,6 +990,16 @@ class DioxaminePluginBridge(
         return Json.encodeToString(info)
     }
 
+    /** True when the app's liquid glass interface is switched on (Android 12+ and the setting enabled). */
+    @JavascriptInterface
+    fun isLiquidGlassEnabled(): Boolean {
+        return runCatching {
+            android.os.Build.VERSION.SDK_INT >= 31 &&
+                context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("liquid_glass_enabled", true)
+        }.getOrDefault(false)
+    }
+
     @JavascriptInterface
     fun getLanguage(): String {
         return getLocaleInfo()

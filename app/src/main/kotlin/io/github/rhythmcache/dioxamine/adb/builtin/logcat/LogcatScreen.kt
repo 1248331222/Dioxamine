@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin.logcat
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -275,12 +277,10 @@ fun LogcatScreen(
         // --- Search & Filter Bar (Collapsible) ---
         AnimatedVisibility(visible = isSearchFilterVisible) {
             Column {
-                Card(
+                io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    )
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         OutlinedTextField(
@@ -487,7 +487,7 @@ fun LogcatScreen(
 
     // --- Entry Detail Dialog ---
     selectedEntry?.let { entry ->
-        AlertDialog(
+        AppAlertDialog(
             shape = RoundedCornerShape(16.dp),
             onDismissRequest = { selectedEntry = null },
             title = {
@@ -564,7 +564,7 @@ fun LogcatScreen(
 
     // --- Clear Dialog ---
     if (showClearDialog) {
-        AlertDialog(
+        AppAlertDialog(
             shape = RoundedCornerShape(16.dp),
             onDismissRequest = { showClearDialog = false },
             title = { Text(stringResource(R.string.logcat_btn_clear)) },

@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.plugin
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
 
 import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
@@ -312,7 +314,7 @@ fun PluginsTab(
                 // being cut off by a blank band. Extra room at the end for the last shadow.
                 contentPadding =
                     PaddingValues(
-                        top = 12.dp + if (glassOn) 72.dp else 0.dp,
+                        top = 12.dp,
                         bottom = 22.dp + LocalBottomBarInset.current,
                     ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -742,7 +744,7 @@ fun PluginsTab(
     }
 
     if (showInstallUrlDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showInstallUrlDialog = false },
             title = {
                 Text(stringResource(R.string.plugins_install_url_title))
@@ -834,7 +836,7 @@ fun PluginsTab(
             }
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { infoDialogManifest = null },
             title = {
                 Row(
@@ -990,7 +992,7 @@ fun PluginsTab(
     }
 
     uninstallConfirmManifest?.let { manifest ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { uninstallConfirmManifest = null },
             title = {
                 Text(
@@ -1064,7 +1066,7 @@ private fun PluginSinglePermissionsDialog(
         manifest.permissions.allList().mapNotNull { PluginPermission.fromManifestString(it) }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -1432,8 +1434,13 @@ private fun PluginBrowseContent(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
+                        // Extends under the bottom bar; the extra bottom padding keeps the
+                        // last card reachable above it.
+                        modifier = Modifier.fillMaxSize().drawIntoBottomInset(LocalBottomBarInset.current),
+                        contentPadding = PaddingValues(
+                            start = 16.dp, end = 16.dp, top = 16.dp,
+                            bottom = 16.dp + LocalBottomBarInset.current,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(filteredPlugins, key = { it.id }) { item ->
@@ -1631,7 +1638,7 @@ private fun PluginOnlineDetailDialog(
     val iconBitmap = remember(plugin.icon) { decodeBase64Icon(plugin.icon) }
     val allPerms = remember(plugin.permissions) { plugin.permissions.allList() }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(

@@ -71,7 +71,8 @@ fun LiquidBottomTabs(
     val isLightTheme = !io.github.rhythmcache.dioxamine.core.LocalDarkTheme.current
     // Dioxamine colours: the accent follows the theme instead of the catalog's blue.
     val accentColor = MaterialTheme.colorScheme.primary
-    val containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
+    // A tinted base so the bar reads as a panel against the page (light: soft grey, dark: lifted).
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isLightTheme) 0.55f else 0.70f)
 
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -219,7 +220,7 @@ fun LiquidBottomTabs(
                     // capsule, which read as a white plate behind the labels.
                     highlight = null,
                     shadow = null,
-                    onDrawSurface = {},
+                    onDrawSurface = { drawRect(containerColor) },
                 ) else Modifier.frostedPill(containerColor)
                 )
                 // The whole bar takes touches: a press or drag may start on any tab.

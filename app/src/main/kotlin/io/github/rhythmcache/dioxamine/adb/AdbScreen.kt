@@ -1,4 +1,6 @@
 package io.github.rhythmcache.dioxamine.adb
+
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
 import io.github.rhythmcache.dioxamine.ui.liquid.AdbSwitcher
 import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
 
@@ -55,7 +57,7 @@ fun AdbScreen(
     }
 
     vm.daemonDialogMessage?.let { msg ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { vm.dismissDaemonDialog() },
             title = { Text(stringResource(R.string.daemon_dialog_title)) },
             text = { Text(msg) },
@@ -218,7 +220,7 @@ fun DeviceConnectorCard(vm: AdbViewModel) {
         val isPortValid = vm.newPort.isEmpty() || isValidPort(vm.newPort)
         val isFormValid = vm.newIp.isNotBlank() && isValidIp(vm.newIp) && isValidPort(vm.newPort)
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showAddTcpDialog = false },
             title = { Text(stringResource(R.string.dialog_add_tcp_title)) },
             text = {
@@ -301,7 +303,7 @@ fun DeviceConnectorCard(vm: AdbViewModel) {
 
     if (!showDiscoverySheet && !showQrPairing) {
         vm.localAdbPromptTarget?.let { target ->
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { vm.dismissLocalAdbPrompt(false) },
                 icon = { Icon(Icons.Filled.Devices, contentDescription = null) },
                 title = { Text(stringResource(R.string.local_adb_detected_title)) },
@@ -420,7 +422,7 @@ fun DeviceRow(conn: DeviceConnection, vm: AdbViewModel) {
                     }
 
                     if (showTcpDialog) {
-                        AlertDialog(
+                        AppAlertDialog(
                             onDismissRequest = { showTcpDialog = false },
                             title = { Text(stringResource(R.string.dialog_tcpip_title)) },
                             text = {
@@ -609,7 +611,7 @@ fun RescueScreen(vm: AdbViewModel) {
     }
 
     if (showWipeConfirm) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showWipeConfirm = false },
             title = { Text(stringResource(R.string.dialog_wipe_userdata_title)) },
             text = { Text(stringResource(R.string.dialog_wipe_userdata_msg)) },

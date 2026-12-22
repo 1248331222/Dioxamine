@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.fastboot
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
 
 import android.net.Uri
@@ -105,7 +107,7 @@ fun FlashImageScreen(vm: FastbootViewModel, onBack: () -> Unit) {
     }
 
     if (showPartitionDialog && picked != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showPartitionDialog = false },
             title = { Text(stringResource(R.string.fastboot_dialog_flash_partition_title)) },
             text = {

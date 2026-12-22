@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin.packagemanager
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -664,7 +666,7 @@ fun PackageManagerScreen(
     }
 
     selectedAppForUninstall?.let { app ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { selectedAppForUninstall = null },
             title = { Text(stringResource(R.string.pkg_manager_uninstall_confirm_title)) },
             text = { Text(stringResource(R.string.pkg_manager_uninstall_confirm_msg, app.label, app.packageName)) },
@@ -761,12 +763,10 @@ fun AppTileItem(
         } else null
     }
 
-    Card(
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (app.isEnabled) MaterialTheme.colorScheme.surfaceVariant
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
+        containerColor = if (app.isEnabled) MaterialTheme.colorScheme.surfaceVariant
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
     ) {
         Row(
             modifier = Modifier
@@ -955,7 +955,7 @@ fun AppInfoDialog(
     val context = LocalContext.current
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1054,7 +1054,7 @@ fun AppPermissionsDialog(
     val context = LocalContext.current
     var permissionInput by remember { mutableStateOf("") }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

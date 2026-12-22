@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.plugin
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
@@ -19,7 +21,7 @@ fun PluginDialogHost(gate: PluginDialogGate) {
     val pendingRequest by gate.pendingRequest.collectAsState()
 
     pendingRequest?.let { request ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { request.onResult(-1) },
             title = {
                 Column {

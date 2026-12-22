@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.settings
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
 
 import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
@@ -1035,7 +1037,7 @@ fun SettingsScreen(vm: AdbViewModel) {
     }
 
     if (showRegenDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showRegenDialog = false },
             title = { Text(stringResource(R.string.dialog_regen_key_title)) },
             text = { Text(stringResource(R.string.dialog_regen_key_msg)) },
@@ -1052,7 +1054,7 @@ fun SettingsScreen(vm: AdbViewModel) {
     }
 
     if (showClearLogsDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showClearLogsDialog = false },
             title = { Text(stringResource(R.string.dialog_clear_logs_title)) },
             text = { Text(stringResource(R.string.dialog_clear_logs_msg)) },
@@ -1073,7 +1075,7 @@ fun SettingsScreen(vm: AdbViewModel) {
     }
 
     updateDialogRelease?.let { release ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { updateDialogRelease = null },
             title = { Text(stringResource(R.string.update_dialog_title)) },
             text = {
@@ -1130,7 +1132,7 @@ private fun PluginPermissionsDialog(
 ) {
     var triggerUpdate by remember { mutableStateOf(0) }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -1210,12 +1212,10 @@ private fun PluginPermissionItemCard(
         plugin.permissions.allList().mapNotNull { PluginPermission.fromManifestString(it) }
     }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ),
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

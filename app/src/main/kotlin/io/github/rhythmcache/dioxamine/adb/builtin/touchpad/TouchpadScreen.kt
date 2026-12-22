@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin.touchpad
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.os.SystemClock
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -343,7 +345,7 @@ fun TouchpadScreen(
 
     // Error Dialog
     if (errorMessage != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { errorMessage = null },
             icon = { Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(stringResource(R.string.touchpad_error_title)) },
@@ -393,19 +395,17 @@ private fun TouchpadTabContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Large TouchPad Canvas Area
-        Card(
+        io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-            ),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(20.dp)
-                )
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(20.dp)
+                            ),
         ) {
             Box(
                 modifier = Modifier

@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.fastboot
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import io.github.rhythmcache.dioxamine.ui.liquid.drawIntoBottomInset
 import io.github.rhythmcache.dioxamine.ui.liquid.LocalBottomBarInset
 
@@ -196,7 +198,7 @@ private fun FastbootDeviceConnectorCard(vm: FastbootViewModel) {
         val isPortValid = port.isEmpty() || isValidPort(port)
         val isFormValid = isValidIp(ip) && isPortValid
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showAddTcpDialog = false },
             title = { Text(stringResource(R.string.dialog_add_tcp_title)) },
             text = {

@@ -140,8 +140,8 @@ fun DeviceInformationDetailScreen(
                     val output = vm.nativeOutputs[label]
                     val isRunning = vm.runningCommands[label] == true
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth()
+                    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(

@@ -1044,3 +1044,198 @@
     window.__dioxamine_bridge_ready = true;
     window.dispatchEvent(new Event('dioxamine-bridge-ready'));
 })();
+
+/*
+ * dioxamine.ui — optional interface styles for plugins (v0.0.30).
+ *
+ * Nothing here runs or is inserted until a plugin calls it. A plugin that does not use
+ * dioxamine.ui gets exactly the page it wrote. The styles reuse the theme colour variables
+ * the host already provides (--dioxamine-*), so they follow light / dark and the accent.
+ */
+(function () {
+    var STYLE_ID = 'dioxamine-ui-styles';
+    var glassOn = function () {
+        try {
+            return !!(window.DioxamineNative && window.DioxamineNative.isLiquidGlassEnabled &&
+                window.DioxamineNative.isLiquidGlassEnabled());
+        } catch (e) { return false; }
+    };
+
+    var CSS = [
+        '.dx-card{background:var(--dioxamine-surface-variant,#fff);border:1px solid rgba(255,255,255,.85);',
+        'border-radius:20px;box-shadow:0 2px 10px rgba(0,0,0,.10);overflow:hidden;position:relative}',
+        '.dx-card::before{content:"";position:absolute;left:0;right:0;top:0;height:45%;pointer-events:none;',
+        'background:linear-gradient(var(--dioxamine-surface,#fff),transparent);opacity:.5}',
+        '[data-dioxamine-theme="dark"] .dx-card{border-color:rgba(255,255,255,.12);box-shadow:0 2px 12px rgba(0,0,0,.55)}',
+        '[data-dioxamine-theme="dark"] .dx-card::before{background:linear-gradient(rgba(255,255,255,.10),transparent);opacity:1}',
+        '.dx-glass.dx-card{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);',
+        'background:color-mix(in srgb,var(--dioxamine-surface,#fff) 55%,transparent)}',
+        '.dx-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;cursor:pointer;',
+        'font:inherit;border-radius:999px;padding:10px 20px;background:var(--dioxamine-primary,#1a73e8);',
+        'color:var(--dioxamine-on-primary,#fff);transition:transform .15s ease,filter .15s ease}',
+        '.dx-btn:active{transform:scale(.96)}',
+        '.dx-btn.dx-tonal{background:var(--dioxamine-primary-container,#d3e3fd);color:var(--dioxamine-on-primary-container,#0b3d91)}',
+        '.dx-btn.dx-glass{background:rgba(255,255,255,.55);color:var(--dioxamine-on-surface,#111);',
+        'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9)}',
+        '[data-dioxamine-theme="dark"] .dx-btn.dx-glass{background:rgba(40,42,48,.6);color:var(--dioxamine-on-surface,#eee);',
+        'border-color:rgba(255,255,255,.14)}',
+        '.dx-tabbar{position:relative;display:flex;align-items:stretch;width:100%;height:64px;padding:4px;',
+        'border-radius:999px;background:var(--dioxamine-surface-container-high,#e6e7ea);',
+        'user-select:none;-webkit-user-select:none;touch-action:none}',
+        '.dx-tabbar.dx-glass{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);',
+        'background:color-mix(in srgb,var(--dioxamine-surface-container-high,#e6e7ea) 60%,transparent)}',
+        '.dx-tabbar .dx-droplet{position:absolute;top:7px;bottom:7px;border-radius:999px;',
+        'background:var(--dioxamine-primary,#1a73e8);opacity:.22;pointer-events:none;',
+        'transition:left .32s cubic-bezier(.2,.8,.2,1),width .32s cubic-bezier(.2,.8,.2,1)}',
+        '.dx-tab{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;',
+        'background:none;border:0;padding:0;font:inherit;color:var(--dioxamine-on-surface,#111);cursor:pointer}',
+        '.dx-tab.dx-active{color:var(--dioxamine-primary,#1a73e8)}',
+        '.dx-tab .dx-tab-icon{width:24px;height:24px;display:flex;align-items:center;justify-content:center}',
+        '.dx-switch{position:relative;width:52px;height:32px;border-radius:999px;border:0;padding:0;cursor:pointer;',
+        'background:var(--dioxamine-surface-variant,#ccc);transition:background .2s ease}',
+        '.dx-switch::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;',
+        'background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s ease}',
+        '.dx-switch[aria-checked="true"]{background:var(--dioxamine-primary,#1a73e8)}',
+        '.dx-switch[aria-checked="true"]::after{left:24px}'
+    ].join('');
+
+    function ensureStyles() {
+        if (document.getElementById(STYLE_ID)) return;
+        var style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = CSS;
+        (document.head || document.documentElement).appendChild(style);
+    }
+    function setGlass(el, on) { el.classList.toggle('dx-glass', !!on); }
+
+    var ui = {};
+
+    /** { isDark, liquidGlass, colors } — colours are CSS strings taken from the theme variables. */
+    ui.getTheme = function () {
+        var cs = getComputedStyle(document.documentElement);
+        var v = function (name) { return cs.getPropertyValue('--dioxamine-' + name).trim(); };
+        return {
+            isDark: document.documentElement.getAttribute('data-dioxamine-theme') === 'dark',
+            liquidGlass: glassOn(),
+            colors: {
+                accent: v('primary'), onAccent: v('on-primary'),
+                accentContainer: v('primary-container'), onAccentContainer: v('on-primary-container'),
+                background: v('background'), text: v('on-background'),
+                surface: v('surface'), surfaceVariant: v('surface-variant'),
+                cardBackground: v('surface-container-low'), outline: v('outline-variant'),
+                error: v('error')
+            }
+        };
+    };
+
+    /** The stylesheet as a string, for plugins that want to write their own markup or tweak it. */
+    ui.stylesheet = function () { return CSS; };
+
+    /**
+     * Applies one of the app's looks to an element the plugin already has.
+     *   kind: 'card' | 'button' | 'tabbar' | 'switch'
+     * For 'tabbar' the element's direct children are used as the tabs and a controller is
+     * returned: { setIndex(i), getIndex(), destroy() }.
+     */
+    ui.apply = function (element, kind, options) {
+        ensureStyles();
+        options = options || {};
+        var glass = options.glass !== false && glassOn();
+        if (kind === 'card') {
+            element.classList.add('dx-card');
+            setGlass(element, glass);
+            return element;
+        }
+        if (kind === 'button') {
+            element.classList.add('dx-btn');
+            var variant = options.variant || 'filled';
+            if (variant === 'tonal') element.classList.add('dx-tonal');
+            if (variant === 'glass') { element.classList.add('dx-glass'); }
+            return element;
+        }
+        if (kind === 'switch') {
+            element.classList.add('dx-switch');
+            element.setAttribute('role', 'switch');
+            var on = !!options.checked;
+            element.setAttribute('aria-checked', on ? 'true' : 'false');
+            element.addEventListener('click', function () {
+                on = !on;
+                element.setAttribute('aria-checked', on ? 'true' : 'false');
+                if (options.onChange) options.onChange(on);
+            });
+            return element;
+        }
+        if (kind === 'tabbar') {
+            var bar = element;
+            bar.classList.add('dx-tabbar');
+            setGlass(bar, glass);
+            var droplet = document.createElement('div');
+            droplet.className = 'dx-droplet';
+            bar.insertBefore(droplet, bar.firstChild);
+            var tabs = Array.prototype.filter.call(bar.children, function (c) { return c !== droplet; });
+            var index = Math.max(0, Math.min(options.index || 0, tabs.length - 1));
+            tabs.forEach(function (t, i) { t.classList.add('dx-tab'); });
+            function layout() {
+                if (!tabs.length) return;
+                var barRect = bar.getBoundingClientRect();
+                var r = tabs[index].getBoundingClientRect();
+                droplet.style.left = (r.left - barRect.left + 6) + 'px';
+                droplet.style.width = Math.max(0, r.width - 12) + 'px';
+            }
+            function setIndex(i, notify) {
+                index = Math.max(0, Math.min(i, tabs.length - 1));
+                tabs.forEach(function (t, k) { t.classList.toggle('dx-active', k === index); });
+                layout();
+                if (notify !== false && options.onSelect) options.onSelect(index);
+            }
+            tabs.forEach(function (t, i) { t.addEventListener('click', function () { setIndex(i); }); });
+            setIndex(index, false);
+            window.addEventListener('resize', layout);
+            return {
+                setIndex: function (i) { setIndex(i, false); },
+                getIndex: function () { return index; },
+                destroy: function () {
+                    window.removeEventListener('resize', layout);
+                    if (droplet.parentNode) droplet.parentNode.removeChild(droplet);
+                    bar.classList.remove('dx-tabbar', 'dx-glass');
+                    tabs.forEach(function (t) { t.classList.remove('dx-tab', 'dx-active'); });
+                }
+            };
+        }
+        return element;
+    };
+
+    /**
+     * Builds a tab bar like the app's. Use it, or use apply(el, 'tabbar') on your own markup.
+     *   dioxamine.ui.createTabBar({ tabs: [{ id, label, icon }], onSelect(id) }) -> { element, setIndex }
+     * `icon`, if given, is inserted as HTML (for example an SVG string).
+     */
+    ui.createTabBar = function (spec) {
+        spec = spec || {};
+        var bar = document.createElement('div');
+        var ids = [];
+        (spec.tabs || []).forEach(function (t) {
+            ids.push(t.id);
+            var b = document.createElement('button');
+            b.type = 'button';
+            if (t.icon) {
+                var ic = document.createElement('span');
+                ic.className = 'dx-tab-icon';
+                ic.innerHTML = t.icon;
+                b.appendChild(ic);
+            }
+            var label = document.createElement('span');
+            label.textContent = t.label || '';
+            b.appendChild(label);
+            bar.appendChild(b);
+        });
+        var ctrl = ui.apply(bar, 'tabbar', {
+            index: spec.index || 0,
+            onSelect: function (i) { if (spec.onSelect) spec.onSelect(ids[i], i); }
+        });
+        return { element: bar, setIndex: ctrl.setIndex, getIndex: ctrl.getIndex, destroy: ctrl.destroy };
+    };
+
+    if (typeof window.dioxamine === 'undefined') window.dioxamine = {};
+    window.dioxamine.ui = ui;
+})();

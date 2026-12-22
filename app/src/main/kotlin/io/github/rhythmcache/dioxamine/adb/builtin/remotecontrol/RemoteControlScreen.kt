@@ -243,10 +243,10 @@ fun RemoteControlScreen(
             }
 
             // D-Pad Directional Pad
-            Card(
+            io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
                 shape = RoundedCornerShape(32.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-                modifier = Modifier.size(240.dp)
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.size(240.dp),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -362,7 +362,9 @@ fun RemoteControlScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // TV Special Actions Row
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
                                 stringResource(R.string.remote_section_tv_controls),
@@ -384,7 +386,9 @@ fun RemoteControlScreen(
                     }
 
                     // Media Playback Controls
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(stringResource(R.string.remote_media_controls), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(12.dp))
@@ -417,7 +421,9 @@ fun RemoteControlScreen(
 
             // Numeric Pad Drawer (0-9 keycodes)
             AnimatedVisibility(visible = showNumPad) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

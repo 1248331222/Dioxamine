@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.scrcpy
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -85,7 +87,7 @@ fun ScrcpyRecordingsViewer(
     }
 
     if (fileToDelete != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { fileToDelete = null },
             title = { Text(stringResource(R.string.scrcpy_recording_delete_confirm)) },
             text = { Text(stringResource(R.string.scrcpy_recording_delete_confirm_msg)) },
@@ -181,11 +183,11 @@ private fun RecordingCard(
         thumbnailLoaded = true
     }
 
-    Card(
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onOpen(recording) },
-        shape = RoundedCornerShape(12.dp)
+                    .fillMaxWidth()
+                    .clickable { onOpen(recording) },
+        shape = RoundedCornerShape(12.dp),
     ) {
         Column {
             Box(

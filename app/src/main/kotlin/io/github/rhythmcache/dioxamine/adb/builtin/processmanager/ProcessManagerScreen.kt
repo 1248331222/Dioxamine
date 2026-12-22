@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin.processmanager
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -259,12 +261,10 @@ fun ProcessManagerScreen(
                         Spacer(Modifier.height(6.dp))
 
                         // System Memory Hero Card
-                        Card(
+                        io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            )
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
@@ -302,12 +302,10 @@ fun ProcessManagerScreen(
                         Spacer(Modifier.height(10.dp))
 
                         // CPU Usage Card
-                        Card(
+                        io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            )
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
@@ -543,7 +541,7 @@ fun ProcessManagerScreen(
 
     // Force Stop Dialog
     targetAppForForceStop?.let { app ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { targetAppForForceStop = null },
             icon = { Icon(Icons.Filled.Stop, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = {
@@ -593,7 +591,7 @@ fun ProcessManagerScreen(
 
     // Kill PID Dialog
     targetProcessForKill?.let { proc ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { targetProcessForKill = null },
             icon = { Icon(Icons.Filled.Dangerous, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = {
@@ -649,9 +647,9 @@ private fun ProcessItemCard(
     onForceStop: () -> Unit,
     onKill: () -> Unit
 ) {
-    Card(
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
     ) {
         Row(
             modifier = Modifier

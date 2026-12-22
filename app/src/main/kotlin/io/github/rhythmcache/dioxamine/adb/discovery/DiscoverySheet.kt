@@ -468,7 +468,9 @@ private fun ManualTlsConnectStep(
 
         if (initial.isJustPaired) {
             Spacer(Modifier.height(8.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            ) {
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -503,7 +505,9 @@ private fun ManualTlsConnectStep(
 
         if (pairingError != null) {
             Spacer(Modifier.height(8.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+            ) {
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))

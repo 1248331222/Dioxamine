@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.scrcpy
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
 import io.github.rhythmcache.dioxamine.ui.liquid.ScrcpySwitcher
 import io.github.rhythmcache.dioxamine.ui.liquid.LocalLiquidGlassEnabled
@@ -988,7 +990,7 @@ fun ScrcpyScreen(
         }
         val invalidNumMsg = stringResource(R.string.err_invalid_positive_number)
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { activeAddDialog = null },
             title = { Text(titleText) },
             text = {
@@ -1577,7 +1579,7 @@ private fun AppPickerDialog(
     val userApps = remember(filteredApps) { filteredApps.filter { !it.isSystem } }
     val systemApps = remember(filteredApps) { filteredApps.filter { it.isSystem } }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(stringResource(R.string.virtual_screen_select_app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

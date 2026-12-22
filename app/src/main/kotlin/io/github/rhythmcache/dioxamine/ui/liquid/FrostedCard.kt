@@ -41,6 +41,7 @@ fun FrostedCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(20.dp),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = LocalDarkTheme.current
@@ -81,7 +82,7 @@ fun FrostedCard(
             color = containerColor.copy(alpha = 0.90f),
             // Say which text colour goes with the surface. The tinted colour is not one
             // Material recognises, so without this the text could stay black in dark mode.
-            contentColor = contentColorFor(containerColor),
+            contentColor = contentColor ?: contentColorFor(containerColor),
             border = BorderStroke(1.dp, border),
         ) {
             Box(

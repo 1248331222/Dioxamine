@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin.filemanager
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -567,7 +569,7 @@ fun FileManagerScreen(
         val typeDir = stringResource(R.string.file_manager_prop_type_dir)
         val typeFile = stringResource(R.string.file_manager_prop_type_file)
         val typeSym = stringResource(R.string.file_manager_prop_type_symlink, if (item.isDirectory) typeDir else typeFile)
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { activeDialog = ActiveDialog.NONE },
             title = { Text(stringResource(R.string.file_manager_properties_title)) },
             text = {
@@ -591,7 +593,7 @@ fun FileManagerScreen(
     }
 
     if (activeDialog == ActiveDialog.CREATE_FOLDER) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { activeDialog = ActiveDialog.NONE },
             title = { Text(stringResource(R.string.file_manager_create_folder_title)) },
             text = {
@@ -642,7 +644,7 @@ fun FileManagerScreen(
 
     if (activeDialog == ActiveDialog.RENAME && selectedItem != null) {
         val item = selectedItem!!
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { activeDialog = ActiveDialog.NONE },
             title = { Text(stringResource(R.string.file_manager_rename_title)) },
             text = {
@@ -692,7 +694,7 @@ fun FileManagerScreen(
 
     if (activeDialog == ActiveDialog.DELETE && selectedItem != null) {
         val item = selectedItem!!
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { activeDialog = ActiveDialog.NONE },
             title = { Text(stringResource(R.string.file_manager_delete_title)) },
             text = {

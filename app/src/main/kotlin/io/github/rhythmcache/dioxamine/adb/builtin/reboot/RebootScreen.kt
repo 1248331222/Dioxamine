@@ -124,13 +124,11 @@ fun RebootScreen(
                     }
                 }
 
-                Card(
+                io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = client != null, onClick = { executeReboot() }),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                                            .fillMaxWidth()
+                                            .clickable(enabled = client != null, onClick = { executeReboot() }),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                     Row(
                         modifier = Modifier

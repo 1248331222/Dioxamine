@@ -206,9 +206,9 @@ fun ScreencapScreen(
                     }
                 }
                 imageBitmap != null -> {
-                    Card(
+                    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
                         modifier = Modifier.fillMaxSize(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         Box(
                             modifier = Modifier

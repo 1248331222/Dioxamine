@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.adb.builtin.misc
 
+import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
+
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -542,7 +544,7 @@ fun MiscScreen(
     // =========================================================================
 
     pendingClearPackage?.let { pkg ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { pendingClearPackage = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -586,7 +588,7 @@ fun MiscScreen(
 
     when (activeDialog) {
         MiscDialogType.ORIENTATION -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_orientation_title)) },
                 text = {
@@ -625,7 +627,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.DENSITY -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_density_title)) },
                 text = {
@@ -709,7 +711,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.RESOLUTION -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_resolution_title)) },
                 text = {
@@ -792,7 +794,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.STAY_AWAKE -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_stay_awake_title)) },
                 text = { Text(stringResource(R.string.adb_misc_dialog_stay_awake_msg)) },
@@ -826,7 +828,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.DEMO_MODE -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_demo_mode_title)) },
                 text = { Text(stringResource(R.string.adb_misc_dialog_demo_mode_msg)) },
@@ -863,7 +865,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.ANIMATION_SCALE -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_anim_scale_title)) },
                 text = {
@@ -906,7 +908,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.BATTERY -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_battery_title)) },
                 text = {
@@ -985,7 +987,7 @@ fun MiscScreen(
         }
 
         MiscDialogType.OPEN_URL -> {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { activeDialog = MiscDialogType.NONE },
                 title = { Text(stringResource(R.string.adb_misc_dialog_open_url_title)) },
                 text = {
@@ -1061,11 +1063,9 @@ private fun MiscActionCard(
     onExecute: () -> Unit,
     onDismissOutput: () -> Unit
 ) {
-    Card(
+    io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
