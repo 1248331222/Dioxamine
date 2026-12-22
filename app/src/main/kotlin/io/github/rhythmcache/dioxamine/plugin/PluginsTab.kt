@@ -20,6 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
@@ -1171,13 +1173,23 @@ private fun PluginBrowseContent(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val repoManager = remember(context) { PluginOnlineRepositoryManager(context.applicationContext) }
+    // Two repositories: the original author's and 九头蛇工坊 (plugins for this edition).
+    val prefs = remember(context) { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
+    var repoKey by rememberSaveable { mutableStateOf(prefs.getString("workshop_browse_repo", REPO_HYDRA) ?: REPO_HYDRA) }
+    val isHydraRepo = repoKey == REPO_HYDRA
+    val repoManager = remember(context, repoKey) {
+        if (repoKey == REPO_HYDRA) {
+            PluginOnlineRepositoryManager.hydra(context.applicationContext)
+        } else {
+            PluginOnlineRepositoryManager(context.applicationContext)
+        }
+    }
 
-    var feedData by remember { mutableStateOf<CachedPluginFeed?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
+    var feedData by remember(repoKey) { mutableStateOf<CachedPluginFeed?>(null) }
+    var isLoading by remember(repoKey) { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
+    var errorMessage by remember(repoKey) { mutableStateOf<String?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedDetailPlugin by remember { mutableStateOf<PluginIndexItem?>(null) }
     val installingPluginIds = remember { mutableStateListOf<String>() }
 
@@ -1204,7 +1216,12 @@ private fun PluginBrowseContent(
         }
     }
 
-    LaunchedEffect(Unit) {
+    // Remember the chosen repository for next time.
+    LaunchedEffect(repoKey) { prefs.edit().putString("workshop_browse_repo", repoKey).apply() }
+
+    LaunchedEffect(repoKey) {
+        feedData = null
+        selectedDetailPlugin = null
         val cached = repoManager.loadCache()
         if (cached != null) {
             feedData = cached
@@ -1240,10 +1257,22 @@ private fun PluginBrowseContent(
     }
 
     val linkColor = MaterialTheme.colorScheme.primary
-    val submissionPrompt = stringResource(R.string.plugins_submission_prompt)
-    val submissionLink = stringResource(R.string.plugins_submission_link)
+    val hydraLabel = stringResource(R.string.plugins_repo_hydra)
+    var showRepoRules by remember { mutableStateOf(false) }
+    val submissionPrompt =
+        stringResource(if (isHydraRepo) R.string.plugins_repo_hydra_banner else R.string.plugins_submission_prompt)
+    val submissionLink =
+        stringResource(if (isHydraRepo) R.string.plugins_repo_hydra_link else R.string.plugins_submission_link)
+    val submissionUrl = BuildConfig.PLUGIN_SUBMISSION_URL
 
-    val submissionAnnotatedText = remember(submissionPrompt, submissionLink, linkColor) {
+    // 九头蛇工坊 shows its submission requirements in a dialog instead of a bare link.
+    if (showRepoRules) {
+        HydraRepoRulesDialog(onDismiss = { showRepoRules = false })
+    }
+
+    val submissionAnnotatedText = remember(submissionPrompt, submissionLink, linkColor, isHydraRepo) {
+        // 九头蛇工坊: no link inside the text; tapping the banner opens the requirements dialog.
+        if (isHydraRepo) return@remember AnnotatedString(submissionPrompt)
         buildAnnotatedString {
             append(submissionPrompt)
             if (!submissionPrompt.endsWith(" ")) {
@@ -1251,7 +1280,7 @@ private fun PluginBrowseContent(
             }
             withLink(
                 LinkAnnotation.Url(
-                    url = BuildConfig.PLUGIN_SUBMISSION_URL,
+                    url = submissionUrl,
                     styles = TextLinkStyles(
                         style = SpanStyle(
                             color = linkColor,
@@ -1268,20 +1297,28 @@ private fun PluginBrowseContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Switch between the original repository and 九头蛇工坊.
+        val repoLabels = listOf(stringResource(R.string.plugins_repo_original), stringResource(R.string.plugins_repo_hydra))
+        io.github.rhythmcache.dioxamine.ui.liquid.FrostedSwitcher(
+            selectedIndex = if (isHydraRepo) 1 else 0,
+            onSelect = { index -> repoKey = if (index == 1) REPO_HYDRA else REPO_ORIGINAL },
+            labels = repoLabels,
+        )
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .then(if (isHydraRepo) Modifier.clickable { showRepoRules = true } else Modifier),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Info,
+                    imageVector = if (isHydraRepo) Icons.Filled.Info else Icons.Filled.Info,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -1453,6 +1490,8 @@ private fun PluginBrowseContent(
                                 isInstalling = isInstalling,
                                 onInstall = { installOnlinePlugin(item) },
                                 onClick = { selectedDetailPlugin = item },
+                                // Show where the plugin comes from; 九头蛇工坊 plugins are marked.
+                                sourceLabel = if (isHydraRepo) hydraLabel else null,
                             )
                         }
                     }
@@ -1482,6 +1521,7 @@ private fun PluginOnlineTile(
     isInstalling: Boolean,
     onInstall: () -> Unit,
     onClick: () -> Unit,
+    sourceLabel: String? = null,
 ) {
     val iconBitmap = remember(plugin.icon) { decodeBase64Icon(plugin.icon) }
 
@@ -1530,13 +1570,28 @@ private fun PluginOnlineTile(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = plugin.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = plugin.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (sourceLabel != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
 
                 if (plugin.description.isNotBlank()) {
                     Text(
@@ -1855,3 +1910,67 @@ private fun PluginOnlineDetailDialog(
         },
     )
 }
+
+/** Keys of the two plugin repositories shown on the browse page. */
+private const val REPO_ORIGINAL = "original"
+private const val REPO_HYDRA = "hydra"
+
+/**
+ * What a plugin must satisfy to be listed in 九头蛇工坊, with the place to submit it at the end.
+ */
+@Composable
+private fun HydraRepoRulesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val address = PluginOnlineRepositoryManager.HYDRA_REPO_PAGE + "/issues/new/choose"
+    val copied = stringResource(R.string.plugins_repo_address_copied)
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plugins_repo_rules_title)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.plugins_repo_rules_intro), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                listOf(
+                    R.string.plugins_repo_rule_runs,
+                    R.string.plugins_repo_rule_version,
+                    R.string.plugins_repo_rule_permissions,
+                    R.string.plugins_repo_rule_safety,
+                    R.string.plugins_repo_rule_risk,
+                    R.string.plugins_repo_rule_review,
+                ).forEach { res ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(res), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(R.string.plugins_repo_address_label),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                SelectionContainer {
+                    Text(address, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Hydra workshop", address))
+                Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+            }) {
+                Text(stringResource(R.string.plugins_repo_copy_address))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.plugin_leave_cancel))
+            }
+        },
+    )
+}
+

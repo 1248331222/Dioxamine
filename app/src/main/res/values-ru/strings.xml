@@ -93,7 +93,7 @@
     <string name="plugins_msg_rejected">Установленная версия совпадает или новее</string>
     <string name="plugins_msg_error">Ошибка установки: %1$s</string>
     <string name="plugins_tab_installed">Установленные</string>
-    <string name="plugins_tab_browse">Обзор</string>
+    <string name="plugins_tab_browse">Репозитории</string>
     <string name="plugins_browse_placeholder_title">Обзор расширений</string>
     <string name="plugins_browse_placeholder_desc">Онлайн-репозиторий расширений и расширения сообщества скоро появятся здесь.</string>
     <string name="plugins_browse_coming_soon">Скоро</string>
@@ -1017,4 +1017,20 @@
     <string name="settings_glass_title">Панель из жидкого стекла</string>
     <string name="settings_glass_desc">Плавающая панель размывает страницу за собой.</string>
     <string name="settings_glass_unsupported">Жидкое стекло требует Android 12 или новее.</string>
+    <string name="plugins_repo_original">Исходный репозиторий</string>
+    <string name="plugins_repo_hydra">Мастерская Hydra</string>
+    <string name="plugins_repo_hydra_prompt">Плагины для расширенной версии Hydra. Чтобы отправить свой,</string>
+    <string name="plugins_repo_hydra_link">отправьте сюда</string>
+    <string name="plugins_repo_hydra_banner">Условия публикации в Мастерской Hydra (нажмите)</string>
+    <string name="plugins_repo_rules_title">Отправка в Мастерскую Hydra</string>
+    <string name="plugins_repo_rules_intro">Плагины отправляются через Issue в репозитории мастерской. Плагин принимается при выполнении всех условий:</string>
+    <string name="plugins_repo_rule_runs">Он корректно работает в расширенной версии Hydra.</string>
+    <string name="plugins_repo_rule_version">Если используются интерфейсы только для Hydra (например, dioxamine.ui), указана минимальная версия.</string>
+    <string name="plugins_repo_rule_permissions">Используемые разрешения указаны достоверно.</string>
+    <string name="plugins_repo_rule_safety">Нет вредоносного кода и сбора данных.</string>
+    <string name="plugins_repo_rule_risk">Рискованные плагины ясно предупреждают о риске.</string>
+    <string name="plugins_repo_rule_review">Результат пишется комментарием в Issue; при отказе указывается причина.</string>
+    <string name="plugins_repo_address_label">Отправить по адресу</string>
+    <string name="plugins_repo_copy_address">Копировать адрес</string>
+    <string name="plugins_repo_address_copied">Адрес скопирован</string>
 </resources>

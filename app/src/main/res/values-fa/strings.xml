@@ -91,7 +91,7 @@
     <string name="plugins_msg_rejected">نسخه نصب‌شده جدیدتر یا یکسان است</string>
     <string name="plugins_msg_error">نصب ناموفق بود: %1$s</string>
     <string name="plugins_tab_installed">نصب شده</string>
-    <string name="plugins_tab_browse">مرور</string>
+    <string name="plugins_tab_browse">مخازن</string>
     <string name="plugins_browse_placeholder_title">مرور افزونه‌ها</string>
     <string name="plugins_browse_placeholder_desc">مخزن آنلاین افزونه‌ها و افزونه‌های انجمن به زودی در اینجا در دسترس خواهند بود.</string>
     <string name="plugins_browse_coming_soon">به‌زودی</string>
@@ -1008,4 +1008,20 @@
     <string name="settings_glass_title">نوار شیشه مایع</string>
     <string name="settings_glass_desc">نوار شناور صفحه پشت خود را مات می‌کند.</string>
     <string name="settings_glass_unsupported">شیشه مایع به اندروید ۱۲ یا جدیدتر نیاز دارد.</string>
+    <string name="plugins_repo_original">مخزن اصلی</string>
+    <string name="plugins_repo_hydra">کارگاه هیدرا</string>
+    <string name="plugins_repo_hydra_prompt">افزونه‌های ساخته‌شده برای نسخهٔ پیشرفتهٔ هیدرا. برای ارسال افزونهٔ خود،</string>
+    <string name="plugins_repo_hydra_link">اینجا ارسال کنید</string>
+    <string name="plugins_repo_hydra_banner">شرط‌های پذیرش در کارگاه هیدرا (برای مشاهده بزنید)</string>
+    <string name="plugins_repo_rules_title">ارسال به کارگاه هیدرا</string>
+    <string name="plugins_repo_rules_intro">افزونه‌ها با باز کردن یک Issue در مخزن کارگاه ارسال می‌شوند. ارسالی پذیرفته می‌شود که همهٔ موارد زیر را داشته باشد:</string>
+    <string name="plugins_repo_rule_runs">روی نسخهٔ پیشرفتهٔ هیدرا درست اجرا شود.</string>
+    <string name="plugins_repo_rule_version">اگر از رابط‌های اختصاصی هیدرا استفاده می‌کند، کمترین نسخهٔ لازم ذکر شود.</string>
+    <string name="plugins_repo_rule_permissions">مجوزهای استفاده‌شده درست اعلام شوند.</string>
+    <string name="plugins_repo_rule_safety">بدون کد مخرب و بدون جمع‌آوری داده.</string>
+    <string name="plugins_repo_rule_risk">افزونه‌های پرخطر به‌روشنی هشدار بدهند.</string>
+    <string name="plugins_repo_rule_review">نتیجه به‌صورت نظر در Issue نوشته می‌شود؛ رد همراه با دلیل است.</string>
+    <string name="plugins_repo_address_label">ارسال در</string>
+    <string name="plugins_repo_copy_address">کپی نشانی</string>
+    <string name="plugins_repo_address_copied">نشانی کپی شد</string>
 </resources>

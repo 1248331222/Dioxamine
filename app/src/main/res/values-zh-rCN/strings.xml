@@ -91,7 +91,7 @@
     <string name="plugins_msg_rejected">已安装的版本相同或更新</string>
     <string name="plugins_msg_error">安装失败：%1$s</string>
     <string name="plugins_tab_installed">已安装</string>
-    <string name="plugins_tab_browse">浏览</string>
+    <string name="plugins_tab_browse">仓库</string>
     <string name="plugins_browse_placeholder_title">浏览创意工坊</string>
     <string name="plugins_browse_placeholder_desc">在线创意工坊仓库与社区扩展功能即将在此推出。</string>
     <string name="plugins_browse_coming_soon">敬请期待</string>
@@ -1063,4 +1063,20 @@
     <string name="settings_glass_title">液态玻璃底栏</string>
     <string name="settings_glass_desc">悬浮底栏会模糊其后的页面内容。</string>
     <string name="settings_glass_unsupported">液态玻璃需要 Android 12 或更高版本。</string>
+    <string name="plugins_repo_original">原版仓库</string>
+    <string name="plugins_repo_hydra">九头蛇工坊</string>
+    <string name="plugins_repo_hydra_prompt">这里收录专为九头蛇增强版制作的插件。想提交自己的插件，</string>
+    <string name="plugins_repo_hydra_link">到这里提交</string>
+    <string name="plugins_repo_hydra_banner">九头蛇工坊的收录要求（点击查看）</string>
+    <string name="plugins_repo_rules_title">提交到九头蛇工坊的要求</string>
+    <string name="plugins_repo_rules_intro">插件通过在九头蛇工坊仓库发起 Issue 提交。满足以下全部条件的提交会被收录：</string>
+    <string name="plugins_repo_rule_runs">能在九头蛇增强版上正常运行。</string>
+    <string name="plugins_repo_rule_version">如果用到了九头蛇独有的接口（例如 dioxamine.ui），要写明所需的最低九头蛇版本。</string>
+    <string name="plugins_repo_rule_permissions">如实声明用到的权限，例如 ADB、Fastboot、文件读写、网络访问。</string>
+    <string name="plugins_repo_rule_safety">不包含恶意代码，不收集用户数据。</string>
+    <string name="plugins_repo_rule_risk">刷机、写入分区这类有风险的插件，要在界面上明确提示风险。</string>
+    <string name="plugins_repo_rule_review">审核结果会以评论的形式写在 Issue 里；被拒绝时会说明理由。</string>
+    <string name="plugins_repo_address_label">提交地址</string>
+    <string name="plugins_repo_copy_address">复制地址</string>
+    <string name="plugins_repo_address_copied">地址已复制</string>
 </resources>

@@ -70,7 +70,9 @@ fun Modifier.frostedPill(fill: Color): Modifier {
             drawContent()
         }
         .clip(shape)
-        .background(fill.copy(alpha = 0.92f))
+        // Keep the caller's transparency: the bar asks for a strong base, the droplet for a
+        // faint tint. Forcing it high turned the droplet into solid blue and hid its label.
+        .background(fill.copy(alpha = (fill.alpha * 0.92f).coerceIn(0f, 1f)))
         .drawWithContent {
             drawContent()
             drawRect(

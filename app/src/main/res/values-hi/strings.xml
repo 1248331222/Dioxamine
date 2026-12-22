@@ -91,7 +91,7 @@
     <string name="plugins_msg_rejected">इंस्टॉल किया गया संस्करण नया या समान है</string>
     <string name="plugins_msg_error">इंस्टॉलेशन विफल: %1$s</string>
     <string name="plugins_tab_installed">इंस्टॉल किए गए</string>
-    <string name="plugins_tab_browse">ब्राउज़ करें</string>
+    <string name="plugins_tab_browse">रिपॉज़िटरी</string>
     <string name="plugins_browse_placeholder_title">एक्सटेंशन ब्राउज़ करें</string>
     <string name="plugins_browse_placeholder_desc">ऑनलाइन एक्सटेंशन रिपॉजिटरी और कम्युनिटी एक्सटेंशन जल्द ही यहां उपलब्ध होंगे।</string>
     <string name="plugins_browse_coming_soon">जल्द आ रहा है</string>
@@ -1007,4 +1007,20 @@
     <string name="settings_glass_title">लिक्विड ग्लास पट्टी</string>
     <string name="settings_glass_desc">तैरती पट्टी अपने पीछे के पेज को धुंधला करती है।</string>
     <string name="settings_glass_unsupported">लिक्विड ग्लास के लिए Android 12 या नया चाहिए।</string>
+    <string name="plugins_repo_original">मूल रिपॉज़िटरी</string>
+    <string name="plugins_repo_hydra">हाइड्रा वर्कशॉप</string>
+    <string name="plugins_repo_hydra_prompt">हाइड्रा एन्हांस्ड संस्करण के लिए बने प्लगइन। अपना प्लगइन</string>
+    <string name="plugins_repo_hydra_link">यहाँ जमा करें</string>
+    <string name="plugins_repo_hydra_banner">हाइड्रा वर्कशॉप में सूचीकरण की शर्तें (देखने के लिए टैप करें)</string>
+    <string name="plugins_repo_rules_title">हाइड्रा वर्कशॉप में जमा करना</string>
+    <string name="plugins_repo_rules_intro">प्लगइन वर्कशॉप रिपॉज़िटरी में Issue खोलकर जमा किए जाते हैं। निम्न सभी शर्तें पूरी होने पर प्लगइन स्वीकार किया जाता है:</string>
+    <string name="plugins_repo_rule_runs">हाइड्रा एन्हांस्ड पर सही चलता हो।</string>
+    <string name="plugins_repo_rule_version">हाइड्रा-विशिष्ट इंटरफ़ेस (जैसे dioxamine.ui) उपयोग करने पर न्यूनतम संस्करण बताया हो।</string>
+    <string name="plugins_repo_rule_permissions">उपयोग किए गए अनुमतियाँ सही-सही बताई गई हों।</string>
+    <string name="plugins_repo_rule_safety">कोई दुर्भावनापूर्ण कोड न हो और उपयोगकर्ता डेटा न एकत्र हो।</string>
+    <string name="plugins_repo_rule_risk">जोखिम वाले प्लगइन स्पष्ट रूप से चेतावनी दें।</string>
+    <string name="plugins_repo_rule_review">परिणाम Issue पर टिप्पणी में लिखा जाता है; अस्वीकृति में कारण होता है।</string>
+    <string name="plugins_repo_address_label">जमा करने का पता</string>
+    <string name="plugins_repo_copy_address">पता कॉपी करें</string>
+    <string name="plugins_repo_address_copied">पता कॉपी हो गया</string>
 </resources>

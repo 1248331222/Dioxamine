@@ -91,7 +91,7 @@
     <string name="plugins_msg_rejected">Die installierte Version ist neuer oder identisch</string>
     <string name="plugins_msg_error">Installation fehlgeschlagen: %1$s</string>
     <string name="plugins_tab_installed">Installiert</string>
-    <string name="plugins_tab_browse">Durchsuchen</string>
+    <string name="plugins_tab_browse">Repositorys</string>
     <string name="plugins_browse_placeholder_title">Erweiterungen durchsuchen</string>
     <string name="plugins_browse_placeholder_desc">Das Online-Repository für Erweiterungen und Community-Erweiterungen ist hier bald verfügbar.</string>
     <string name="plugins_browse_coming_soon">Demnächst</string>
@@ -1008,4 +1008,20 @@
     <string name="settings_glass_title">Flüssigglas-Leiste</string>
     <string name="settings_glass_desc">Die schwebende Leiste verwischt die Seite dahinter.</string>
     <string name="settings_glass_unsupported">Flüssigglas benötigt Android 12 oder neuer.</string>
+    <string name="plugins_repo_original">Original-Repository</string>
+    <string name="plugins_repo_hydra">Hydra-Werkstatt</string>
+    <string name="plugins_repo_hydra_prompt">Plugins für die Hydra Enhanced Edition. Eigene Plugins</string>
+    <string name="plugins_repo_hydra_link">hier einreichen</string>
+    <string name="plugins_repo_hydra_banner">Anforderungen für die Hydra-Werkstatt (antippen)</string>
+    <string name="plugins_repo_rules_title">Einreichen in der Hydra-Werkstatt</string>
+    <string name="plugins_repo_rules_intro">Plugins werden als Issue im Werkstatt-Repository eingereicht. Aufgenommen wird, wenn alles Folgende erfüllt ist:</string>
+    <string name="plugins_repo_rule_runs">Es läuft fehlerfrei auf Hydra Enhanced.</string>
+    <string name="plugins_repo_rule_version">Nutzt es Hydra-Schnittstellen (z. B. dioxamine.ui), ist die Mindestversion angegeben.</string>
+    <string name="plugins_repo_rule_permissions">Die genutzten Berechtigungen sind wahrheitsgemäß angegeben.</string>
+    <string name="plugins_repo_rule_safety">Kein bösartiger Code, keine Datensammlung.</string>
+    <string name="plugins_repo_rule_risk">Risikoreiche Plugins weisen klar auf das Risiko hin.</string>
+    <string name="plugins_repo_rule_review">Das Ergebnis steht als Kommentar im Issue; bei Ablehnung mit Begründung.</string>
+    <string name="plugins_repo_address_label">Einreichen unter</string>
+    <string name="plugins_repo_copy_address">Adresse kopieren</string>
+    <string name="plugins_repo_address_copied">Adresse kopiert</string>
 </resources>

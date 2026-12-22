@@ -91,7 +91,7 @@
     <string name="plugins_msg_rejected">La versión instalada es igual o más reciente</string>
     <string name="plugins_msg_error">Error al instalar: %1$s</string>
     <string name="plugins_tab_installed">Instalados</string>
-    <string name="plugins_tab_browse">Explorar</string>
+    <string name="plugins_tab_browse">Repositorios</string>
     <string name="plugins_browse_placeholder_title">Explorar extensiones</string>
     <string name="plugins_browse_placeholder_desc">Pronto estarán disponibles aquí el repositorio de extensiones en línea y las extensiones de la comunidad.</string>
     <string name="plugins_browse_coming_soon">Próximamente</string>
@@ -1008,4 +1008,20 @@
     <string name="settings_glass_title">Barra de cristal líquido</string>
     <string name="settings_glass_desc">La barra flotante difumina la página que tiene detrás.</string>
     <string name="settings_glass_unsupported">Cristal líquido requiere Android 12 o posterior.</string>
+    <string name="plugins_repo_original">Repositorio original</string>
+    <string name="plugins_repo_hydra">Taller Hydra</string>
+    <string name="plugins_repo_hydra_prompt">Plugins para la edición mejorada Hydra. Para enviar el tuyo,</string>
+    <string name="plugins_repo_hydra_link">envíalo aquí</string>
+    <string name="plugins_repo_hydra_banner">Requisitos para el Taller Hydra (toca para ver)</string>
+    <string name="plugins_repo_rules_title">Enviar al Taller Hydra</string>
+    <string name="plugins_repo_rules_intro">Los plugins se envían abriendo un issue en el repositorio del taller. Se acepta si cumple todo lo siguiente:</string>
+    <string name="plugins_repo_rule_runs">Funciona correctamente en Hydra Enhanced.</string>
+    <string name="plugins_repo_rule_version">Si usa interfaces exclusivas de Hydra (p. ej. dioxamine.ui), indica la versión mínima.</string>
+    <string name="plugins_repo_rule_permissions">Declara con verdad los permisos que usa.</string>
+    <string name="plugins_repo_rule_safety">Sin código malicioso ni recopilación de datos.</string>
+    <string name="plugins_repo_rule_risk">Los plugins de riesgo avisan claramente.</string>
+    <string name="plugins_repo_rule_review">El resultado se comenta en el issue; un rechazo incluye el motivo.</string>
+    <string name="plugins_repo_address_label">Enviar en</string>
+    <string name="plugins_repo_copy_address">Copiar dirección</string>
+    <string name="plugins_repo_address_copied">Dirección copiada</string>
 </resources>

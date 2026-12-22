@@ -91,7 +91,7 @@
     <string name="plugins_msg_rejected">Installed version is newer or the same</string>
     <string name="plugins_msg_error">Install failed: %1$s</string>
     <string name="plugins_tab_installed">Installed</string>
-    <string name="plugins_tab_browse">Browse</string>
+    <string name="plugins_tab_browse">Repositories</string>
     <string name="plugins_browse_placeholder_title">Browse Creative Workshop</string>
     <string name="plugins_browse_placeholder_desc">Online Creative Workshop repository and community extensions will be available here soon.</string>
     <string name="plugins_browse_coming_soon">Coming Soon</string>
@@ -1065,4 +1065,20 @@
     <string name="settings_glass_title">Liquid glass bottom bar</string>
     <string name="settings_glass_desc">Blurs the page behind the floating bar.</string>
     <string name="settings_glass_unsupported">Liquid glass needs Android 12 or newer.</string>
+    <string name="plugins_repo_original">Original repository</string>
+    <string name="plugins_repo_hydra">Hydra Workshop</string>
+    <string name="plugins_repo_hydra_prompt">Plugins made for the Hydra enhanced edition. To submit your own plugin,</string>
+    <string name="plugins_repo_hydra_link">submit it here</string>
+    <string name="plugins_repo_hydra_banner">Requirements for listing in Hydra Workshop (tap to view)</string>
+    <string name="plugins_repo_rules_title">Submitting to Hydra Workshop</string>
+    <string name="plugins_repo_rules_intro">Plugins are submitted by opening an issue on the workshop repository. A submission is accepted when it meets all of the following:</string>
+    <string name="plugins_repo_rule_runs">It runs correctly on Hydra enhanced.</string>
+    <string name="plugins_repo_rule_version">If it uses Hydra-only interfaces (such as dioxamine.ui), the minimum Hydra version is stated.</string>
+    <string name="plugins_repo_rule_permissions">The permissions it uses (ADB, Fastboot, files, network, …) are declared truthfully.</string>
+    <string name="plugins_repo_rule_safety">It contains no malicious code and collects no user data.</string>
+    <string name="plugins_repo_rule_risk">Plugins that flash or write partitions warn about the risk clearly.</string>
+    <string name="plugins_repo_rule_review">The review result is written as a comment on the issue; a rejection states the reason.</string>
+    <string name="plugins_repo_address_label">Submit at</string>
+    <string name="plugins_repo_copy_address">Copy address</string>
+    <string name="plugins_repo_address_copied">Address copied</string>
 </resources>

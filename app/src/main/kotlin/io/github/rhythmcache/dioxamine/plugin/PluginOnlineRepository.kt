@@ -205,16 +205,38 @@ suspend fun downloadAndInstallPlugin(
     }
 }
 
-class PluginOnlineRepositoryManager(private val context: Context) {
+/**
+ * Reads one plugin repository index. Create one instance per repository, each with its own
+ * cache file; [DEFAULT_REPO_URL] is the original author's repository and [HYDRA_REPO_URL]
+ * is the workshop repository for plugins made for this enhanced edition.
+ */
+class PluginOnlineRepositoryManager(
+    private val context: Context,
+    repoUrl: String? = null,
+    private val cacheFileName: String = CACHE_FILE_NAME,
+) {
     companion object {
         const val DEFAULT_REPO_URL = "https://raw.githubusercontent.com/Dioxamine-plugins-repo/index/main/index.json"
+        /** 九头蛇工坊: plugins made for the enhanced edition. */
+        const val HYDRA_REPO_URL = "https://raw.githubusercontent.com/1248331222/Hydra-workshop-plugins/main/index.json"
+        const val HYDRA_REPO_PAGE = "https://github.com/1248331222/Hydra-workshop-plugins"
+        private const val HYDRA_CACHE_FILE_NAME = "plugin_feed_cache_hydra.json"
         const val MAX_REPO_INDEX_SIZE_BYTES = 10 * 1024 * 1024L
         private const val CACHE_FILE_NAME = "plugin_feed_cache.json"
         private const val TAG = "PluginOnlineRepo"
+
+        /** A manager for the 九头蛇工坊 repository (own cache file). */
+        fun hydra(context: Context) = PluginOnlineRepositoryManager(
+            context,
+            HYDRA_REPO_URL,
+            HYDRA_CACHE_FILE_NAME,
+        )
     }
 
-    val officialRepoUrl: String = runCatching { BuildConfig.OFFICIAL_PLUGIN_REPO_URL }.getOrDefault(DEFAULT_REPO_URL)
-    private val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
+    val officialRepoUrl: String = repoUrl
+        ?: runCatching { BuildConfig.OFFICIAL_PLUGIN_REPO_URL }.getOrDefault(DEFAULT_REPO_URL)
+    private val cacheFile = File(context.filesDir, cacheFileName)
+
 
     fun clearCache() {
         if (cacheFile.exists()) {

@@ -221,7 +221,8 @@ fun LiquidBottomTabs(
                     highlight = null,
                     shadow = null,
                     onDrawSurface = { drawRect(containerColor) },
-                ) else Modifier.frostedPill(containerColor)
+                // Without a backdrop the base sits on a plain page, so keep it light.
+                ) else Modifier.frostedPill(containerColor.copy(alpha = containerColor.alpha * 0.40f))
                 )
                 // The whole bar takes touches: a press or drag may start on any tab.
                 .then(interactiveHighlight.gestureModifier)
