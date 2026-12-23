@@ -109,13 +109,28 @@ class ScrcpySession(
                     killStream.close()
                 }
 
-                AppLogger.i(TAG_CLIENT, "Step 1: Pushing scrcpy-server.jar asset to device ${Constants.DEVICE_TMP_DIR}/...")
+                AppLogger.i(TAG_CLIENT, "Step 1: Ensuring scrcpy-server.jar on device ${Constants.DEVICE_TMP_DIR}/...")
                 withContext(Dispatchers.IO) {
-                    context.assets.open("scrcpy-server.jar").use { input ->
-                        client.sync.push(input, "${Constants.DEVICE_TMP_DIR}/scrcpy-server.jar")
+                    val remotePath = "${Constants.DEVICE_TMP_DIR}/scrcpy-server.jar"
+                    val assetSize =
+                        runCatching {
+                            context.assets.open("scrcpy-server.jar").use { it.available().toLong() }
+                        }.getOrDefault(-1L)
+                    val alreadyPresent =
+                        assetSize > 0L &&
+                            runCatching {
+                                val stat = client.sync.stat(remotePath)
+                                stat.isFile && stat.size == assetSize
+                            }.getOrDefault(false)
+                    if (alreadyPresent) {
+                        AppLogger.i(TAG_CLIENT, "Step 1 Complete: cached scrcpy-server.jar reused ($assetSize bytes)")
+                    } else {
+                        context.assets.open("scrcpy-server.jar").use { input ->
+                            client.sync.push(input, remotePath)
+                        }
+                        AppLogger.i(TAG_CLIENT, "Step 1 Complete: Asset pushed successfully")
                     }
                 }
-                AppLogger.i(TAG_CLIENT, "Step 1 Complete: Asset pushed successfully")
 
                 val serverCmd = "CLASSPATH=${Constants.DEVICE_TMP_DIR}/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server ${Constants.SCRCPY_SERVER_VERSION} ${config.toServerArgs()}"
                 AppLogger.i(TAG_CLIENT, "Step 2: Executing server command: $serverCmd")
@@ -167,7 +182,10 @@ class ScrcpySession(
                     }
                 }
 
-                delay(300)
+                // Socket connects below already retry (25 x 200 ms), so a short head start is
+                // enough; keeping it below the first retry interval removes a fixed 200 ms
+                // penalty from every session without risking a race on slow devices.
+                delay(120)
 
                 // Sockets are accepted in order: video (if enabled), audio (if enabled), control (if enabled)
                 if (config.videoEnabled) {

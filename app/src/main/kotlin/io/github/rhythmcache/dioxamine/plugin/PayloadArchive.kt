@@ -334,38 +334,40 @@ internal object PayloadArchive {
                 rafs.values.forEach { runCatching { it.close() } }
                 rafs.clear()
             }
-            val partitions = mutableListOf<PayloadExtractedPartition>()
-                toWrite.forEach { partition ->
-                    reporter.checkCancelled()
-                    val temp = temps.getValue(partition.name)
-                    val expectedSize = partition.effectiveSize(parsed.manifest.blockSize)
-                    if (temp.length() != expectedSize) {
-                        throw ArchiveOperationException(
-                            ArchiveErrorCodes.INVALID_PAYLOAD,
-                            "partition size mismatch for ${partition.name}: ${temp.length()} != $expectedSize",
-                        )
-                    }
-                    reporter.report(
-                        "verifying",
-                        partition = partition.name,
-                        current = written,
-                        total = totalBytes,
-                        message = "Verifying ${partition.name}",
+            toWrite.forEach { partition ->
+                val temp = temps.getValue(partition.name)
+                val expectedSize = partition.effectiveSize(parsed.manifest.blockSize)
+                if (temp.length() != expectedSize) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_PAYLOAD,
+                        "partition size mismatch for ${partition.name}: ${temp.length()} != $expectedSize",
                     )
-                    val sha = sha256File(temp)
+                }
+            }
+            reporter.report(
+                "verifying",
+                current = written,
+                total = totalBytes,
+                message = "Verifying partitions",
+                force = true,
+            )
+            val hashes = hashPartitionsInParallel(toWrite, temps, reporter)
+            val partitions =
+                toWrite.map { partition ->
+                    val expectedSize = partition.effectiveSize(parsed.manifest.blockSize)
+                    val sha = hashes.getValue(partition.name)
                     if (options.verify && partition.sha256 != null && !sha.equals(partition.sha256, ignoreCase = true)) {
                         throw ArchiveOperationException(
                             ArchiveErrorCodes.HASH_MISMATCH,
                             "partition SHA-256 mismatch for ${partition.name}",
                         )
                     }
-                    partitions +=
-                        PayloadExtractedPartition(
-                            name = partition.name,
-                            path = File(destDir, outputName(partition.name)).absolutePath,
-                            size = expectedSize,
-                            sha256 = sha,
-                        )
+                    PayloadExtractedPartition(
+                        name = partition.name,
+                        path = File(destDir, outputName(partition.name)).absolutePath,
+                        size = expectedSize,
+                        sha256 = sha,
+                    )
                 }
                 toWrite.forEach { partition ->
                         val temp = temps.getValue(partition.name)
@@ -837,7 +839,8 @@ internal object PayloadArchive {
         when (type) {
             PayloadOperationType.REPLACE -> input
             PayloadOperationType.REPLACE_BZ -> BZip2CompressorInputStream(input, true)
-            PayloadOperationType.REPLACE_XZ -> XZInputStream(input)
+            PayloadOperationType.REPLACE_XZ ->
+                if (NativeXz.isAvailable) NativeXzInputStream(input) else XZInputStream(input)
             PayloadOperationType.ZSTD -> ZstdInputStream(input)
             else -> throw ArchiveOperationException(
                 ArchiveErrorCodes.UNSUPPORTED_PAYLOAD,
@@ -905,6 +908,62 @@ internal object PayloadArchive {
     }
 
     private fun outputName(partition: String): String = "$partition.img"
+
+    /**
+     * Hashes the extracted partition files with up to [ArchiveConcurrency.MAX_THREADS]
+     * workers. The final integrity pass is CPU-bound SHA-256 over data that is
+     * already in the page cache, so hashing partitions in parallel shortens the
+     * tail of every multi-partition extraction without changing any verification
+     * semantics (every byte is still hashed and compared).
+     */
+    private fun hashPartitionsInParallel(
+        partitions: List<PayloadPartition>,
+        temps: Map<String, File>,
+        reporter: ArchiveTaskReporter,
+    ): Map<String, String> {
+        if (partitions.size <= 1) {
+            val only = partitions.firstOrNull() ?: return emptyMap()
+            reporter.checkCancelled()
+            return mapOf(only.name to sha256File(temps.getValue(only.name)))
+        }
+        val workers = minOf(ArchiveConcurrency.MAX_THREADS, partitions.size).coerceAtLeast(1)
+        val executor = Executors.newFixedThreadPool(workers)
+        try {
+            val futures =
+                partitions.map { partition ->
+                    partition.name to
+                        executor.submit(
+                            Callable {
+                                reporter.checkCancelled()
+                                sha256File(temps.getValue(partition.name))
+                            },
+                        )
+                }
+            val hashes = LinkedHashMap<String, String>(partitions.size)
+            futures.forEach { (name, future) ->
+                hashes[name] =
+                    try {
+                        future.get()
+                    } catch (e: ExecutionException) {
+                        val cause = e.cause
+                        when (cause) {
+                            is ArchiveOperationException -> throw cause
+                            is RuntimeException -> throw cause
+                            else -> throw ArchiveOperationException(
+                                ArchiveErrorCodes.IO_ERROR,
+                                cause?.message ?: "partition hash failed",
+                            )
+                        }
+                    } catch (e: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw ArchiveCancelledException()
+                    }
+            }
+            return hashes
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 
     private fun sha256File(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")

@@ -215,6 +215,7 @@ class SuperImagePackerTest {
         assertEquals(4L * 1024L * 1024L, result.size)
         assertFalse(result.sparse)
         assertEquals(0L, result.chunks)
+        assertEquals(sha256File(output), result.sha256)
         assertTrue(result.warnings.any { it.contains("boot") && it.contains("AVBf") })
         assertTrue(image.file.isFile)
     }

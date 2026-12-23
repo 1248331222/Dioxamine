@@ -34,6 +34,17 @@ This program incorporates code from the following third-party projects:
    - License: Apache License, Version 2.0
    - Copyright (C) 2024-2026 rhythmcache and contributors.
 
+4. XZ Utils (liblzma)
+   - Optional native XZ decoder for payload/super image tooling.
+   - Only packaged for arm64-v8a; every other ABI and any load failure falls
+     back to the pure-Java org.tukaani:xz decoder, so functionality is identical.
+   - Upstream: https://tukaani.org/xz/
+   - Version: 5.2.5 (prebuilt arm64-v8a binary from Maven Central artifact
+     com.fpliu.ndk.pkg.prefab.android.21:xz, shipped as a separate liblzma.so).
+   - License: liblzma is public domain; a small number of source files are
+     LGPL-2.1-or-later. liblzma.so is dynamically linked as its own shared
+     object so it can be inspected and replaced independently.
+
 
 ================================================================================
 Enhancement notice (Dioxamine 增强版 / Dioxamine-Enhanced)

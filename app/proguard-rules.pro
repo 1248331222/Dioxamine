@@ -7,3 +7,6 @@
 -keep class org.bouncycastle.jcajce.provider.** { *; }
 -keep class org.bouncycastle.jce.provider.** { *; }
 -dontwarn org.bouncycastle.**
+
+# JNI method names are resolved by exact class/method name; R8 must not rename them.
+-keep class io.github.rhythmcache.dioxamine.plugin.NativeXz { *; }

@@ -29,6 +29,12 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Cache NDK
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
+
       - name: Install SDK components and NDK
         run: |
           SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
@@ -51,12 +57,6 @@ jobs:
         id: sha
         run: echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Run unit tests
-        if: matrix.variant == 'debug'
-        run: |
-          set -euo pipefail
-          ./gradlew testDebugUnitTest --no-daemon
-
       - name: Build ${{ matrix.variant }} APK
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -67,7 +67,11 @@ jobs:
           set -euo pipefail
           VARIANT="${{ matrix.variant }}"
           TASK="assemble${VARIANT^}"
-          ./gradlew "$TASK" --no-daemon
+          if [ "$VARIANT" = "debug" ]; then
+            ./gradlew testDebugUnitTest "$TASK" --no-daemon --build-cache
+          else
+            ./gradlew "$TASK" --no-daemon --build-cache
+          fi
 
       - name: Rename APK with commit SHA
         id: locate

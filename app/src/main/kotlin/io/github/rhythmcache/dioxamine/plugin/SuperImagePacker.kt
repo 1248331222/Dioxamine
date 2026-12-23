@@ -472,29 +472,63 @@ internal object SuperImagePacker {
         reporter: ArchiveTaskReporter,
         totalImageBytes: Long,
     ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
         var current = 0L
+        val zeroBuffer = ByteArray(COPY_BUFFER)
         RandomAccessFile(temp, "rw").use { output ->
             output.setLength(layout.options.superSize)
             output.seek(0L)
             output.write(layout.prefix)
+            digest.update(layout.prefix)
+            var filePosition = layout.prefix.size.toLong()
             val adapter = RandomAccessFileOutputStream(output)
-            layout.images.forEach { image ->
+            layout.images.sortedBy { it.startSector }.forEach { image ->
                 reporter.checkCancelled()
-                output.seek(image.startSector * SECTOR_SIZE)
+                val start = image.startSector * SECTOR_SIZE
+                if (start > filePosition) {
+                    digestZeros(digest, start - filePosition, zeroBuffer)
+                    filePosition = start
+                }
+                output.seek(start)
                 current =
                     copyImageRange(
                         image.image.file,
                         0L,
                         image.size,
-                        adapter,
+                        DigestOutputStream(adapter, digest),
                         reporter,
                         current,
                         totalImageBytes,
                         image.image.partition,
                     )
+                filePosition += image.size
+            }
+            val end = layout.options.superSize
+            if (filePosition < end) {
+                digestZeros(digest, end - filePosition, zeroBuffer)
             }
         }
-        return sha256File(temp)
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    }
+
+    /**
+     * Feeds [bytes] zero bytes into [digest] without touching the output file.
+     * The raw image is pre-sized with [RandomAccessFile.setLength], so gaps are
+     * holes that read back as zeros; hashing them keeps the reported SHA-256
+     * identical to a plain read of the finished file, while avoiding a second
+     * full-file read.
+     */
+    private fun digestZeros(
+        digest: MessageDigest,
+        bytes: Long,
+        zeroBuffer: ByteArray,
+    ) {
+        var remaining = bytes
+        while (remaining > 0L) {
+            val n = minOf(remaining, zeroBuffer.size.toLong()).toInt()
+            digest.update(zeroBuffer, 0, n)
+            remaining -= n
+        }
     }
 
     private fun copyImageRange(
@@ -578,6 +612,7 @@ internal object SuperImagePacker {
             if (verifyData) {
                 var current = 0L
                 val outputBuffer = ByteArray(COPY_BUFFER)
+                val sourceBuffer = ByteArray(COPY_BUFFER)
                 layout.images.forEach { image ->
                     reporter.checkCancelled()
                     FileInputStream(image.image.file).use { source ->
@@ -587,14 +622,22 @@ internal object SuperImagePacker {
                             reporter.checkCancelled()
                             val length = minOf(remaining, outputBuffer.size.toLong()).toInt()
                             access.readRaw(offset, outputBuffer, 0, length)
-                            val expected = ByteArray(length)
                             var expectedRead = 0
                             while (expectedRead < length) {
-                                val n = source.read(expected, expectedRead, length - expectedRead)
+                                val n = source.read(sourceBuffer, expectedRead, length - expectedRead)
                                 if (n < 0) throw EOFException("Truncated source image: ${image.image.file.absolutePath}")
                                 expectedRead += n
                             }
-                            if (!outputBuffer.copyOf(length).contentEquals(expected)) {
+                            var same = true
+                            var index = 0
+                            while (index < length) {
+                                if (outputBuffer[index] != sourceBuffer[index]) {
+                                    same = false
+                                    break
+                                }
+                                index++
+                            }
+                            if (!same) {
                                 throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Data mismatch for ${image.name}")
                             }
                             offset += length
@@ -754,19 +797,6 @@ internal object SuperImagePacker {
     private fun alignUpSector(value: Long): Long = alignUp(value, 2048L)
 
     private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
-
-    private fun sha256File(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buffer = ByteArray(COPY_BUFFER)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-    }
 
     private fun skipFully(
         input: InputStream,
