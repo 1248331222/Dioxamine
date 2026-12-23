@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../../searchindex-3d560498.js";
+            window.path_to_searchindex_js = "../../searchindex-0fdf33c5.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-bdbf180a.js"></script>
@@ -496,12 +496,14 @@ Before flashing the host reads the image:</p>
 <li><code>ANDR</code> (<code>ANDROID!</code>) means a boot-type image; if the last 64 bytes are an
 <code>AVBf</code> footer, the footer’s <code>vbmeta_offset</code> locates an embedded vbmeta header.</li>
 <li>The flags field (32-bit big-endian at structure offset 120, low byte at
-offset 123; bit0 = disable-verity, bit1 = disable-verification) is modified
-in a temporary copy under the app cache directory; the source file is never
-modified.</li>
-<li>The temporary copy is flashed, then removed when the plugin session ends.</li>
+offset 123; bit0 = disable-verity, bit1 = disable-verification) is ORed
+during transfer; the source file and unrelated flag bits are left unchanged.</li>
+<li>No full temporary image copy is created for the patch.</li>
 </ol>
-<p>Non-vbmeta images are flashed unchanged with a warning in <code>stderr</code>/<code>warnings</code>.</p>
+<p>Only partition names ending in <code>vbmeta</code>, <code>vbmeta_a</code>, or <code>vbmeta_b</code> are rewritten,
+matching AOSP’s <code>EndsWith</code> rule; <code>vbmeta_system</code> is not matched. Requested flag
+bits are ORed into the low byte while all other existing flags are preserved.
+Non-vbmeta images are flashed unchanged with a warning in <code>stderr</code>/<code>warnings</code>.</p>
 <h3 id="example-11"><a class="header" href="#example-11">Example</a></h3>
 <pre><code class="language-javascript">const result = await dioxamine.fastboot.exec(
     "fastboot --disable-verity --disable-verification -S 64M flash vbmeta /sdcard/Download/vbmeta.img",
@@ -552,7 +554,9 @@ with code <code>CANCELLED</code>.</li>
 <li><code>fastboot.stageFile(path, onProgress)</code> — stage from a host path.</li>
 <li><code>fastboot.fetch(partition, destPath?, onProgress)</code> — fetch a partition into a
 host file (omitted path → app cache temp file, path returned); large data never
-passes through JavaScript.</li>
+passes through JavaScript. The host follows AOSP: it reads <code>max-fetch-size</code>
+and <code>partition-size</code>, then loops <code>fetch:&lt;partition&gt;:&lt;offset&gt;:&lt;size&gt;</code> chunks.
+A device without <code>max-fetch-size</code> reports fetch as unsupported.</li>
 <li><code>dioxamine.getHostCapabilities()</code> — async JSON describing what the host really
 supports:</li>
 </ul>
