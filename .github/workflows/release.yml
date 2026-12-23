@@ -53,12 +53,6 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Cache NDK
-        uses: actions/cache@v4
-        with:
-          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
-          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
-
       - name: Install SDK components and NDK
         run: |
           SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
