@@ -2873,7 +2873,7 @@ class DioxaminePluginBridge(
                 dest.parentFile?.mkdirs()
                 var written = 0L
                 dest.outputStream().use { out ->
-                    client.fetch(
+                    client.fetchPartition(
                         partition = step.partition,
                         sink = { data, length ->
                             out.write(data, 0, length)
@@ -3137,7 +3137,7 @@ class DioxaminePluginBridge(
                 var written = 0L
                 fastbootOperationMutex.withLock {
                     dest.outputStream().use { out ->
-                        client.fetch(
+                        client.fetchPartition(
                             partition = partition,
                             sink = { data, length ->
                                 out.write(data, 0, length)
@@ -4602,7 +4602,6 @@ class DioxaminePluginBridge(
                     val infoList = mutableListOf<String>()
                     var lastInfo = ""
                     val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                    val maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize ?: FastbootClient.DEFAULT_CHUNK_SIZE
                     client.flash(
                         partition = partition,
                         fd = pfd.fileDescriptor,
@@ -4617,7 +4616,7 @@ class DioxaminePluginBridge(
                         onProgress = { progress ->
                             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                         },
-                        maxChunkSize = maxChunkSize,
+                        maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize,
                     )
                     resolve(
                         callbackId,
@@ -4667,7 +4666,6 @@ class DioxaminePluginBridge(
                 val infoList = mutableListOf<String>()
                 var lastInfo = ""
                 val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                val maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize ?: FastbootClient.DEFAULT_CHUNK_SIZE
                 client.flash(
                     partition = partition,
                     file = file,
@@ -4681,7 +4679,7 @@ class DioxaminePluginBridge(
                     onProgress = { progress ->
                         emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                     },
-                    maxChunkSize = maxChunkSize,
+                    maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize,
                 )
                 resolve(
                     callbackId,

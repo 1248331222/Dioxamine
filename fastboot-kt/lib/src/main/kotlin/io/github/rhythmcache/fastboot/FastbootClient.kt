@@ -1,5 +1,6 @@
 package io.github.rhythmcache.fastboot
 
+import io.github.rhythmcache.fastboot.sparse.AvbFooterRelocatedSource
 import io.github.rhythmcache.fastboot.sparse.ByteArraySource
 import io.github.rhythmcache.fastboot.sparse.FileChannelSource
 import io.github.rhythmcache.fastboot.sparse.ImageAnalyzer
@@ -64,7 +65,10 @@ class FastbootClient(
         /** Largest piece ever sent in one download, matching AOSP fastboot's RESPARSE_LIMIT (1 GiB). */
         const val MAX_CHUNK_SIZE: Long = 1L shl 30
 
-        /** Piece size used when the device does not report a usable `max-download-size` (AOSP would not split at all). */
+        /**
+         * Retained for source compatibility. AOSP behavior is to send the image as-is when the
+         * device does not report `max-download-size`; this value is no longer used as a fallback.
+         */
         const val DEFAULT_CHUNK_SIZE: Long = 256L shl 20
 
         /** If sampled fill blocks are below this fraction, skip the full scan and send raw chunks. */
@@ -82,6 +86,14 @@ class FastbootClient(
     suspend fun getMaxDownloadSize(): Long? =
         try {
             parseDeviceSize(getVar("max-download-size"))
+        } catch (e: FastbootException.DeviceFail) {
+            null
+        }
+
+    /** The device's `max-fetch-size`, or null if it is missing, unparsable or the query fails with FAIL. */
+    suspend fun getMaxFetchSize(): Long? =
+        try {
+            parseDeviceSize(getVar("max-fetch-size"))
         } catch (e: FastbootException.DeviceFail) {
             null
         }
@@ -112,12 +124,7 @@ class FastbootClient(
         val limit = resolveChunkLimit(maxChunkSize)
         connection.prepareTransfer()
         return withTransportDiagnostics(onInfo) {
-            if (image.size.toLong() > limit) {
-                flashSplit(partition, ByteArraySource(image), limit, onInfo, onProgress)
-            } else {
-                download(image.size.toLong(), byteArraySource(image), onProgress)
-                connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
-            }
+            flashSource(partition, ByteArraySource(image), limit, onInfo, onProgress)
         }
     }
 
@@ -148,13 +155,13 @@ class FastbootClient(
         connection.prepareTransfer()
         return withTransportDiagnostics(onInfo) {
             RandomAccessFile(file, "r").use { raf ->
-                val size = raf.length()
-                if (size > limit) {
-                    flashSplit(partition, FileChannelSource(raf.channel, size), limit, onInfo, onProgress)
-                } else {
-                    download(size, randomAccessFileSource(raf), onProgress)
-                    connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
-                }
+                flashSource(
+                    partition,
+                    FileChannelSource(raf.channel, raf.length()),
+                    limit,
+                    onInfo,
+                    onProgress,
+                )
             }
         }
     }
@@ -185,9 +192,17 @@ class FastbootClient(
         connection.prepareTransfer()
         return withTransportDiagnostics(onInfo) {
             FileInputStream(fd).use { stream ->
-                if (size > limit) {
-                    flashSplit(partition, seekableSource(stream.channel, size), limit, onInfo, onProgress)
+                val source = seekableSourceOrNull(stream.channel, size)
+                if (source != null) {
+                    flashSource(partition, source, limit, onInfo, onProgress)
                 } else {
+                    if (limit != null && size > limit) {
+                        throw FastbootException.BadArgument(
+                            "This image is larger than the device's download limit and has to be flashed in pieces, " +
+                                "but the file is not seekable",
+                        )
+                    }
+                    onInfo?.invoke("Source is not seekable; skipping AOSP logical/AVB preflight checks")
                     download(size, streamSource(stream), onProgress)
                     connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
                 }
@@ -210,22 +225,7 @@ class FastbootClient(
         val limit = resolveChunkLimit(maxChunkSize)
         connection.prepareTransfer()
         return withTransportDiagnostics(onInfo) {
-            if (source.size > limit) {
-                flashSplit(partition, source, limit, onInfo, onProgress)
-            } else {
-                download(
-                    source.size,
-                    { offset, dest, destOffset, length ->
-                        try {
-                            source.read(offset, dest, destOffset, length)
-                        } catch (e: IOException) {
-                            throw FastbootException.Io("Failed to read image data at $offset: ${e.message}", e)
-                        }
-                    },
-                    onProgress,
-                )
-                connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
-            }
+            flashSource(partition, source, limit, onInfo, onProgress)
         }
     }
 
@@ -360,29 +360,128 @@ class FastbootClient(
         return total
     }
 
-    /** Per-piece limit: the caller's override if given, else the device's max-download-size; always capped at [MAX_CHUNK_SIZE]. */
-    private suspend fun resolveChunkLimit(override: Long?): Long {
+    /**
+     * Per-piece limit: the caller's override if given, else the device's max-download-size.
+     * A null result matches AOSP fastboot: without a reported limit the image is sent as-is.
+     */
+    private suspend fun resolveChunkLimit(override: Long?): Long? {
         if (override != null) {
             if (override <= 0) throw FastbootException.BadArgument("maxChunkSize must be greater than 0")
             return minOf(override, MAX_CHUNK_SIZE)
         }
-        return minOf(getMaxDownloadSize() ?: DEFAULT_CHUNK_SIZE, MAX_CHUNK_SIZE)
+        return getMaxDownloadSize()?.let { minOf(it, MAX_CHUNK_SIZE) }
     }
 
-    private fun seekableSource(
+    private fun seekableSourceOrNull(
         channel: FileChannel,
         size: Long,
-    ): RandomAccessSource {
+    ): RandomAccessSource? {
         try {
             FileChannelSource.requireSeekable(channel)
         } catch (e: IOException) {
-            throw FastbootException.BadArgument(
-                "This image is larger than the device's download limit and has to be flashed in pieces, " +
-                    "but the file is not seekable (${e.message}). Copy it to local storage and try again.",
-            )
+            return null
         }
         return FileChannelSource(channel, size)
     }
+
+    private suspend fun flashSource(
+        partition: String,
+        source: RandomAccessSource,
+        limit: Long?,
+        onInfo: ((String) -> Unit)?,
+        onProgress: ((Progress) -> Unit)?,
+    ): FastbootResult {
+        val split = limit != null && source.size > limit
+        val prepared = prepareFlashSource(partition, source, limit, onInfo)
+        if (split) {
+            return flashSplit(partition, prepared, limit, onInfo, onProgress)
+        }
+
+        download(
+            prepared.size,
+            { offset, dest, destOffset, length ->
+                try {
+                    prepared.read(offset, dest, destOffset, length)
+                } catch (e: IOException) {
+                    throw FastbootException.Io("Failed to read image data at $offset: ${e.message}", e)
+                }
+            },
+            onProgress,
+        )
+        return connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
+    }
+
+    /**
+     * Applies the AOSP pre-download policies:
+     * - logical partitions are resized to the expanded image size;
+     * - raw non-logical images may have their AVB footer moved to the partition end.
+     */
+    private suspend fun prepareFlashSource(
+        partition: String,
+        source: RandomAccessSource,
+        limit: Long?,
+        onInfo: ((String) -> Unit)?,
+    ): RandomAccessSource {
+        val header =
+            try {
+                withContext(Dispatchers.IO) { ImageAnalyzer.readSparseHeader(source) }
+            } catch (e: SparseFormatException) {
+                throw FastbootException.BadArgument("Invalid sparse image: ${e.message}")
+            } catch (e: IOException) {
+                throw FastbootException.Io("Failed to read image: ${e.message}", e)
+            }
+        val expandedImageSize =
+            header?.let {
+                val blockSize = it.blockSize.toLong()
+                if (it.totalBlocks > Long.MAX_VALUE / blockSize) {
+                    throw FastbootException.BadArgument("Sparse image size overflows a 64-bit size")
+                }
+                it.totalBlocks * blockSize
+            } ?: source.size
+
+        if (isLogicalPartition(partition)) {
+            if (expandedImageSize > 0) {
+                onInfo?.invoke("Resizing logical partition '$partition' to $expandedImageSize bytes")
+                resizeLogicalPartition(partition, expandedImageSize)
+            }
+            return source
+        }
+
+        if (header == null &&
+            (limit == null || source.size <= limit) &&
+            source.size >= AvbFooterRelocatedSource.FOOTER_SIZE
+        ) {
+            val partitionSize = getPartitionSize(partition)
+            if (partitionSize != null && partitionSize > source.size) {
+                val relocated =
+                    withContext(Dispatchers.IO) {
+                        AvbFooterRelocatedSource.create(source, partitionSize)
+                    }
+                if (relocated != null) {
+                    onInfo?.invoke(
+                        "Relocating AVB footer to partition end " +
+                            "(${source.size} -> $partitionSize bytes)",
+                    )
+                    return relocated
+                }
+            }
+        }
+        return source
+    }
+
+    private suspend fun isLogicalPartition(partition: String): Boolean =
+        try {
+            getVar("is-logical:$partition").trim() == "yes"
+        } catch (_: FastbootException.DeviceFail) {
+            false
+        }
+
+    private suspend fun getPartitionSize(partition: String): Long? =
+        try {
+            parseDeviceSize(getVar("partition-size:$partition"))
+        } catch (_: FastbootException.DeviceFail) {
+            null
+        }
 
     /**
      * Converts/resplits [src] into sparse pieces of at most [limit] bytes and flashes them in order.
@@ -693,6 +792,44 @@ class FastbootClient(
         onProgress: ((Progress) -> Unit)? = null,
     ) {
         connection.executeUpload(Commands.fetch(partition, offset, size), sink, onProgress = onProgress)
+    }
+
+    /**
+     * Fetches a whole partition the way AOSP fastboot does: query `max-fetch-size` and
+     * `partition-size`, then issue `fetch:<part>:<offset>:<size>` commands until complete.
+     */
+    suspend fun fetchPartition(
+        partition: String,
+        sink: (data: ByteArray, length: Int) -> Unit,
+        onProgress: ((Progress) -> Unit)? = null,
+    ): Long {
+        val maxFetchSize =
+            getMaxFetchSize()
+                ?: throw FastbootException.DeviceFail(
+                    "Device did not report max-fetch-size; fetch is not supported",
+                )
+        val partitionSize =
+            getPartitionSize(partition)
+                ?: throw FastbootException.DeviceFail("Invalid partition size for partition '$partition'")
+        if (partitionSize <= 0) {
+            throw FastbootException.DeviceFail("Invalid partition size for partition '$partition'")
+        }
+
+        var offset = 0L
+        while (offset < partitionSize) {
+            val chunkSize = minOf(maxFetchSize, partitionSize - offset)
+            fetch(
+                partition = partition,
+                sink = sink,
+                offset = offset,
+                size = chunkSize,
+                onProgress = { progress ->
+                    onProgress?.invoke(Progress(offset + progress.current, partitionSize))
+                },
+            )
+            offset += chunkSize
+        }
+        return partitionSize
     }
 
     // Erase

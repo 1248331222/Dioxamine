@@ -205,6 +205,15 @@ class TcpFastbootTransport(
         }
     }
 
+    override fun setReadTimeout(timeoutMs: Int) {
+        if (closed.get() || socket.isClosed) return
+        try {
+            socket.soTimeout = timeoutMs.coerceAtLeast(0)
+        } catch (e: Exception) {
+            throw FastbootException.Io("Failed to set TCP read timeout: ${e.message}", e)
+        }
+    }
+
     override fun waitForDisconnect() {
         if (closed.get() || socket.isClosed) return
         synchronized(readLock) {

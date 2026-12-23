@@ -176,6 +176,85 @@ class SplitFlashTests {
         assertContentEquals(expectedPartition(img, dev.partition.size), dev.partition)
     }
 
+    @Test
+    fun testLogicalPartitionIsResizedOnceBeforeDownloadAndFlash() {
+        val img = image(blocks = 16, seed = 31)
+        val dev = FakeBootloader(0x100000, "0x100000", partitionSize = 1 shl 20, logical = true)
+        runBlocking { client(dev).flash("system", img) }
+
+        assertEquals(listOf("resize-logical-partition:system:${img.size}"), dev.resizeCommands)
+        val isLogicalIndex = dev.commands.indexOf("getvar:is-logical:system")
+        val resizeIndex = dev.commands.indexOf("resize-logical-partition:system:${img.size}")
+        val downloadIndex = dev.commands.indexOfFirst { it.startsWith("download:") }
+        val flashIndex = dev.commands.indexOf("flash:system")
+        assertTrue(isLogicalIndex >= 0 && resizeIndex > isLogicalIndex)
+        assertTrue(downloadIndex > resizeIndex && flashIndex > downloadIndex)
+    }
+
+    @Test
+    fun testNonLogicalPartitionIsNotResized() {
+        val img = image(blocks = 16, seed = 32)
+        val dev = FakeBootloader(0x100000, "0x100000", partitionSize = 1 shl 20, logical = false)
+        runBlocking { client(dev).flash("boot", img) }
+        assertTrue(dev.resizeCommands.isEmpty())
+    }
+
+    @Test
+    fun testAvbFooterIsRelocatedToPartitionEnd() {
+        val img = ByteArray(1024) { (it * 7).toByte() }
+        "AVBf".toByteArray(Charsets.US_ASCII).copyInto(img, img.size - 64)
+        val partitionSize = 8192
+        val dev = FakeBootloader(0x100000, "0x100000", partitionSize = partitionSize)
+        runBlocking { client(dev).flash("boot", img) }
+
+        assertEquals(listOf(partitionSize.toLong()), dev.downloadSizes)
+        val expected = ByteArray(partitionSize)
+        img.copyInto(expected)
+        img.copyInto(expected, expected.size - 64, img.size - 64)
+        assertContentEquals(expected, dev.partition)
+    }
+
+    @Test
+    fun testFetchPartitionUsesMaxFetchSizeChunks() {
+        val dev =
+            FakeBootloader(
+                maxDownload = Long.MAX_VALUE,
+                maxDownloadReply = "0xffffffff",
+                partitionSize = 0x3000,
+                maxFetchSize = 0x1000,
+            )
+        for (i in dev.partition.indices) dev.partition[i] = (i % 251).toByte()
+
+        val out = ByteArrayOutputStream()
+        val progress = ArrayList<Pair<Long, Long>>()
+        val fetched =
+            runBlocking {
+                client(dev).fetchPartition(
+                    partition = "system",
+                    sink = { data, length -> out.write(data, 0, length) },
+                    onProgress = { progress += it.current to it.total },
+                )
+            }
+
+        assertEquals(0x3000L, fetched)
+        assertEquals(
+            listOf(0L to 0x1000L, 0x1000L to 0x1000L, 0x2000L to 0x1000L),
+            dev.fetchRanges,
+        )
+        assertContentEquals(dev.partition, out.toByteArray())
+        assertEquals(0x3000L, progress.last().first)
+        assertEquals(0x3000L, progress.last().second)
+    }
+
+    @Test
+    fun testFetchPartitionRejectsDeviceWithoutMaxFetchSize() {
+        val dev = FakeBootloader(Long.MAX_VALUE, "0xffffffff", partitionSize = 0x1000)
+        assertFailsWith<FastbootException.DeviceFail> {
+            runBlocking { client(dev).fetchPartition("system", sink = { _, _ -> }) }
+        }
+        assertTrue(dev.fetchRanges.isEmpty())
+    }
+
     // ---- images that must NOT be converted -------------------------------------------------
 
     @Test
@@ -198,10 +277,11 @@ class SplitFlashTests {
     }
 
     @Test
-    fun testMissingMaxDownloadSizeFallsBackToDefaultAndSmallImagesStillGoRaw() {
+    fun testMissingMaxDownloadSizeSendsRawImageWithoutSplit() {
         val img = image(blocks = 50, seed = 10)
         val dev = FakeBootloader(Long.MAX_VALUE, maxDownloadReply = null, partitionSize = 1 shl 20)
         runBlocking { client(dev).flash("boot", img) }
+        assertEquals(listOf(img.size.toLong()), dev.downloadSizes)
         assertEquals(listOf(false), dev.stagedWasSparse)
         assertContentEquals(expectedPartition(img, dev.partition.size), dev.partition)
     }

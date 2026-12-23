@@ -71,6 +71,24 @@ class VbmetaPatcherTest {
     }
 
     @Test
+    fun `preserves existing vbmeta flag bits`() {
+        val dir = tempDir()
+        val source = File(dir, "vbmeta.img")
+        writeVbmeta(source, flags = 0x00000005)
+
+        val plan =
+            VbmetaPatcher.planPatch(
+                source = source,
+                disableVerity = false,
+                disableVerification = true,
+            )
+        val apply = plan as VbmetaPatcher.PatchPlan.Apply
+        val patched = ByteArray(4)
+        apply.patches.single().bytes.copyInto(patched)
+        assertEquals(0x00000007, ByteBuffer.wrap(patched).order(ByteOrder.BIG_ENDIAN).int)
+    }
+
+    @Test
     fun `patches embedded vbmeta in boot image via AVB footer`() {
         val dir = tempDir()
         val source = File(dir, "boot.img")
@@ -149,7 +167,9 @@ class VbmetaPatcherTest {
     fun `verity flags apply to vbmeta partitions and boot fallback only`() {
         assertTrue(VbmetaPatcher.isVbmetaPartition("vbmeta"))
         assertTrue(VbmetaPatcher.isVbmetaPartition("vbmeta_a"))
-        assertTrue(VbmetaPatcher.isVbmetaPartition("vbmeta_system"))
+        assertTrue(VbmetaPatcher.isVbmetaPartition("guest_vbmeta_b"))
+        assertFalse(VbmetaPatcher.isVbmetaPartition("vbmeta_system"))
+        assertFalse(VbmetaPatcher.isVbmetaPartition("my_vbmeta_backup"))
         assertFalse(VbmetaPatcher.isVbmetaPartition("system"))
         assertTrue(VbmetaPatcher.isBootPartition("boot"))
         assertTrue(VbmetaPatcher.isBootPartition("boot_b"))

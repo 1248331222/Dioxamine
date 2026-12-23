@@ -128,9 +128,10 @@ fun SelfWirelessPairingDialog(
                                     host = null,
                                     port = null,
                                     autoConnect = true,
-                                    // Pairing stays in this dialog, so the user can watch the
-                                    // system prompt without a notification service in the way.
-                                    attachService = false,
+                                    // The pairing code is entered from the notification so the
+                                    // user can keep the system "pair with code" dialog open in
+                                    // Developer options; the service posts that notification.
+                                    attachService = true,
                                 )
                             }.onFailure { e ->
                                 startRequested = false

@@ -78,6 +78,10 @@ class FastbootClientTest {
             val transport = MockTransport()
             transport.expectWrite("getvar:max-download-size")
             transport.enqueueRead("OKAY0x10000000")
+            transport.expectWrite("getvar:is-logical:boot")
+            transport.enqueueRead("OKAYno")
+            transport.expectWrite("getvar:partition-size:boot")
+            transport.enqueueRead("OKAY0x100000")
             // download phase: command → DATA ack → (image bytes are written) → OKAY
             transport.expectWrite("download:00000040") // 64 = 0x40
             transport.enqueueRead("DATA00000040")
@@ -95,12 +99,14 @@ class FastbootClientTest {
             // Verify the wire traffic: [getvar:max-download-size] [download cmd] [image data] [flash cmd]
             val chunks = transport.writtenChunks
             assertEquals("getvar:max-download-size", chunks[0].toString(Charsets.UTF_8))
-            // Second chunk = download command
-            assertEquals("download:00000040", chunks[1].toString(Charsets.UTF_8))
+            assertEquals("getvar:is-logical:boot", chunks[1].toString(Charsets.UTF_8))
+            assertEquals("getvar:partition-size:boot", chunks[2].toString(Charsets.UTF_8))
+            // Fourth chunk = download command
+            assertEquals("download:00000040", chunks[3].toString(Charsets.UTF_8))
             // Last chunk = flash command
             assertEquals("flash:boot", chunks.last().toString(Charsets.UTF_8))
             // Middle chunk(s) = image data
-            val dataChunks = chunks.subList(2, chunks.size - 1)
+            val dataChunks = chunks.subList(4, chunks.size - 1)
             val sentData = dataChunks.fold(byteArrayOf()) { acc, b -> acc + b }
             assertTrue(image.contentEquals(sentData))
         }

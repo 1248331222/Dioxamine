@@ -421,11 +421,13 @@ Before flashing the host reads the image:
 2. `ANDR` (`ANDROID!`) means a boot-type image; if the last 64 bytes are an
    `AVBf` footer, the footer's `vbmeta_offset` locates an embedded vbmeta header.
 3. The flags field (32-bit big-endian at structure offset 120, low byte at
-   offset 123; bit0 = disable-verity, bit1 = disable-verification) is modified
-   in a temporary copy under the app cache directory; the source file is never
-   modified.
-4. The temporary copy is flashed, then removed when the plugin session ends.
+   offset 123; bit0 = disable-verity, bit1 = disable-verification) is ORed
+   during transfer; the source file and unrelated flag bits are left unchanged.
+4. No full temporary image copy is created for the patch.
 
+Only partition names ending in `vbmeta`, `vbmeta_a`, or `vbmeta_b` are rewritten,
+matching AOSP's `EndsWith` rule; `vbmeta_system` is not matched. Requested flag
+bits are ORed into the low byte while all other existing flags are preserved.
 Non-vbmeta images are flashed unchanged with a warning in `stderr`/`warnings`.
 
 ### Example
@@ -496,7 +498,9 @@ This build does **not** repack boot images. Passing any non-empty `base`,
 - `fastboot.stageFile(path, onProgress)` — stage from a host path.
 - `fastboot.fetch(partition, destPath?, onProgress)` — fetch a partition into a
   host file (omitted path → app cache temp file, path returned); large data never
-  passes through JavaScript.
+  passes through JavaScript. The host follows AOSP: it reads `max-fetch-size`
+  and `partition-size`, then loops `fetch:<partition>:<offset>:<size>` chunks.
+  A device without `max-fetch-size` reports fetch as unsupported.
 - `dioxamine.getHostCapabilities()` — async JSON describing what the host really
   supports:
 

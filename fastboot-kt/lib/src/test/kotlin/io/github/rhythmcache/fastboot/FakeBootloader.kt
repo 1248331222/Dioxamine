@@ -18,15 +18,23 @@ class FakeBootloader(
     /** What `getvar:max-download-size` answers after OKAY (e.g. "0x100000", "1048576"); null makes it FAIL. */
     private val maxDownloadReply: String?,
     partitionSize: Int,
+    private val logical: Boolean = false,
+    private val partitionSizeReply: String? = "0x${partitionSize.toString(16)}",
+    private val maxFetchSize: Long? = null,
 ) : FastbootTransport {
     val partition = ByteArray(partitionSize) { SENTINEL }
     val commands = ArrayList<String>()
     val downloadSizes = ArrayList<Long>()
     val stagedWasSparse = ArrayList<Boolean>()
+    val resizeCommands = ArrayList<String>()
+    val fetchRanges = ArrayList<Pair<Long, Long>>()
 
     private val replies = ArrayDeque<ByteArray>()
     private var receiving = 0L
     private val staged = ByteArrayOutputStream()
+    private var pendingData: ByteArray? = null
+    private var dataStream: ByteArray? = null
+    private var dataStreamOffset = 0
 
     override fun write(
         buffer: ByteArray,
@@ -45,6 +53,16 @@ class FakeBootloader(
         when {
             cmd == "getvar:max-download-size" ->
                 if (maxDownloadReply != null) reply("OKAY$maxDownloadReply") else reply("FAILunknown variable")
+            cmd == "getvar:max-fetch-size" ->
+                if (maxFetchSize != null) reply("OKAY0x%x".format(maxFetchSize)) else reply("FAILunknown variable")
+            cmd.startsWith("getvar:is-logical:") ->
+                reply(if (logical) "OKAYyes" else "OKAYno")
+            cmd.startsWith("getvar:partition-size:") ->
+                if (partitionSizeReply != null) reply("OKAY$partitionSizeReply") else reply("FAILunknown variable")
+            cmd.startsWith("resize-logical-partition:") -> {
+                resizeCommands += cmd
+                reply("OKAY")
+            }
             cmd.startsWith("download:") -> {
                 val n = cmd.substring("download:".length).toLong(16)
                 downloadSizes += n
@@ -60,6 +78,18 @@ class FakeBootloader(
                 applyStaged()
                 reply("OKAY")
             }
+            cmd.startsWith("fetch:") -> {
+                val parts = cmd.split(':')
+                val offset = parseHex(parts.getOrNull(2)) ?: 0L
+                val size = parseHex(parts.getOrNull(3)) ?: (partition.size - offset)
+                if (offset < 0 || size <= 0 || offset + size > partition.size) {
+                    reply("FAILinvalid fetch range")
+                } else {
+                    fetchRanges += offset to size
+                    reply("DATA%08x".format(size))
+                    pendingData = partition.copyOfRange(offset.toInt(), (offset + size).toInt())
+                }
+            }
             else -> reply("FAILunknown command")
         }
     }
@@ -69,6 +99,25 @@ class FakeBootloader(
         offset: Int,
         length: Int,
     ): Int {
+        if (pendingData != null) {
+            val r = replies.removeFirstOrNull() ?: throw IOException("fake bootloader has no reply queued")
+            dataStream = pendingData
+            pendingData = null
+            dataStreamOffset = 0
+            System.arraycopy(r, 0, buffer, offset, r.size)
+            return r.size
+        }
+        val stream = dataStream
+        if (stream != null) {
+            val n = minOf(length, stream.size - dataStreamOffset)
+            System.arraycopy(stream, dataStreamOffset, buffer, offset, n)
+            dataStreamOffset += n
+            if (dataStreamOffset == stream.size) {
+                dataStream = null
+                reply("OKAY")
+            }
+            return n
+        }
         val r = replies.removeFirstOrNull() ?: throw IOException("fake bootloader has no reply queued")
         System.arraycopy(r, 0, buffer, offset, r.size)
         return r.size
@@ -124,6 +173,9 @@ class FakeBootloader(
         b: ByteArray,
         o: Int,
     ) = le16(b, o).toLong() or (le16(b, o + 2).toLong() shl 16)
+
+    private fun parseHex(value: String?): Long? =
+        value?.removePrefix("0x")?.removePrefix("0X")?.toLongOrNull(16)
 
     companion object {
         const val SENTINEL: Byte = 0x5A

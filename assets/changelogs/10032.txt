@@ -1,0 +1,13 @@
+v0.0.32
+
+- Fastboot 刷写逻辑与 AOSP 对齐：
+  - 设备未报告 max-download-size 时不再回退 256 MiB，按 AOSP 直接发送原镜像；只有报告了限制且镜像超过限制时才分片。
+  - 逻辑分区在下载前按展开后的 image_size 发送一次 resize-logical-partition。
+  - raw 镜像末尾为 AVBf 时，按 AOSP 把 AVB footer 搬到分区末尾（新增 AvbFooterRelocatedSource）。
+  - fetch 先读取 max-fetch-size 与 partition-size，再循环 fetch:<partition>:<offset>:<size> 分块拉取；设备未报告 max-fetch-size 时明确返回不支持。
+  - vbmeta 分区名按 AOSP 的 EndsWith 规则匹配（vbmeta / vbmeta_a / vbmeta_b，vbmeta_system 不匹配），flags 仅对低字节按位 OR，保留其它位。
+  - Fastboot over TCP 增加读超时。
+- 修复「无线调试自配对」通知栏输入配对码不出现的问题（自动启动配对通知服务，恢复通知栏输入配对码/端口）。
+- 修复 ARM64 构建脚本 fetch-aapt2-arm64.sh：下载文件名含冒号、解包文档软链接失败的问题。
+- 更新插件文档与 Fastboot API 文档，反映上述 AOSP 对齐行为。
+- 版本号 0.0.32/10032；固定 release 签名不变，v0.0.31 可直接覆盖升级。

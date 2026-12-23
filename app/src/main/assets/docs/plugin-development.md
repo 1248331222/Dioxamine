@@ -1002,10 +1002,12 @@ if (result.exitCode !== 0) console.error(result.stderr);
    bit1=disable-verification。
 4. v0.0.16 起只在发送过程中替换这几个字节，不再把整份镜像复制到缓存目录，
    也不修改源文件。
-5. v0.0.16 起作用范围与 AOSP 对齐：只有分区名包含 `vbmeta`（如 `vbmeta`、
-   `vbmeta_a`、`vbmeta_system`）才改写；设备没有 vbmeta 分区时，才回退改写
+5. 起作用范围严格按 AOSP 的 `EndsWith` 规则：只有分区名以 `vbmeta`、`vbmeta_a`、
+   `vbmeta_b` 结尾才改写（例如 `vbmeta`、`vbmeta_a`、`guest_vbmeta_b`）；
+   `vbmeta_system` 不匹配。设备没有 vbmeta 分区时，才回退改写
    `boot`/`boot_a`/`boot_b` 的内嵌 vbmeta。其它分区带这两个参数会忽略并按原文件
    刷写，并通过 `warnings`/`stderr` 说明未改写。
+6. 改写 flags 时只对低字节按位 OR，保留镜像中已有的其它 flags 位。
 
 ### 10.3 参数化 flashFile / bootFile
 
@@ -1059,7 +1061,9 @@ if (result.exitCode !== 0) console.error(result.stderr);
 - `fastboot.stageFile(path, onProgress)` → `{ success, bytesTransferred }`，不经过 Base64。
 - `fastboot.fetch(partition, destPath?, onProgress)` →
   `{ success, path, bytes }`；省略 `destPath` 时写到 App 缓存并返回路径；
-  写共享存储需 `storage` 与系统授权。
+  写共享存储需 `storage` 与系统授权。读取按 AOSP 规则先查询 `max-fetch-size` 和
+  `partition-size`，再循环发送 `fetch:<partition>:<offset>:<size>` 直到完成；
+  设备未报告 `max-fetch-size` 时明确返回不支持。
 
 ### 10.6 设备连接管理
 
@@ -1831,8 +1835,13 @@ Fastboot 大文件（v0.0.16）：
 
 - USB 写入按 16 KiB 起步、成功后放大到 64/256 KiB，失败时减半回退，接近 AOSP fastboot；1 GB 级镜像不再按 512 字节包发送。
 - 刷写/擦除等待设备写盘使用长超时；`fastboot.cancel()` 可中断等待（连接需要重连）。
+- 设备未报告 `max-download-size` 时不使用 256 MiB 回退，按 AOSP 直接发送原镜像；
+  报告了限制且镜像超过限制时才分片。
 - 超过 `max-download-size` 的 raw 镜像按片扫描、发送，后台预扫描下一片；抽样发现重复块很少时
   跳过压缩扫描直接按 RAW 分片发送。进度以展开后的镜像字节计。
+- 逻辑分区在下载前按展开后的 `image_size` 发送一次 `resize-logical-partition`。
+- raw 非逻辑分区若末尾 64 字节是 `AVBf` 且分区大于镜像，会按 AOSP 把 footer 搬到分区末尾，
+  下载大小改为分区大小；sparse、逻辑分区和需要分片的镜像跳过该处理。
 - `--disable-verity` / `--disable-verification` 仅作用于 vbmeta 类分区（无 vbmeta 分区时的
   `boot` 回退），不再复制整份镜像。
 

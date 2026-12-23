@@ -156,22 +156,20 @@ class FastbootViewModel : ViewModel() {
             runCatching { client.getMaxDownloadSize() }.getOrNull()
         }
         currentCoroutineContext().ensureActive()
-        val limit = reported ?: FastbootClient.DEFAULT_CHUNK_SIZE
         val newSession = FastbootSession(deviceId, client)
         session = newSession
         if (pendingConnectDeviceId == deviceId) {
             pendingConnectDeviceId = null
         }
-        maxDownloadSize = limit
+        maxDownloadSize = reported
         devices[deviceId]?.let { dev ->
-            devices[deviceId] = dev.copy(maxDownloadSize = limit)
+            devices[deviceId] = dev.copy(maxDownloadSize = reported)
         }
         log(LogLevel.SYSTEM, "Connected to $connectionLabel")
-        val limitMb = limit / (1024 * 1024)
         if (reported != null) {
-            log(LogLevel.INFO, "Max download size: ${limitMb} MB ($limit bytes)")
+            log(LogLevel.INFO, "Max download size: ${reported / (1024 * 1024)} MB ($reported bytes)")
         } else {
-            log(LogLevel.INFO, "Device did not report max download size; using fallback ${limitMb} MB")
+            log(LogLevel.INFO, "Device did not report max download size; sending raw images as-is (AOSP behavior)")
         }
     }
 
@@ -396,14 +394,13 @@ class FastbootViewModel : ViewModel() {
         commandLabel = "flash $partition ($displayName, $size bytes)",
         opLabel = "Flashing $partition",
     ) { client, onInfo, onProgress ->
-        val limit = maxDownloadSize ?: FastbootClient.DEFAULT_CHUNK_SIZE
         client.flash(
             partition = partition,
             fd = fd,
             size = size,
             onInfo = onInfo,
             onProgress = onProgress,
-            maxChunkSize = limit,
+            maxChunkSize = maxDownloadSize,
         ); null
     }
 
@@ -436,7 +433,7 @@ class FastbootViewModel : ViewModel() {
 ) { client, _, onProgress ->
     context.contentResolver.openFileDescriptor(destUri, "w")?.use { pfd ->
         FileOutputStream(pfd.fileDescriptor).use { out ->
-            client.fetch(
+            client.fetchPartition(
                 partition = partition,
                 sink = { data, length -> out.write(data, 0, length) },
                 onProgress = onProgress,

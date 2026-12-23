@@ -18,7 +18,6 @@ object VbmetaPatcher {
 
     private const val VBMETA_HEADER_SIZE = 256
     private const val VBMETA_FLAGS_OFFSET = 120
-    private const val VBMETA_FLAGS_BYTE_OFFSET = VBMETA_FLAGS_OFFSET + 3
 
     private const val AVB_FOOTER_MAGIC = "AVBf"
     private const val AVB_FOOTER_SIZE = 64
@@ -54,14 +53,15 @@ object VbmetaPatcher {
         ) : PatchPlan()
     }
 
-    /** AOSP applies the verity flags only when flashing a vbmeta partition. */
-    fun isVbmetaPartition(partition: String): Boolean = partition.contains("vbmeta", ignoreCase = true)
+    /** AOSP applies the verity flags only to these vbmeta partition names. */
+    fun isVbmetaPartition(partition: String): Boolean =
+        partition.endsWith("vbmeta") ||
+            partition.endsWith("vbmeta_a") ||
+            partition.endsWith("vbmeta_b")
 
     /** AOSP additionally patches boot's embedded vbmeta only when the device has no vbmeta partition. */
-    fun isBootPartition(partition: String): Boolean {
-        val name = partition.trim().lowercase()
-        return name == "boot" || name == "boot_a" || name == "boot_b"
-    }
+    fun isBootPartition(partition: String): Boolean =
+        partition == "boot" || partition == "boot_a" || partition == "boot_b"
 
     /**
      * Locates the vbmeta flags and returns the exact bytes to substitute during
@@ -97,9 +97,9 @@ object VbmetaPatcher {
         val mask =
             (if (disableVerity) FLAG_DISABLE_VERITY else 0) or
                 (if (disableVerification) FLAG_DISABLE_VERIFICATION else 0)
-        val patched = ByteArray(4)
-        // Standard images have a zero upper 24 bits; mask and set the low byte in place.
-        patched[3] = ((current[3].toInt() and 0xFC) or mask).toByte()
+        val patched = current.copyOf()
+        // AOSP only ORs the requested bits into the low byte and preserves all other flags.
+        patched[3] = ((patched[3].toInt() and 0xFF) or mask).toByte()
         if (patched.contentEquals(current)) {
             return PatchPlan.Unchanged("Requested verity flags are already set")
         }

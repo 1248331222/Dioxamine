@@ -40,13 +40,18 @@ download() {
     fi
     local name
     name="$(basename "$file")"
+    local localname
+    localname="${name//:/_}"
     echo "  $pkg -> $name"
-    curl -fsSL --retry 3 -o "$name" "$REPO_URL/$file"
-    ar x "$name"
+    curl -fsSL --retry 3 -o "$localname" "$REPO_URL/$file"
+    ar x "$localname"
     local data
     data="$(ls data.tar.* 2>/dev/null | head -n 1)"
-    tar xf "$data"
-    rm -f data.tar.* control.tar.* debian-binary "$name"
+    tar xf "$data" \
+        --exclude='./data/data/com.termux/files/usr/share/doc/*' \
+        --exclude='./data/data/com.termux/files/usr/share/man/*' \
+        --exclude='./data/data/com.termux/files/usr/share/LICENSES/*'
+    rm -f data.tar.* control.tar.* debian-binary "$localname"
 }
 
 for pkg in aapt2 abseil-cpp fmt libc++ libexpat libpng libprotobuf libzopfli zlib; do
