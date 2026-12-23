@@ -1,0 +1,10 @@
+v0.0.33
+
+- 性能：
+  - 新增 arm64 原生 liblzma（XZ）解压，payload 解压完整链路约 1.5x（103 MB/s vs 纯 Java 67.7 MB/s）；其他 ABI 或加载失败自动回退纯 Java，功能一致。
+  - super 打包 raw 模式改为写入时流式计算 SHA-256，不再写完再整读一遍；数据校验复用缓冲，去掉每块的临时数组分配。
+  - payload 解压收尾的分区 SHA-256 校验改为最多 4 线程并行。
+  - scrcpy 投屏复用真机已有的 scrcpy-server.jar（大小一致不再重复推送），固定等待 300ms→120ms。
+  - CI：单元测试与打包合并为一次 Gradle 调用并启用构建缓存；移除无效的 NDK 缓存步骤。CI 总时长由 7m39s 降至中位 5m03s（debug 任务 2.28x，release 任务 1.55x）。
+- 兼容：Fastboot 协议未改动；固定 release 签名不变，v0.0.32 可直接覆盖升级。
+- 版本号 0.0.33/10033。
