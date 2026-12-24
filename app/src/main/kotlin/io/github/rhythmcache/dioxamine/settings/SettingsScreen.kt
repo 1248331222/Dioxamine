@@ -62,6 +62,8 @@ import io.github.rhythmcache.dioxamine.core.AppLogger
 import io.github.rhythmcache.dioxamine.core.AppReleaseInfo
 import io.github.rhythmcache.dioxamine.core.AppTheme
 import io.github.rhythmcache.dioxamine.core.DioxForegroundService
+import io.github.rhythmcache.dioxamine.dsh.DshBridgeService
+import io.github.rhythmcache.dioxamine.plugin.PluginStorage
 import io.github.rhythmcache.dioxamine.core.DeviceInfoCollector
 import io.github.rhythmcache.dioxamine.core.UpdateChecker
 import io.github.rhythmcache.dioxamine.plugin.PermissionPolicy
@@ -117,6 +119,16 @@ fun SettingsScreen(vm: AdbViewModel) {
     var keepAlive by remember {
         mutableStateOf(prefs.getBoolean("keep_alive_enabled", false))
     }
+    var dshBridgeEnabled by remember {
+        mutableStateOf(prefs.getBoolean(DshBridgeService.KEY_ENABLED, false))
+    }
+    var dshIdleMinutes by remember {
+        mutableStateOf(prefs.getInt(DshBridgeService.KEY_IDLE_MINUTES, 0))
+    }
+    var dshBridgePort by remember {
+        mutableStateOf(prefs.getInt(DshBridgeService.KEY_PORT, 0))
+    }
+    var dshIdleExpanded by remember { mutableStateOf(false) }
     var detectLocalhost by remember {
         mutableStateOf(prefs.getBoolean("adb_detect_localhost", true))
     }
@@ -132,6 +144,12 @@ fun SettingsScreen(vm: AdbViewModel) {
                 detectLocalhost = p.getBoolean("adb_detect_localhost", true)
             } else if (key == "adb_autoconnect_localhost") {
                 autoConnectLocalhost = p.getBoolean("adb_autoconnect_localhost", false)
+            } else if (key == DshBridgeService.KEY_ENABLED) {
+                dshBridgeEnabled = p.getBoolean(DshBridgeService.KEY_ENABLED, false)
+            } else if (key == DshBridgeService.KEY_IDLE_MINUTES) {
+                dshIdleMinutes = p.getInt(DshBridgeService.KEY_IDLE_MINUTES, 0)
+            } else if (key == DshBridgeService.KEY_PORT) {
+                dshBridgePort = p.getInt(DshBridgeService.KEY_PORT, 0)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -220,6 +238,40 @@ fun SettingsScreen(vm: AdbViewModel) {
         } else {
             AppLogger.w("SettingsScreen", "Notification permission denied")
             Toast.makeText(context, context.getString(R.string.settings_notif_perm_denied_warning), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val dshNotificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            dshBridgeEnabled = true
+            prefs.edit().putBoolean(DshBridgeService.KEY_ENABLED, true).apply()
+            DshBridgeService.start(context)
+        } else {
+            dshBridgeEnabled = false
+            prefs.edit().putBoolean(DshBridgeService.KEY_ENABLED, false).apply()
+            Toast.makeText(context, context.getString(R.string.settings_dsh_need_notification), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val onToggleDshBridge = { enable: Boolean ->
+        if (!enable) {
+            dshBridgeEnabled = false
+            prefs.edit().putBoolean(DshBridgeService.KEY_ENABLED, false).apply()
+            DshBridgeService.stop(context)
+        } else if (!PluginStorage.hasFullAccess(context)) {
+            dshBridgeEnabled = false
+            Toast.makeText(context, context.getString(R.string.settings_dsh_need_storage), Toast.LENGTH_LONG).show()
+            PluginStorage.requestAccess(context)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            dshNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            dshBridgeEnabled = true
+            prefs.edit().putBoolean(DshBridgeService.KEY_ENABLED, true).apply()
+            DshBridgeService.start(context)
         }
     }
 
@@ -884,6 +936,80 @@ fun SettingsScreen(vm: AdbViewModel) {
                                     onToggleKeepAlive(checked)
                                 }
                             )
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                                Text(
+                                    stringResource(R.string.settings_dsh_title),
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    stringResource(R.string.settings_dsh_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (dshBridgeEnabled) {
+                                    Text(
+                                        if (dshBridgePort > 0) {
+                                            stringResource(R.string.settings_dsh_port, dshBridgePort)
+                                        } else {
+                                            stringResource(R.string.settings_dsh_port_pending)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = dshBridgeEnabled,
+                                onCheckedChange = { checked -> onToggleDshBridge(checked) }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(R.string.settings_dsh_idle_label),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Box {
+                                TextButton(onClick = { dshIdleExpanded = true }) {
+                                    Text(
+                                        if (dshIdleMinutes <= 0) stringResource(R.string.settings_dsh_idle_off)
+                                        else stringResource(R.string.settings_dsh_idle_minutes, dshIdleMinutes)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = dshIdleExpanded,
+                                    onDismissRequest = { dshIdleExpanded = false }
+                                ) {
+                                    listOf(0, 15, 30, 60).forEach { minutes ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    if (minutes <= 0) stringResource(R.string.settings_dsh_idle_off)
+                                                    else stringResource(R.string.settings_dsh_idle_minutes, minutes)
+                                                )
+                                            },
+                                            onClick = {
+                                                dshIdleMinutes = minutes
+                                                prefs.edit().putInt(DshBridgeService.KEY_IDLE_MINUTES, minutes).apply()
+                                                dshIdleExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
         }
 

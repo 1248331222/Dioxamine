@@ -23,6 +23,9 @@ import io.github.rhythmcache.dioxamine.adb.pairing.PairingPortCandidate
 import io.github.rhythmcache.dioxamine.adb.pairing.WirelessDiscoveryResult
 import io.github.rhythmcache.dioxamine.adb.pairing.WirelessStatusSnapshot
 import io.github.rhythmcache.dioxamine.core.DeviceConnection
+import io.github.rhythmcache.dioxamine.dsh.DioxException
+import io.github.rhythmcache.dioxamine.dsh.DioxFlashOptions
+import io.github.rhythmcache.dioxamine.dsh.DioxOps
 import io.github.rhythmcache.adb.AdbStream
 import io.github.rhythmcache.dioxamine.fastboot.FastbootArgvParser
 import io.github.rhythmcache.dioxamine.fastboot.FastbootDevice
@@ -118,7 +121,7 @@ class DioxaminePluginBridge(
     private val toastTimestamps = ArrayDeque<Long>()
     private val activeShellSessions = mutableMapOf<String, Pair<AdbInteractiveSession, Job>>()
     @Volatile private var fastbootCancelRequested = false
-    private val fastbootOperationMutex = Mutex()
+    private val fastbootOperationMutex = DioxOps.fastbootMutex
     private val fastbootProgressLock = Any()
     private var fastbootProgressOpId: String? = null
     private var fastbootProgressLastEmitMs = 0L
@@ -126,6 +129,18 @@ class DioxaminePluginBridge(
     @Volatile private var selfUpdateJob: Job? = null
     private val tempFilesCreated = mutableListOf<File>()
     private val archiveTasks = ConcurrentHashMap<String, ArchiveTaskReporter>()
+
+    private val dioxOps: DioxOps by lazy {
+        DioxOps(
+            context = context,
+            pathResolver = { path -> PluginStorage.resolve(context, path) },
+            adbClientProvider = getActiveClient,
+            adbDeviceProvider = getActiveDevice,
+            fastbootClientProvider = getActiveFastbootClient,
+            fastbootDeviceProvider = getActiveFastbootDevice,
+            controls = deviceControls,
+        )
+    }
 
     val tempFileBridge =
         TempFileBridge(
@@ -1431,14 +1446,9 @@ class DioxaminePluginBridge(
         scope.launch(Dispatchers.IO) {
             try {
                 if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                val file = PluginStorage.resolve(context, path)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("exists", file.exists())
-                        put("entry", if (file.exists()) fileEntryJson(file) else JsonNull)
-                    },
-                )
+                resolve(callbackId, dioxOps.stat(PluginStorage.resolve(context, path)))
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1545,30 +1555,9 @@ class DioxaminePluginBridge(
         scope.launch(Dispatchers.IO) {
             try {
                 if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                val file = PluginStorage.resolve(context, path)
-                if (!file.isFile) {
-                    reject(callbackId, "Not a file: ${file.absolutePath}")
-                    return@launch
-                }
-                val limit = maxBytes.coerceIn(1, 4 * 1024 * 1024)
-                val size = file.length()
-                FileInputStream(file).use { input ->
-                    val buffer = ByteArray(minOf(size, limit.toLong()).toInt())
-                    var total = 0
-                    while (total < buffer.size) {
-                        val read = input.read(buffer, total, buffer.size - total)
-                        if (read < 0) break
-                        total += read
-                    }
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("size", size)
-                            put("truncated", size > buffer.size)
-                            put("text", String(buffer, 0, total, Charsets.UTF_8))
-                        },
-                    )
-                }
+                resolve(callbackId, dioxOps.readText(PluginStorage.resolve(context, path), maxBytes))
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -2028,38 +2017,26 @@ class DioxaminePluginBridge(
                 val overwrite = options.optBoolean("overwrite", true)
                 val encodedId = Json.encodeToString(String.serializer(), callbackId)
                 var lastEmit = 0L
-                val stats =
-                    ArchiveSupport.extract(
-                        file = file,
-                        destDir = dest,
-                        options =
-                            ArchiveExtractOptions(
-                                entries = selected.takeIf { it.isNotEmpty() },
-                                overwrite = overwrite,
-                            ),
-                        onProgress = { progress ->
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit >= 200) {
-                                lastEmit = now
-                                val encodedName = Json.encodeToString(String.serializer(), progress.currentEntry)
-                                evaluateJs(
-                                    "window.__dioxamine_archive_progress($encodedId, " +
-                                        "${progress.filesDone}, ${progress.bytesOut}, $encodedName)",
-                                )
-                            }
-                        },
-                    )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("format", stats.format.id)
-                        put("destDir", stats.destDir)
-                        put("files", stats.files)
-                        put("directories", stats.directories)
-                        put("skipped", stats.skipped)
-                        put("bytes", stats.bytes)
+                val result = dioxOps.extract(
+                    file = file,
+                    destDir = dest,
+                    entries = selected.takeIf { it.isNotEmpty() },
+                    overwrite = overwrite,
+                    onProgress = { progress ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 200) {
+                            lastEmit = now
+                            val encodedName = Json.encodeToString(String.serializer(), progress.currentEntry)
+                            evaluateJs(
+                                "window.__dioxamine_archive_progress($encodedId, " +
+                                    "${progress.filesDone}, ${progress.bytesOut}, $encodedName)",
+                            )
+                        }
                     },
                 )
+                resolve(callbackId, result)
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -2076,42 +2053,9 @@ class DioxaminePluginBridge(
                     reject(callbackId, "Not a file: ${file.absolutePath}")
                     return@launch
                 }
-                val entries = ArchiveSupport.list(file)
-                val info = FlashPackageInspector.inspect(file, entries)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("format", info.format.id)
-                        put("packageType", info.packageType)
-                        put("device", info.device)
-                        put(
-                            "images",
-                            buildJsonArray {
-                                info.images.forEach { image ->
-                                    add(
-                                        buildJsonObject {
-                                            put("entry", image.entry)
-                                            put("partition", image.partition)
-                                            put("size", image.size)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        put(
-                            "scripts",
-                            buildJsonArray { info.scripts.forEach { add(it) } },
-                        )
-                        put(
-                            "nestedArchives",
-                            buildJsonArray { info.nestedArchives.forEach { add(it) } },
-                        )
-                        put(
-                            "warnings",
-                            buildJsonArray { info.warnings.forEach { add(it) } },
-                        )
-                    },
-                )
+                resolve(callbackId, dioxOps.inspect(file))
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -4618,29 +4562,9 @@ class DioxaminePluginBridge(
                     return@launch
                 }
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
-
-                val infoList = mutableListOf<String>()
-                val result = client.rawCommand(command, onInfo = { info ->
-                    infoList.add(info)
-                })
-
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("response", result.response)
-                        put(
-                            "info",
-                            buildJsonArray {
-                                infoList.forEach { add(it) }
-                            },
-                        )
-                    },
-                )
+                resolve(callbackId, dioxOps.rawCommand(command))
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootRawCommand failed", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -4667,14 +4591,9 @@ class DioxaminePluginBridge(
                     return@launch
                 }
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
-
-                val value = client.getVar(name)
-                resolve(callbackId, buildJsonObject { put("value", value) })
+                resolve(callbackId, buildJsonObject { put("value", dioxOps.getVar(name)) })
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootGetVariable failed", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -4810,49 +4729,31 @@ class DioxaminePluginBridge(
         scope.launch(Dispatchers.IO) {
             try {
                 if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                val client =
-                    getActiveFastbootClient() ?: run {
-                        reject(callbackId, "No active fastboot device")
-                        return@launch
-                    }
                 val file = PluginStorage.resolve(context, path)
                 if (!isAppSandboxPath(file) && !requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
                 if (!file.isFile || file.length() <= 0L) {
                     reject(callbackId, "Cannot flash an empty or missing file: ${file.absolutePath}")
                     return@launch
                 }
-
-                val infoList = mutableListOf<String>()
                 var lastInfo = ""
-                val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                client.flash(
-                    partition = partition,
-                    file = file,
-                    onInfo = { info ->
-                        infoList.add(info)
-                        lastInfo = info
-                        AppLogger.d("PluginBridge", "fastboot flashFile [$partition]: $info")
-                        val encodedInfo = Json.encodeToString(String.serializer(), info)
-                        evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
-                    },
-                    onProgress = { progress ->
-                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
-                    },
-                    maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize,
-                )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("success", true)
-                        put("bytesTransferred", file.length())
-                        put(
-                            "info",
-                            buildJsonArray {
-                                infoList.forEach { add(it) }
-                            },
-                        )
-                    },
-                )
+                val result =
+                    dioxOps.flashFile(
+                        file = file,
+                        partition = partition,
+                        options = DioxFlashOptions(maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize),
+                        onInfo = { info ->
+                            lastInfo = info
+                            val encodedInfo = Json.encodeToString(String.serializer(), info)
+                            val encodedOpId = Json.encodeToString(String.serializer(), opId)
+                            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+                        },
+                        onProgress = { progress ->
+                            emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
+                        },
+                    )
+                resolve(callbackId, result)
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootFlashFile failed", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -5080,32 +4981,29 @@ class DioxaminePluginBridge(
         scope.launch(Dispatchers.IO) {
             try {
                 if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                val client =
-                    getActiveFastbootClient() ?: run {
-                        reject(callbackId, "No active fastboot device")
-                        return@launch
-                    }
                 val file = PluginStorage.resolve(context, path)
                 if (!isAppSandboxPath(file) && !requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
                 if (!file.isFile || file.length() <= 0L) {
                     reject(callbackId, "Cannot boot an empty or missing file: ${file.absolutePath}")
                     return@launch
                 }
-
                 var lastInfo = ""
-                val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                client.boot(
-                    file = file,
-                    onInfo = { info ->
-                        lastInfo = info
-                        val encodedInfo = Json.encodeToString(String.serializer(), info)
-                        evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
-                    },
-                    onProgress = { progress ->
-                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
-                    },
-                )
-                resolve(callbackId, buildJsonObject { put("success", true); put("bytesTransferred", file.length()) })
+                val result =
+                    dioxOps.bootFile(
+                        file = file,
+                        onInfo = { info ->
+                            lastInfo = info
+                            val encodedInfo = Json.encodeToString(String.serializer(), info)
+                            val encodedOpId = Json.encodeToString(String.serializer(), opId)
+                            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+                        },
+                        onProgress = { progress ->
+                            emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
+                        },
+                    )
+                resolve(callbackId, result)
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootBootFile failed", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -5340,50 +5238,16 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
-
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
-
-                val normalized = target.lowercase().trim()
-                val rebootTarget = when (normalized) {
-                    "system", "" -> FastbootClient.RebootTarget.SYSTEM
-                    "bootloader" -> FastbootClient.RebootTarget.BOOTLOADER
-                    "recovery" -> FastbootClient.RebootTarget.RECOVERY
-                    "fastboot" -> FastbootClient.RebootTarget.FASTBOOT
-                    else -> null
-                }
-
-                if (rebootTarget != null) {
-                    client.reboot(rebootTarget, onInfo = { info -> AppLogger.d("PluginBridge", "fastboot reboot: $info") })
-                } else {
-                    client.reboot(normalized, onInfo = { info -> AppLogger.d("PluginBridge", "fastboot reboot: $info") })
-                }
-
-                resolve(callbackId, buildJsonObject { put("success", true) })
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
+                resolve(callbackId, dioxOps.reboot(target))
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootReboot failed", e)
                 reject(callbackId, e.message ?: e.toString())
             }
         }
     }
-
-    // -----------------------------------------------------------------
-    // Temporary File APIs
-    // -----------------------------------------------------------------
 
     @JavascriptInterface
     fun requestTempFile(callbackId: String) {

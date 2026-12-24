@@ -71,6 +71,8 @@ import io.github.rhythmcache.dioxamine.settings.SettingsScreen
 import io.github.rhythmcache.dioxamine.plugin.PluginHost
 import io.github.rhythmcache.dioxamine.plugin.PluginHostState
 import io.github.rhythmcache.dioxamine.plugin.PluginsScreen
+import io.github.rhythmcache.dioxamine.dsh.DshDeviceControls
+import io.github.rhythmcache.dioxamine.dsh.DshRuntime
 import io.github.rhythmcache.adb.AdbDeviceMode
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -180,6 +182,16 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
     val scrcpyVm: ScrcpyViewModel = viewModel()
 
     val coroutineScope = rememberCoroutineScope()
+    DisposableEffect(vm, fastbootVm) {
+        DshRuntime.register(
+            adbClient = { vm.activeClient() },
+            adbDevice = { vm.activeDeviceId?.let { vm.devices[it] } },
+            fastbootClient = { fastbootVm.activeClient() },
+            fastbootDevice = { fastbootVm.connectedDeviceId?.let { id -> fastbootVm.devices[id] } },
+            deviceControls = DshDeviceControls.fromViewModels(vm, fastbootVm),
+        )
+        onDispose { DshRuntime.clear() }
+    }
     val pluginRepo = remember { io.github.rhythmcache.dioxamine.plugin.PluginRepository(context.applicationContext, coroutineScope) }
     val pluginUpdates by pluginRepo.availableUpdates.collectAsState()
     val pluginUpdateCount = pluginUpdates.size

@@ -48,6 +48,12 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".dsh.DshBridgeService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".adb.pairing.AdbPairingService"
             android:enabled="true"
             android:exported="false"
