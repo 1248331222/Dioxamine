@@ -162,6 +162,9 @@
     <string name="plugin_btn_update">Atualizar</string>
     <string name="plugin_btn_updating">Atualizando…</string>
     <string name="plugin_btn_changelog">Registro de alterações</string>
+    <string name="plugin_update_new_permissions_title">Novas permissões necessárias</string>
+    <string name="plugin_update_new_permissions_message">%1$s deseja adicionar estas permissões:</string>
+    <string name="plugin_msg_update_permission_denied">Atualização cancelada</string>
     <string name="plugin_msg_download_failed">Falha ao baixar a atualização do extensão</string>
     <string name="cd_more_options">Mais opções</string>
 

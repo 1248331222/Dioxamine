@@ -164,6 +164,9 @@
     <string name="plugin_btn_update">更新</string>
     <string name="plugin_btn_updating">正在更新…</string>
     <string name="plugin_btn_changelog">更新日志</string>
+    <string name="plugin_update_new_permissions_title">需要新权限</string>
+    <string name="plugin_update_new_permissions_message">%1$s 申请新增以下权限：</string>
+    <string name="plugin_msg_update_permission_denied">已取消更新</string>
     <string name="plugin_msg_download_failed">下载创意工坊更新失败</string>
     <string name="plugin_self_update_dialog_title">安装创意工坊更新？</string>
     <string name="plugin_self_update_dialog_current">当前版本：%1$s (%2$d)</string>

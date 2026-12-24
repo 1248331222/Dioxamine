@@ -181,6 +181,8 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
 
     val coroutineScope = rememberCoroutineScope()
     val pluginRepo = remember { io.github.rhythmcache.dioxamine.plugin.PluginRepository(context.applicationContext, coroutineScope) }
+    val pluginUpdates by pluginRepo.availableUpdates.collectAsState()
+    val pluginUpdateCount = pluginUpdates.size
     val permissionStore = remember { io.github.rhythmcache.dioxamine.plugin.PluginPermissionStore(context.applicationContext) }
     val permissionGate = remember { io.github.rhythmcache.dioxamine.plugin.PluginPermissionGate(store = permissionStore) }
     val dialogGate = remember { io.github.rhythmcache.dioxamine.plugin.PluginDialogGate() }
@@ -297,7 +299,21 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
                             NavigationBarItem(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                                icon = {
+                                    if (tab == Tab.PLUGINS && pluginUpdateCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge {
+                                                    Text(if (pluginUpdateCount > 99) "99+" else pluginUpdateCount.toString())
+                                                }
+                                            },
+                                        ) {
+                                            Icon(tab.icon, contentDescription = stringResource(tab.labelRes))
+                                        }
+                                    } else {
+                                        Icon(tab.icon, contentDescription = stringResource(tab.labelRes))
+                                    }
+                                },
                                 label = { Text(stringResource(tab.labelRes)) }
                             )
                         }
@@ -433,6 +449,7 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
                             icon = tab.icon,
                             label = tabLabels[index],
                             index = index,
+                            badgeCount = if (tab == Tab.PLUGINS) pluginUpdateCount else 0,
                         )
                     }
                 }

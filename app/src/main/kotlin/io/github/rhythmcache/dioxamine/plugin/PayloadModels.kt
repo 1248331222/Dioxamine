@@ -1,5 +1,7 @@
 package io.github.rhythmcache.dioxamine.plugin
 
+import java.io.File
+
 internal enum class PayloadOperationType(
     val wireValue: Int,
     val label: String,
@@ -90,6 +92,8 @@ internal data class PayloadInspection(
     val version: Int,
     val manifest: ParsedPayloadManifest,
     val warnings: List<String>,
+    val payloadCompression: String = "stored",
+    val payloadStored: Boolean = true,
 )
 
 internal data class PayloadExtractOptions(
@@ -116,3 +120,48 @@ internal data class PayloadExtractResult(
     val files: Int get() = partitions.size
     val bytes: Long get() = partitions.sumOf { it.size }
 }
+
+internal data class PayloadToSuperOptions(
+    val outputPath: File,
+    val superSize: Long,
+    val slot: String = "a",
+    val groupMaxA: Long,
+    val groupMaxB: Long,
+    val metadataMaxSize: Int = 65536,
+    val metadataSlotCount: Int = 3,
+    val logicalBlockSize: Int = 4096,
+    val headerVersion: String = "10.2",
+    val virtualAb: Boolean = true,
+    val sparse: Boolean = true,
+    val verify: Boolean = true,
+    val overwrite: Boolean = true,
+    val destDir: File? = null,
+    val logicalPartitions: List<String>,
+    val physicalPartitions: List<String>? = null,
+    val threads: Int = 0,
+)
+
+internal data class PayloadToSuperLogicalPartition(
+    val name: String,
+    val superName: String,
+    val slot: String,
+    val startSector: Long,
+    val sectors: Long,
+    val bytes: Long,
+    val sha256: String,
+)
+
+internal data class PayloadToSuperResult(
+    val path: String,
+    val size: Long,
+    val rawSize: Long,
+    val sparse: Boolean,
+    val chunks: Long,
+    val totalBlocks: Long,
+    val sha256: String,
+    val physical: List<PayloadExtractedPartition>,
+    val partitions: List<PayloadToSuperLogicalPartition>,
+    val skipped: List<String>,
+    val warnings: List<String>,
+    val threads: Int,
+)

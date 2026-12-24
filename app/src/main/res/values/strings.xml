@@ -164,6 +164,9 @@
     <string name="plugin_btn_update">Update</string>
     <string name="plugin_btn_updating">Updating…</string>
     <string name="plugin_btn_changelog">Changelog</string>
+    <string name="plugin_update_new_permissions_title">New permissions required</string>
+    <string name="plugin_update_new_permissions_message">%1$s wants to add these permissions:</string>
+    <string name="plugin_msg_update_permission_denied">Update cancelled</string>
     <string name="plugin_msg_download_failed">Failed to download Creative Workshop extension update</string>
     <string name="plugin_self_update_dialog_title">Install Creative Workshop extension update?</string>
     <string name="plugin_self_update_dialog_current">Current: %1$s (%2$d)</string>

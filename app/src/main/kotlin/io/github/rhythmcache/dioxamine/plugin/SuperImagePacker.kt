@@ -14,6 +14,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 internal object SuperImagePacker {
     private const val SECTOR_SIZE = 512L
@@ -46,7 +48,32 @@ internal object SuperImagePacker {
         options: SuperPackOptions,
         reporter: ArchiveTaskReporter,
     ): SuperPackResult {
-        val layout = buildLayout(options)
+        val layout =
+            buildLayout(
+                params =
+                    LayoutParams(
+                        outputPath = options.outputPath,
+                        superSize = options.superSize,
+                        slot = options.slot,
+                        groupMaxA = options.groupMaxA,
+                        groupMaxB = options.groupMaxB,
+                        metadataMaxSize = options.metadataMaxSize,
+                        metadataSlotCount = options.metadataSlotCount,
+                        logicalBlockSize = options.logicalBlockSize,
+                        headerVersion = options.headerVersion,
+                        virtualAb = options.virtualAb,
+                        sparse = options.sparse,
+                        verify = options.verify,
+                        overwrite = options.overwrite,
+                    ),
+                images =
+                    options.images.map { image ->
+                        LayoutImage(
+                            partition = image.partition,
+                            file = image.file,
+                        )
+                    },
+            )
         val output = options.outputPath.absoluteFile
         if (output.exists() && output.isDirectory) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Output path is a directory: ${output.absolutePath}")
@@ -104,7 +131,7 @@ internal object SuperImagePacker {
                             startSector = image.startSector,
                             sectors = image.sectors,
                             bytes = image.size,
-                            source = image.image.file.absolutePath,
+                            source = image.file?.absolutePath ?: "",
                         )
                     },
                 warnings = layout.warnings,
@@ -114,34 +141,398 @@ internal object SuperImagePacker {
         }
     }
 
-    private fun buildLayout(options: SuperPackOptions): SuperLayout {
-        if (options.slot != "a") {
+    /**
+     * Opens a super image output that logical partition bytes can be written into directly,
+     * without an intermediate partition image file. The metadata layout, alignment and sparse
+     * chunk structure are identical to [pack] for the same partition sizes and options.
+     */
+    fun openStream(
+        options: SuperStreamOptions,
+        partitions: List<SuperStreamImageSpec>,
+        reporter: ArchiveTaskReporter,
+    ): SuperStreamSession {
+        val output = options.outputPath.absoluteFile
+        if (output.exists() && output.isDirectory) {
+            throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Output path is a directory: ${output.absolutePath}")
+        }
+        if (output.exists() && !options.overwrite) {
+            throw ArchiveOperationException(ArchiveErrorCodes.OUTPUT_EXISTS, "Output already exists: ${output.absolutePath}")
+        }
+        output.parentFile?.let { parent ->
+            if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory) {
+                throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Cannot create output directory: ${parent.absolutePath}")
+            }
+        }
+        val layout =
+            buildLayout(
+                params =
+                    LayoutParams(
+                        outputPath = output,
+                        superSize = options.superSize,
+                        slot = options.slot,
+                        groupMaxA = options.groupMaxA,
+                        groupMaxB = options.groupMaxB,
+                        metadataMaxSize = options.metadataMaxSize,
+                        metadataSlotCount = options.metadataSlotCount,
+                        logicalBlockSize = options.logicalBlockSize,
+                        headerVersion = options.headerVersion,
+                        virtualAb = options.virtualAb,
+                        sparse = options.sparse,
+                        verify = options.verify,
+                        overwrite = options.overwrite,
+                    ),
+                images =
+                    partitions.map { spec ->
+                        LayoutImage(
+                            partition = spec.partition,
+                            explicitSize = spec.size,
+                            explicitAvbFooter = true,
+                        )
+                    },
+            )
+        reporter.report(
+            "checking",
+            total = partitions.sumOf { it.size },
+            message = "Checking super parameters",
+            force = true,
+        )
+        val temp = File.createTempFile("super-${output.name}.", ".part", output.parentFile ?: File("."))
+        try {
+            val session = SuperStreamSession(layout, temp, output)
+            session.prepare()
+            return session
+        } catch (e: Throwable) {
+            runCatching { temp.delete() }
+            throw e
+        }
+    }
+
+    internal class SuperStreamSession internal constructor(
+        private val layout: SuperLayout,
+        val tempFile: File,
+        private val outputFile: File,
+    ) : Closeable {
+        private val channel: FileChannel =
+            FileChannel.open(tempFile.toPath(), StandardOpenOption.WRITE, StandardOpenOption.READ)
+        private val imagesByPartition = layout.images.associateBy { it.partition }
+        private val sparseChunks: MutableMap<String, MutableList<SparseChunkData>>? =
+            if (layout.params.sparse) LinkedHashMap() else null
+        private val tails = HashMap<String, ByteArray>()
+        private var channelClosed = false
+
+        private data class SparseChunkData(
+            val fileOffset: Long,
+            val dataLength: Long,
+        )
+
+        fun prepare() {
+            if (layout.params.sparse) {
+                var position = 0L
+                val header = sparseHeader(layout.totalBlocks, layout.chunks.size.toLong())
+                writeChannelFully(channel, position, header, 0, header.size)
+                position += header.size
+                layout.chunks.forEach { chunk ->
+                    val totalSize =
+                        when (chunk.type) {
+                            SPARSE_RAW -> SPARSE_CHUNK_HEADER_SIZE + chunk.blocks * BLOCK_SIZE
+                            SPARSE_DONT_CARE -> SPARSE_CHUNK_HEADER_SIZE.toLong()
+                            else -> throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Unknown sparse chunk type")
+                        }
+                    val chunkHeader = sparseChunkHeader(chunk.type, chunk.blocks, totalSize)
+                    writeChannelFully(channel, position, chunkHeader, 0, chunkHeader.size)
+                    position += chunkHeader.size
+                    when {
+                        chunk.prefix != null -> {
+                            writeChannelFully(channel, position, chunk.prefix, 0, chunk.prefix.size)
+                            position += chunk.blocks * BLOCK_SIZE
+                        }
+                        chunk.image != null -> {
+                            sparseChunks!!.getOrPut(chunk.image.partition) { mutableListOf() }
+                                .add(SparseChunkData(position, chunk.dataLength))
+                            position += chunk.blocks * BLOCK_SIZE
+                        }
+                    }
+                }
+                RandomAccessFile(tempFile, "rw").use { it.setLength(position) }
+            } else {
+                RandomAccessFile(tempFile, "rw").use { it.setLength(layout.params.superSize) }
+                val prefix = layout.prefix
+                writeChannelFully(channel, 0L, prefix, 0, prefix.size)
+            }
+        }
+
+        val sparse: Boolean get() = layout.params.sparse
+
+        val chunks: Long get() = if (layout.params.sparse) layout.chunks.size.toLong() else 0L
+
+        val totalBlocks: Long get() = layout.totalBlocks
+
+        val rawSize: Long get() = layout.params.superSize
+
+        val images: List<SuperPackPartitionResult>
+            get() =
+                layout.images.map { image ->
+                    SuperPackPartitionResult(
+                        name = image.name,
+                        slot = "a",
+                        startSector = image.startSector,
+                        sectors = image.sectors,
+                        bytes = image.size,
+                        source = "",
+                    )
+                }
+
+        fun writeAt(
+            partition: String,
+            offset: Long,
+            data: ByteArray,
+            dataOffset: Int,
+            length: Int,
+        ) {
+            if (length <= 0) return
+            val image =
+                imagesByPartition[partition]
+                    ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Unknown logical partition: $partition")
+            if (offset < 0L || offset > image.size - length) {
+                throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Write out of partition bounds: $partition")
+            }
+            var position = offset
+            var sourceOffset = dataOffset
+            var remaining = length
+            while (remaining > 0) {
+                val filePosition: Long
+                val take: Int
+                if (layout.params.sparse) {
+                    val chunkIndex = (position / MAX_RAW_CHUNK_BYTES).toInt()
+                    val within = position % MAX_RAW_CHUNK_BYTES
+                    val chunks = sparseChunks!![partition]
+                        ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "No sparse chunks for $partition")
+                    val chunk = chunks.getOrNull(chunkIndex)
+                        ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Sparse chunk out of range for $partition")
+                    if (within >= chunk.dataLength) {
+                        throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Sparse write past partition chunk: $partition")
+                    }
+                    take = minOf(remaining.toLong(), chunk.dataLength - within).toInt()
+                    filePosition = chunk.fileOffset + within
+                } else {
+                    take = remaining
+                    filePosition = image.startSector * SECTOR_SIZE + position
+                }
+                writeChannelFully(channel, filePosition, data, sourceOffset, take)
+                updateTail(image, position, data, sourceOffset, take)
+                position += take
+                sourceOffset += take
+                remaining -= take
+            }
+        }
+
+        fun digestPartition(
+            partition: String,
+            digest: MessageDigest,
+            checkCancelled: () -> Unit = {},
+        ) {
+            val image =
+                imagesByPartition[partition]
+                    ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Unknown logical partition: $partition")
+            val buffer = ByteArray(1024 * 1024)
+            if (layout.params.sparse) {
+                val chunks = sparseChunks!![partition] ?: return
+                chunks.forEach { chunk ->
+                    var filePosition = chunk.fileOffset
+                    var remaining = chunk.dataLength
+                    while (remaining > 0L) {
+                        checkCancelled()
+                        val take = minOf(remaining, buffer.size.toLong()).toInt()
+                        readChannelFully(channel, filePosition, buffer, 0, take)
+                        digest.update(buffer, 0, take)
+                        filePosition += take
+                        remaining -= take
+                    }
+                }
+            } else {
+                var filePosition = image.startSector * SECTOR_SIZE
+                var remaining = image.size
+                while (remaining > 0L) {
+                    checkCancelled()
+                    val take = minOf(remaining, buffer.size.toLong()).toInt()
+                    readChannelFully(channel, filePosition, buffer, 0, take)
+                    digest.update(buffer, 0, take)
+                    filePosition += take
+                    remaining -= take
+                }
+            }
+        }
+
+        fun sha256Output(): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(tempFile).use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        }
+
+        fun superWarnings(): List<String> =
+            layout.images.mapNotNull { image ->
+                val hasFooter =
+                    if (image.size < 64L) {
+                        false
+                    } else {
+                        val tail = synchronized(tails) { tails[image.partition] }
+                        tail != null &&
+                            tail[0] == 'A'.code.toByte() &&
+                            tail[1] == 'V'.code.toByte() &&
+                            tail[2] == 'B'.code.toByte() &&
+                            tail[3] == 'f'.code.toByte()
+                    }
+                if (hasFooter) null else "${image.partition} 最后 64 字节不是 AVBf"
+            }
+
+        fun verifyStructure(
+            reporter: ArchiveTaskReporter,
+            totalImageBytes: Long,
+        ) {
+            verifyOutput(tempFile, layout, false, reporter, totalImageBytes)
+        }
+
+        fun commit(): Boolean {
+            if (!channelClosed) {
+                channelClosed = true
+                runCatching { channel.close() }
+            }
+            return commitTemp(tempFile, outputFile)
+        }
+
+        override fun close() {
+            if (!channelClosed) {
+                channelClosed = true
+                runCatching { channel.close() }
+            }
+            runCatching { if (tempFile.exists()) tempFile.delete() }
+        }
+
+        private fun updateTail(
+            image: ImageLayout,
+            offset: Long,
+            data: ByteArray,
+            dataOffset: Int,
+            length: Int,
+        ) {
+            if (image.size < 64L) return
+            val tailStart = image.size - 64L
+            val end = offset + length
+            if (end <= tailStart) return
+            val start = maxOf(offset, tailStart)
+            synchronized(tails) {
+                val tail = tails.getOrPut(image.partition) { ByteArray(64) }
+                var position = start
+                while (position < end) {
+                    tail[(position - tailStart).toInt()] = data[dataOffset + (position - offset).toInt()]
+                    position++
+                }
+            }
+        }
+    }
+
+    private fun writeChannelFully(
+        channel: FileChannel,
+        position: Long,
+        data: ByteArray,
+        offset: Int,
+        length: Int,
+    ) {
+        var current = position
+        var sourceOffset = offset
+        var remaining = length
+        while (remaining > 0) {
+            val written = channel.write(ByteBuffer.wrap(data, sourceOffset, remaining), current)
+            if (written <= 0) throw IOException("Cannot write super image")
+            current += written.toLong()
+            sourceOffset += written
+            remaining -= written
+        }
+    }
+
+    private fun readChannelFully(
+        channel: FileChannel,
+        position: Long,
+        dest: ByteArray,
+        destOffset: Int,
+        length: Int,
+    ) {
+        var current = position
+        var targetOffset = destOffset
+        var remaining = length
+        while (remaining > 0) {
+            val read = channel.read(ByteBuffer.wrap(dest, targetOffset, remaining), current)
+            if (read < 0) throw EOFException("Unexpected EOF reading super image")
+            if (read == 0) continue
+            current += read.toLong()
+            targetOffset += read
+            remaining -= read
+        }
+    }
+
+    internal data class LayoutParams(
+        val outputPath: File,
+        val superSize: Long,
+        val slot: String,
+        val groupMaxA: Long,
+        val groupMaxB: Long,
+        val metadataMaxSize: Int,
+        val metadataSlotCount: Int,
+        val logicalBlockSize: Int,
+        val headerVersion: String,
+        val virtualAb: Boolean,
+        val sparse: Boolean,
+        val verify: Boolean,
+        val overwrite: Boolean,
+    )
+
+    internal data class LayoutImage(
+        val partition: String,
+        val file: File? = null,
+        val explicitSize: Long? = null,
+        val explicitAvbFooter: Boolean? = null,
+    )
+
+    private fun buildLayout(
+        params: LayoutParams,
+        images: List<LayoutImage>,
+    ): SuperLayout {
+        if (params.slot != "a") {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "superPack only supports slot a")
         }
-        if (options.superSize <= 0L || options.superSize % BLOCK_SIZE != 0L) {
+        if (params.superSize <= 0L || params.superSize % BLOCK_SIZE != 0L) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "superSize must be a positive multiple of 4096")
         }
-        if (options.groupMaxA < 0L || options.groupMaxB < 0L) {
+        if (params.groupMaxA < 0L || params.groupMaxB < 0L) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "group limits cannot be negative")
         }
-        if (options.metadataMaxSize <= 0 || options.metadataMaxSize % SECTOR_SIZE.toInt() != 0) {
+        if (params.metadataMaxSize <= 0 || params.metadataMaxSize % SECTOR_SIZE.toInt() != 0) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "metadataMaxSize must be a positive multiple of 512")
         }
-        if (options.metadataSlotCount <= 0) {
+        if (params.metadataSlotCount <= 0) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "metadataSlotCount must be positive")
         }
-        if (options.logicalBlockSize != BLOCK_SIZE) {
+        if (params.logicalBlockSize != BLOCK_SIZE) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "logicalBlockSize must be 4096")
         }
-        parseHeaderVersion(options.headerVersion)
-        if (options.images.isEmpty()) {
+        parseHeaderVersion(params.headerVersion)
+        if (images.isEmpty()) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "images cannot be empty")
         }
-        val outputCanonical = runCatching { options.outputPath.absoluteFile.canonicalFile }.getOrNull()
+        val outputCanonical = runCatching { params.outputPath.absoluteFile.canonicalFile }.getOrNull()
         val names = mutableSetOf<String>()
         val warnings = mutableListOf<String>()
         var groupBytes = 0L
-        options.images.forEach { image ->
+        val resolvedSizes = mutableListOf<Long>()
+        val resolvedFooters = mutableListOf<Boolean>()
+        images.forEach { image ->
             if (!image.partition.matches(Regex("[A-Za-z0-9_]+")) || image.partition.endsWith("_a") || image.partition.endsWith("_b")) {
                 throw ArchiveOperationException(
                     ArchiveErrorCodes.INVALID_ARGUMENT,
@@ -154,70 +545,75 @@ internal object SuperImagePacker {
             if ("${image.partition}_a".toByteArray(Charsets.US_ASCII).size >= 36) {
                 throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Partition name is too long: ${image.partition}")
             }
-            if (!image.file.isFile) {
-                throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Image does not exist: ${image.file.absolutePath}")
+            val file = image.file
+            if (file != null && !file.isFile) {
+                throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Image does not exist: ${file.absolutePath}")
             }
-            if (outputCanonical != null) {
-                val imageCanonical = runCatching { image.file.canonicalFile }.getOrNull()
+            if (outputCanonical != null && file != null) {
+                val imageCanonical = runCatching { file.canonicalFile }.getOrNull()
                 if (imageCanonical == outputCanonical) {
                     throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Output cannot overwrite an input image")
                 }
             }
-            val size = image.file.length()
+            val size = image.explicitSize ?: file!!.length()
             if (size <= 0L || size % SECTOR_SIZE != 0L) {
                 throw ArchiveOperationException(
                     ArchiveErrorCodes.INVALID_SUPER,
-                    "Image size must be a positive multiple of 512: ${image.file.absolutePath}",
+                    "Image size must be a positive multiple of 512: ${file?.absolutePath ?: image.partition}",
                 )
             }
-            if (!hasAvbFooter(image.file)) {
+            val hasFooter = image.explicitAvbFooter ?: hasAvbFooter(file!!)
+            if (!hasFooter) {
                 warnings += "${image.partition} 最后 64 字节不是 AVBf"
             }
             groupBytes += size
+            resolvedSizes += size
+            resolvedFooters += hasFooter
         }
-        if (options.groupMaxA > 0L && groupBytes > options.groupMaxA) {
+        if (params.groupMaxA > 0L && groupBytes > params.groupMaxA) {
             throw ArchiveOperationException(
                 ArchiveErrorCodes.INVALID_SUPER,
-                "Partitions exceed main_a group limit: $groupBytes > ${options.groupMaxA}",
+                "Partitions exceed main_a group limit: $groupBytes > ${params.groupMaxA}",
             )
         }
-        val partitionCount = options.images.size * 2
-        val extentCount = options.images.size
+        val partitionCount = images.size * 2
+        val extentCount = images.size
         val tablesSize =
             partitionCount * PARTITION_ENTRY_SIZE +
                 extentCount * EXTENT_ENTRY_SIZE +
                 3 * GROUP_ENTRY_SIZE +
                 BLOCK_DEVICE_ENTRY_SIZE
-        if (HEADER_SIZE + tablesSize > options.metadataMaxSize) {
+        if (HEADER_SIZE + tablesSize > params.metadataMaxSize) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "metadataMaxSize is too small for tables")
         }
-        val metadataEnd = METADATA_START + 2L * options.metadataSlotCount * options.metadataMaxSize
+        val metadataEnd = METADATA_START + 2L * params.metadataSlotCount * params.metadataMaxSize
         if (metadataEnd > MAX_PREFIX_SIZE) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "metadata area is too large")
         }
         val rawPrefixEnd = alignUp(metadataEnd, BLOCK_SIZE.toLong())
         val dataStart = alignUp(metadataEnd, ALIGNMENT)
-        if (dataStart > options.superSize) {
+        if (dataStart > params.superSize) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "superSize is too small for metadata")
         }
-        val totalBlocks = options.superSize / BLOCK_SIZE
+        val totalBlocks = params.superSize / BLOCK_SIZE
         if (totalBlocks > 0xFFFFFFFFL) {
             throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "superSize is too large for Android sparse")
         }
         var nextStartSector = dataStart / SECTOR_SIZE
         val layouts = mutableListOf<ImageLayout>()
-        options.images.forEach { image ->
-            val size = image.file.length()
+        images.forEachIndexed { index, image ->
+            val size = resolvedSizes[index]
             val sectors = size / SECTOR_SIZE
             val startSector = alignUpSector(nextStartSector)
             val endSector = startSector + sectors
-            if (endSector > Long.MAX_VALUE / SECTOR_SIZE || endSector * SECTOR_SIZE > options.superSize) {
+            if (endSector > Long.MAX_VALUE / SECTOR_SIZE || endSector * SECTOR_SIZE > params.superSize) {
                 throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Partition ${image.partition} exceeds superSize")
             }
             val rawBlocks = (size + BLOCK_SIZE - 1L) / BLOCK_SIZE
             layouts +=
                 ImageLayout(
-                    image = image,
+                    partition = image.partition,
+                    file = image.file,
                     name = "${image.partition}_a",
                     size = size,
                     sectors = sectors,
@@ -227,25 +623,25 @@ internal object SuperImagePacker {
                 )
             nextStartSector = endSector
         }
-        val geometry = buildGeometry(options)
-        val tables = buildTables(options, layouts, tablesSize, dataStart)
+        val geometry = buildGeometry(params.metadataMaxSize, params.metadataSlotCount, params.logicalBlockSize)
+        val tables = buildTables(params.metadataMaxSize, params.groupMaxA, params.groupMaxB, params.superSize, layouts, tablesSize, dataStart)
         val tablesChecksum = sha256(tables)
-        val header = buildHeader(tablesSize, tablesChecksum, options.virtualAb, partitionCount, extentCount)
-        val metadataSlot = ByteArray(options.metadataMaxSize)
+        val header = buildHeader(tablesSize, tablesChecksum, params.virtualAb, partitionCount, extentCount)
+        val metadataSlot = ByteArray(params.metadataMaxSize)
         System.arraycopy(header, 0, metadataSlot, 0, header.size)
         System.arraycopy(tables, 0, metadataSlot, HEADER_SIZE, tables.size)
-        val prefix = buildPrefix(options, geometry, metadataSlot, rawPrefixEnd)
+        val prefix = buildPrefix(params.metadataSlotCount, params.metadataMaxSize, geometry, metadataSlot, rawPrefixEnd)
         val chunks =
-            if (options.sparse) {
+            if (params.sparse) {
                 buildChunks(layouts, prefix, dataStart, totalBlocks)
             } else {
                 emptyList()
             }
         return SuperLayout(
-            options = options,
+            params = params,
             images = layouts,
-            metadataMaxSize = options.metadataMaxSize,
-            metadataSlotCount = options.metadataSlotCount,
+            metadataMaxSize = params.metadataMaxSize,
+            metadataSlotCount = params.metadataSlotCount,
             tablesSize = tablesSize,
             dataStart = dataStart,
             geometry = geometry,
@@ -264,15 +660,19 @@ internal object SuperImagePacker {
         }
     }
 
-    private fun buildGeometry(options: SuperPackOptions): ByteArray {
+    private fun buildGeometry(
+        metadataMaxSize: Int,
+        metadataSlotCount: Int,
+        logicalBlockSize: Int,
+    ): ByteArray {
         val geometry = ByteArray(GEOMETRY_SIZE)
         val buffer = ByteBuffer.wrap(geometry).order(ByteOrder.LITTLE_ENDIAN)
         buffer.putInt(GEOMETRY_MAGIC)
         buffer.putInt(GEOMETRY_SIZE)
         buffer.put(ByteArray(32))
-        buffer.putInt(options.metadataMaxSize)
-        buffer.putInt(options.metadataSlotCount)
-        buffer.putInt(options.logicalBlockSize)
+        buffer.putInt(metadataMaxSize)
+        buffer.putInt(metadataSlotCount)
+        buffer.putInt(logicalBlockSize)
         val checksumInput = geometry.copyOf()
         checksumInput.fill(0.toByte(), 8, 40)
         System.arraycopy(sha256(checksumInput), 0, geometry, 8, 32)
@@ -280,7 +680,10 @@ internal object SuperImagePacker {
     }
 
     private fun buildTables(
-        options: SuperPackOptions,
+        metadataMaxSize: Int,
+        groupMaxA: Long,
+        groupMaxB: Long,
+        superSize: Long,
         images: List<ImageLayout>,
         tablesSize: Int,
         dataStart: Long,
@@ -289,7 +692,7 @@ internal object SuperImagePacker {
         val buffer = ByteBuffer.wrap(tables).order(ByteOrder.LITTLE_ENDIAN)
         images.forEachIndexed { index, image ->
             writePartitionEntry(buffer, image.name, index.toLong(), 1, 1)
-            writePartitionEntry(buffer, "${image.image.partition}_b", (index + 1).toLong(), 0, 2)
+            writePartitionEntry(buffer, "${image.partition}_b", (index + 1).toLong(), 0, 2)
         }
         images.forEach { image ->
             buffer.putLong(image.sectors)
@@ -298,12 +701,12 @@ internal object SuperImagePacker {
             buffer.putInt(0)
         }
         writeGroupEntry(buffer, "default", 0L, 0L)
-        writeGroupEntry(buffer, "main_a", 0L, options.groupMaxA)
-        writeGroupEntry(buffer, "main_b", 0L, options.groupMaxB)
+        writeGroupEntry(buffer, "main_a", 0L, groupMaxA)
+        writeGroupEntry(buffer, "main_b", 0L, groupMaxB)
         buffer.putLong(dataStart / SECTOR_SIZE)
         buffer.putInt(ALIGNMENT.toInt())
         buffer.putInt(0)
-        buffer.putLong(options.superSize)
+        buffer.putLong(superSize)
         writeName(buffer, "super")
         buffer.putInt(0)
         check(buffer.position() == tablesSize) { "Internal error: super tables size mismatch" }
@@ -352,7 +755,8 @@ internal object SuperImagePacker {
     }
 
     private fun buildPrefix(
-        options: SuperPackOptions,
+        metadataSlotCount: Int,
+        metadataMaxSize: Int,
         geometry: ByteArray,
         metadataSlot: ByteArray,
         rawPrefixEnd: Long,
@@ -361,10 +765,10 @@ internal object SuperImagePacker {
         System.arraycopy(geometry, 0, prefix, GEOMETRY_OFFSET.toInt(), geometry.size)
         System.arraycopy(geometry, 0, prefix, GEOMETRY_OFFSET.toInt() + GEOMETRY_BLOCK_SIZE, geometry.size)
         val primaryStart = METADATA_START
-        val backupStart = METADATA_START + options.metadataSlotCount.toLong() * options.metadataMaxSize
-        for (i in 0 until options.metadataSlotCount) {
-            val primary = (primaryStart + i.toLong() * options.metadataMaxSize).toInt()
-            val backup = (backupStart + i.toLong() * options.metadataMaxSize).toInt()
+        val backupStart = METADATA_START + metadataSlotCount.toLong() * metadataMaxSize
+        for (i in 0 until metadataSlotCount) {
+            val primary = (primaryStart + i.toLong() * metadataMaxSize).toInt()
+            val backup = (backupStart + i.toLong() * metadataMaxSize).toInt()
             System.arraycopy(metadataSlot, 0, prefix, primary, metadataSlot.size)
             System.arraycopy(metadataSlot, 0, prefix, backup, metadataSlot.size)
         }
@@ -448,14 +852,14 @@ internal object SuperImagePacker {
                         val image = chunk.image
                         current =
                             copyImageRange(
-                                image.image.file,
+                                image.file!!,
                                 chunk.fileOffset,
                                 chunk.dataLength,
                                 output,
                                 reporter,
                                 current,
                                 totalImageBytes,
-                                image.image.partition,
+                                image.partition,
                             )
                         val padding = chunk.blocks * BLOCK_SIZE - chunk.dataLength
                         if (padding > 0L) writeZeros(output, padding, reporter)
@@ -476,7 +880,7 @@ internal object SuperImagePacker {
         var current = 0L
         val zeroBuffer = ByteArray(COPY_BUFFER)
         RandomAccessFile(temp, "rw").use { output ->
-            output.setLength(layout.options.superSize)
+            output.setLength(layout.params.superSize)
             output.seek(0L)
             output.write(layout.prefix)
             digest.update(layout.prefix)
@@ -492,18 +896,18 @@ internal object SuperImagePacker {
                 output.seek(start)
                 current =
                     copyImageRange(
-                        image.image.file,
+                        image.file!!,
                         0L,
                         image.size,
                         DigestOutputStream(adapter, digest),
                         reporter,
                         current,
                         totalImageBytes,
-                        image.image.partition,
+                        image.partition,
                     )
                 filePosition += image.size
             }
-            val end = layout.options.superSize
+            val end = layout.params.superSize
             if (filePosition < end) {
                 digestZeros(digest, end - filePosition, zeroBuffer)
             }
@@ -572,7 +976,7 @@ internal object SuperImagePacker {
         reporter: ArchiveTaskReporter,
         totalImageBytes: Long,
     ) {
-        RawAccess.open(temp, layout.options.sparse, layout.totalBlocks).use { access ->
+        RawAccess.open(temp, layout.params.sparse, layout.totalBlocks).use { access ->
             val prefix = ByteArray(layout.prefix.size)
             access.readRaw(0L, prefix, 0, prefix.size)
             if (!prefix.contentEquals(layout.prefix)) {
@@ -615,7 +1019,8 @@ internal object SuperImagePacker {
                 val sourceBuffer = ByteArray(COPY_BUFFER)
                 layout.images.forEach { image ->
                     reporter.checkCancelled()
-                    FileInputStream(image.image.file).use { source ->
+                    val sourceFile = image.file ?: return@forEach
+                    FileInputStream(sourceFile).use { source ->
                         var offset = image.startSector * SECTOR_SIZE
                         var remaining = image.size
                         while (remaining > 0L) {
@@ -625,7 +1030,7 @@ internal object SuperImagePacker {
                             var expectedRead = 0
                             while (expectedRead < length) {
                                 val n = source.read(sourceBuffer, expectedRead, length - expectedRead)
-                                if (n < 0) throw EOFException("Truncated source image: ${image.image.file.absolutePath}")
+                                if (n < 0) throw EOFException("Truncated source image: ${sourceFile.absolutePath}")
                                 expectedRead += n
                             }
                             var same = true
@@ -645,10 +1050,10 @@ internal object SuperImagePacker {
                             current += length
                             reporter.report(
                                 "verifying",
-                                partition = image.image.partition,
+                                partition = image.partition,
                                 current = current,
                                 total = totalImageBytes,
-                                message = "Verifying ${image.image.partition}",
+                                message = "Verifying ${image.partition}",
                             )
                         }
                     }
@@ -826,8 +1231,9 @@ internal object SuperImagePacker {
         }.getOrDefault(false)
     }
 
-    private data class ImageLayout(
-        val image: SuperPackImage,
+    internal data class ImageLayout(
+        val partition: String,
+        val file: File?,
         val name: String,
         val size: Long,
         val sectors: Long,
@@ -836,7 +1242,7 @@ internal object SuperImagePacker {
         val rawBlocks: Long,
     )
 
-    private data class ChunkSpec(
+    internal data class ChunkSpec(
         val type: Int,
         val blocks: Long,
         val prefix: ByteArray? = null,
@@ -845,8 +1251,8 @@ internal object SuperImagePacker {
         val dataLength: Long = 0L,
     )
 
-    private data class SuperLayout(
-        val options: SuperPackOptions,
+    internal data class SuperLayout(
+        val params: LayoutParams,
         val images: List<ImageLayout>,
         val metadataMaxSize: Int,
         val metadataSlotCount: Int,

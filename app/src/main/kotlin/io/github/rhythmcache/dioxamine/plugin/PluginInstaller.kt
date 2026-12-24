@@ -12,6 +12,7 @@ sealed class PluginInstallResult {
     data class Installed(val manifest: PluginManifest) : PluginInstallResult()
     data class Updated(val old: PluginManifest, val new: PluginManifest) : PluginInstallResult()
     data class UpdateRejected(val installed: PluginManifest, val attempted: PluginManifest) : PluginInstallResult()
+    data class PermissionDenied(val newPermissions: List<PluginPermission>) : PluginInstallResult()
     data class Error(val message: String) : PluginInstallResult()
 }
 

@@ -2135,6 +2135,8 @@ class DioxaminePluginBridge(
                         put("source", inspection.source)
                         put("payloadPath", inspection.payloadPath)
                         put("version", inspection.version)
+                        put("payloadCompression", inspection.payloadCompression)
+                        put("payloadStored", inspection.payloadStored)
                         put("isFull", inspection.manifest.isFull)
                         put("blockSize", inspection.manifest.blockSize)
                         put(
@@ -2201,6 +2203,7 @@ class DioxaminePluginBridge(
                                 threads = options.optInt("threads", 0),
                             ),
                         reporter = reporter,
+                        tempDir = archiveTempDir(),
                     )
                 resolve(
                     callbackId,
@@ -2337,6 +2340,157 @@ class DioxaminePluginBridge(
         }
     }
 
+    private fun archiveTempDir(): File =
+        File(context.cacheDir, "archive_tmp").apply { mkdirs() }
+
+    @JavascriptInterface
+    fun archivePayloadToSuper(optionsJson: String, callbackId: String) {
+        val options =
+            try {
+                JSONObject(optionsJson.ifBlank { "{}" })
+            } catch (e: JSONException) {
+                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
+                return
+            }
+        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
+        val reporter = registerArchiveTask(taskId, callbackId)
+        if (reporter == null) {
+            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                val otaPath =
+                    options.optString("otaPath").trim().ifBlank { options.optString("path").trim() }
+                if (otaPath.isEmpty()) {
+                    throw IllegalArgumentException("otaPath is required")
+                }
+                listOf("outputPath", "superSize", "groupMaxA", "groupMaxB", "logicalPartitions").forEach { key ->
+                    if (!options.has(key)) {
+                        throw IllegalArgumentException("$key is required")
+                    }
+                }
+                val source = PluginStorage.resolve(context, otaPath)
+                if (!source.isFile) {
+                    throw FileNotFoundException("Payload file does not exist: ${source.absolutePath}")
+                }
+                val output = PluginStorage.resolve(context, options.getString("outputPath"))
+                val destDir =
+                    options.optString("destDir").trim().takeIf { it.isNotEmpty() }?.let {
+                        PluginStorage.resolve(context, it)
+                    }
+                val logicalArray =
+                    options.optJSONArray("logicalPartitions")
+                        ?: throw IllegalArgumentException("logicalPartitions must be an array")
+                val logical = mutableListOf<String>()
+                for (i in 0 until logicalArray.length()) {
+                    logicalArray.optString(i).trim().takeIf { it.isNotEmpty() }?.let { logical += it }
+                }
+                if (logical.isEmpty()) {
+                    throw IllegalArgumentException("logicalPartitions cannot be empty")
+                }
+                val physical =
+                    if (options.has("physicalPartitions")) {
+                        val array =
+                            options.optJSONArray("physicalPartitions")
+                                ?: throw IllegalArgumentException("physicalPartitions must be an array")
+                        val list = mutableListOf<String>()
+                        for (i in 0 until array.length()) {
+                            array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { list += it }
+                        }
+                        list
+                    } else {
+                        null
+                    }
+                val paths = mutableListOf(source, output)
+                destDir?.let { paths += it }
+                if (paths.any { !isAppSandboxPath(it) } && !requirePermission(PluginPermission.STORAGE, callbackId)) {
+                    return@launch
+                }
+                val result =
+                    PayloadArchive.payloadToSuper(
+                        file = source,
+                        options =
+                            PayloadToSuperOptions(
+                                outputPath = output,
+                                superSize = options.getLong("superSize"),
+                                slot = options.optString("slot", "a"),
+                                groupMaxA = options.getLong("groupMaxA"),
+                                groupMaxB = options.getLong("groupMaxB"),
+                                metadataMaxSize = options.optInt("metadataMaxSize", 65536),
+                                metadataSlotCount = options.optInt("metadataSlotCount", 3),
+                                logicalBlockSize = options.optInt("logicalBlockSize", 4096),
+                                headerVersion = options.optString("headerVersion", "10.2"),
+                                virtualAb = options.optBoolean("virtualAb", true),
+                                sparse = options.optBoolean("sparse", true),
+                                verify = options.optBoolean("verify", true),
+                                overwrite = options.optBoolean("overwrite", true),
+                                destDir = destDir,
+                                logicalPartitions = logical,
+                                physicalPartitions = physical,
+                                threads = options.optInt("threads", 0),
+                            ),
+                        reporter = reporter,
+                        tempDir = archiveTempDir(),
+                    )
+                resolve(
+                    callbackId,
+                    buildJsonObject {
+                        put("taskId", taskId)
+                        put("path", result.path)
+                        put("size", result.size)
+                        put("rawSize", result.rawSize)
+                        put("sparse", result.sparse)
+                        put("chunks", result.chunks)
+                        put("totalBlocks", result.totalBlocks)
+                        put("sha256", result.sha256)
+                        put("threads", result.threads)
+                        put(
+                            "physical",
+                            buildJsonArray {
+                                result.physical.forEach { partition ->
+                                    add(
+                                        buildJsonObject {
+                                            put("name", partition.name)
+                                            put("path", partition.path)
+                                            put("size", partition.size)
+                                            put("sha256", partition.sha256)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                        put(
+                            "partitions",
+                            buildJsonArray {
+                                result.partitions.forEach { partition ->
+                                    add(
+                                        buildJsonObject {
+                                            put("name", partition.name)
+                                            put("superName", partition.superName)
+                                            put("slot", partition.slot)
+                                            put("startSector", partition.startSector)
+                                            put("sectors", partition.sectors)
+                                            put("bytes", partition.bytes)
+                                            put("sha256", partition.sha256)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                        put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
+                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+                    },
+                )
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            } finally {
+                archiveTasks.remove(taskId, reporter)
+            }
+        }
+    }
+
     @JavascriptInterface
     fun archiveCancel(taskId: String, callbackId: String) {
         scope.launch(Dispatchers.IO) {
@@ -2420,6 +2574,8 @@ class DioxaminePluginBridge(
                         put("threads", result.threads)
                         put("compression", result.compression)
                         put("level", result.level)
+                        put("storedEntries", result.storedEntries)
+                        put("deflatedEntries", result.deflatedEntries)
                         put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
                     },
                 )
@@ -3221,6 +3377,8 @@ class DioxaminePluginBridge(
                             buildJsonObject {
                                 put("payloadInspect", true)
                                 put("payloadExtract", true)
+                                put("payloadToSuper", true)
+                                put("payloadCompressedZip", true)
                                 put("superPack", true)
                                 put("cancel", true)
                                 put("zipPack", true)
@@ -3229,6 +3387,7 @@ class DioxaminePluginBridge(
                                     buildJsonArray {
                                         add("store")
                                         add("deflate")
+                                        add("auto")
                                     },
                                 )
                                 put(

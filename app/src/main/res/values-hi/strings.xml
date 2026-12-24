@@ -162,6 +162,9 @@
     <string name="plugin_btn_update">अपडेट करें</string>
     <string name="plugin_btn_updating">अपडेट हो रहा है…</string>
     <string name="plugin_btn_changelog">बदलाव सूची</string>
+    <string name="plugin_update_new_permissions_title">नई अनुमतियाँ आवश्यक हैं</string>
+    <string name="plugin_update_new_permissions_message">%1$s इन अनुमतियों को जोड़ना चाहता है:</string>
+    <string name="plugin_msg_update_permission_denied">अपडेट रद्द किया गया</string>
     <string name="plugin_msg_download_failed">एक्सटेंशन अपडेट डाउनलोड करने में विफल</string>
     <string name="cd_more_options">अधिक विकल्प</string>
 

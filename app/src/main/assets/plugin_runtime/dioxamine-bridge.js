@@ -668,6 +668,35 @@
                     options.onProgress
                 );
             },
+            payloadToSuper: function(options) {
+                options = options || {};
+                var payload = {
+                    otaPath: options.otaPath || options.path,
+                    destDir: options.destDir,
+                    outputPath: options.outputPath,
+                    superSize: options.superSize,
+                    slot: options.slot || 'a',
+                    groupMaxA: options.groupMaxA,
+                    groupMaxB: options.groupMaxB,
+                    metadataMaxSize: options.metadataMaxSize == null ? 65536 : options.metadataMaxSize,
+                    metadataSlotCount: options.metadataSlotCount == null ? 3 : options.metadataSlotCount,
+                    logicalBlockSize: options.logicalBlockSize == null ? 4096 : options.logicalBlockSize,
+                    headerVersion: options.headerVersion || '10.2',
+                    virtualAb: options.virtualAb !== false,
+                    sparse: options.sparse !== false,
+                    verify: options.verify !== false,
+                    overwrite: options.overwrite !== false,
+                    threads: options.threads == null ? 0 : options.threads,
+                    logicalPartitions: options.logicalPartitions || []
+                };
+                if (options.physicalPartitions != null) payload.physicalPartitions = options.physicalPartitions;
+                if (options.taskId != null && options.taskId !== '') payload.taskId = options.taskId;
+                return callNativeWithProgress(
+                    'archivePayloadToSuper',
+                    [JSON.stringify(payload)],
+                    options.onProgress
+                );
+            },
             cancel: function(taskId) {
                 return callNative('archiveCancel', taskId || '');
             },

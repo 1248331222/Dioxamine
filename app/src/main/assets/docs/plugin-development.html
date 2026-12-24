@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: abb73efd5214ceeda3b09a045548d55bc0a837693238ffbd579580c5bd43b9c0 -->
+<!-- source-sha256: addcd975bd8c169f0bef7caa959146aa30b93eb13e4d6a6d4820d064dd72096f -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0031">Dioxamine 增强版插件开发文档（v0.0.31 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.31</strong></p>
+<h1 id="dioxamine-v0034">Dioxamine 增强版插件开发文档（v0.0.34 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.34</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -108,7 +108,9 @@ v0.0.10 变更：<strong>彻底移除悬浮窗配对方式，只保留通知栏�
 在系统配对弹窗保持打开时更可靠。
 v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></strong>（<code>getInfo</code>/<code>checkUpdate</code>/
 <code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
-安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA <code>payload.bin</code> 原生解析/提取与 <code>super.img</code> 打包；v0.0.18 新增原生 <code>archive.zipPack</code>，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出；v0.0.27 前台插件整屏不透明覆盖、取消三次强退回到第一次弹窗、支持多个插件后台运行。；v0.0.28 新增液态玻璃底栏（Kyant0 AndroidLiquidGlass）、蓝灰配色与底栏开关。；v0.0.29 将同款玻璃切换条用到工坊、ADB、Fastboot、scrcpy 页面，卡片统一为磨砂样式，插件以圆形展开方式进入和退出。；v0.0.30 新增按需调用的 <code>dioxamine.ui</code> 接口（卡片、按钮、标签栏、开关样式与主题颜色），内部页面卡片与对话框背景模糊同步适配。；v0.0.31 工坊新增「九头蛇工坊」插件仓库，仓库页可在原版仓库与九头蛇工坊之间切换。</p>
+安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA <code>payload.bin</code> 原生解析/提取与 <code>super.img</code> 打包；v0.0.18 新增原生 <code>archive.zipPack</code>，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出；v0.0.27 前台插件整屏不透明覆盖、取消三次强退回到第一次弹窗、支持多个插件后台运行。；v0.0.28 新增液态玻璃底栏（Kyant0 AndroidLiquidGlass）、蓝灰配色与底栏开关。；v0.0.29 将同款玻璃切换条用到工坊、ADB、Fastboot、scrcpy 页面，卡片统一为磨砂样式，插件以圆形展开方式进入和退出。；v0.0.30 新增按需调用的 <code>dioxamine.ui</code> 接口（卡片、按钮、标签栏、开关样式与主题颜色），内部页面卡片与对话框背景模糊同步适配。；v0.0.31 工坊新增「九头蛇工坊」插件仓库，仓库页可在原版仓库与九头蛇工坊之间切换；
+v0.0.32 Fastboot 行为对齐 AOSP 并修复无线自配对通知栏输入；v0.0.33 接入 arm64 原生 liblzma（XZ 解压加速）、并行校验与 CI 提速；
+v0.0.34 新增工坊已安装插件更新提示与底部角标、<code>archive.payloadToSuper</code>、ZIP 内压缩 payload 并行提取、<code>zipPack</code> 的 <code>auto</code> 压缩，并重新内置天树刷机 v0.4.3（versionCode 25）。</p>
 <p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
 <blockquote>
@@ -152,7 +154,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.31</th>
+<th>增强版 v0.0.34</th>
 </tr>
 </thead>
 <tbody>
@@ -783,12 +785,17 @@ await dioxamine.fs.exportUri(imported.path, target.requestId);
 <tr>
 <td><code>payloadInspect(path, options?)</code></td>
 <td>解析 OTA payload</td>
-<td><code>{ source, payloadPath, version, isFull, blockSize, partitions, warnings }</code></td>
+<td><code>{ source, payloadPath, version, payloadCompression, payloadStored, isFull, blockSize, partitions, warnings }</code></td>
 </tr>
 <tr>
 <td><code>payloadExtract(path, dest, options?)</code></td>
 <td>提取 payload 分区</td>
-<td><code>{ taskId, destDir, files, bytes, partitions, skipped, warnings }</code></td>
+<td><code>{ taskId, destDir, files, bytes, partitions, skipped, threads, warnings }</code></td>
+</tr>
+<tr>
+<td><code>payloadToSuper(options)</code></td>
+<td>从 payload 直接生成 super.img（逻辑分区不落地中间镜像）</td>
+<td><code>{ taskId, path, size, rawSize, sparse, chunks, totalBlocks, sha256, physical, partitions, skipped, warnings, threads }</code></td>
 </tr>
 <tr>
 <td><code>superPack(options)</code></td>
@@ -855,6 +862,8 @@ extent 顺序流式解压并写入对应位置。<code>data_sha256_hash</code> �
   source: "/sdcard/Download/ota.zip",
   payloadPath: "/sdcard/Download/ota.zip!/payload.bin",
   version: 2,
+  payloadCompression: "stored",   // stored / deflated / other；直接 payload.bin 为 stored
+  payloadStored: true,            // true 表示可随机访问并行
   isFull: true,
   blockSize: 4096,
   partitions: [
@@ -898,9 +907,11 @@ extent 顺序流式解压并写入对应位置。<code>data_sha256_hash</code> �
 <code>partitions</code> 里出现不存在的分区名时抛 <code>INVALID_ARGUMENT</code>。</p>
 <p>v0.0.21 起并发单位为 operation：单个大分区内的多个 operation 也会在最多 4 个线程
 间并行。<code>threads</code> 为 0 时自动选择（不超过 4），为 1–4 时作为上限；结果中的
-<code>threads</code> 是实际使用的线程数。只有直接 <code>payload.bin</code> 或 ZIP 内 STORED payload
-支持随机访问并行；压缩 ZIP entry 自动回退单线程。单个 operation 的压缩流无法拆分，
-最终整分区 SHA-256 仍逐分区串行校验。</p>
+<code>threads</code> 是实际使用的线程数。直接 <code>payload.bin</code>、ZIP 内 STORED payload 以及
+v0.0.34 起的压缩 ZIP entry 都支持并行：压缩 entry 会先流式解压到宿主私有临时
+目录（<code>cacheDir/archive_tmp</code>，进度阶段 <code>preparingPayload</code>），再复用随机访问并行
+提取器，任务结束（成功/失败/取消）后删除临时文件；空间不足报 <code>IO_ERROR</code>。单个
+operation 的压缩流无法拆分，最终整分区 SHA-256 并行校验（最多 4 分区同时）。</p>
 <h3 id="86-superimg-superpack">8.6 <code>super.img</code> 打包：<code>superPack</code></h3>
 <p><code>dioxamine.archive.superPack(options)</code> 把逻辑镜像按顺序打包成 Android
 dynamic partition 的 <code>super.img</code>。默认参数针对 pad4.04/turner：
@@ -978,7 +989,7 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
 <p><code>payloadExtract</code> 和 <code>superPack</code> 的 <code>onProgress</code> 会收到：</p>
 <pre><code class="language-javascript">{
   taskId: "archive-…",
-  phase: "extracting",  // checking / extracting / packing / verifying / done / cancelled
+  phase: "extracting",  // checking / preparingPayload / extracting / packing / verifying / done / cancelled
   partition: "boot",
   current: 1048576,
   total: 67108864,
@@ -1041,7 +1052,7 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
     "/sdcard/Download/rom.zip",
     {
         entries: ["boot.img", "images/"], // 可选；省略或空数组=递归全部
-        compression: "deflate",           // "deflate" | "store"；默认 deflate
+        compression: "deflate",           // "deflate" | "store" | "auto"；默认 deflate
         level: 1,                         // 默认 1（速度优先）；1–9；仅 deflate 有效
         threads: 0,                       // 默认 0=自动，最多 4 线程
         overwrite: true,                  // 默认 true
@@ -1059,11 +1070,14 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
   bytes: 234567890,
   compression: "deflate",
   level: 1,
+  storedEntries: 0,
+  deflatedEntries: 42,
   warnings: []
 }
 </code></pre>
 <ul>
 <li>只使用标准 ZIP <code>store</code> / <code>deflate</code>，不使用 zstd；默认 level 1（速度优先）。</li>
+<li><code>compression: "auto"</code>（v0.0.34）：按文件扩展名判断，<code>.img</code>/<code>.raw</code>/<code>.zip</code>/<code>.apk</code>/<code>.gz</code>/<code>.xz</code>/<code>.zst</code>/<code>.bz2</code>/<code>.7z</code>/<code>.rar</code>/<code>.jpg</code>/<code>.jpeg</code>/<code>.png</code>/<code>.webp</code>/<code>.mp4</code>/<code>.so</code>/<code>.dex</code>/<code>.odex</code>/<code>.vdex</code>/<code>.apex</code> 用 store，其余用 deflate；结果返回 <code>storedEntries</code>/<code>deflatedEntries</code>。</li>
 <li>多文件 deflate 自动按文件并行，默认最多 4 线程；<code>threads: 1</code> 可强制顺序压缩。</li>
 <li>输出中返回实际 <code>threads</code>；<code>store</code> 不做压缩，始终单线程。</li>
 <li>自动支持 ZIP64；文件名使用 UTF-8，保留修改时间。</li>
@@ -1214,7 +1228,8 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
 <li><strong>提交插件</strong>：通过在仓库中发起「插件提交」Issue，按模板填写。仓库页的提示条可查看收录要求与
   提交地址。</li>
 <li><strong>来源标记</strong>：九头蛇工坊中的插件在卡片上带有「九头蛇工坊」标记。</li>
-<li><strong>更新检查</strong>：不变，仍按每个插件自带的更新地址检查。</li>
+<li><strong>更新检查</strong>：仍支持每个插件自带的 <code>updateJson</code> 更新地址；v0.0.34 起还会对比两个
+  仓库的 <code>index.json</code>，仓库版本 <code>versionCode</code> 高于已安装版本时在已安装卡片显示更新提示。</li>
 </ul>
 <h3 id="820-v0018">8.20 v0.0.18 的“创意工坊”界面更名</h3>
 <p>v0.0.18 将底部 tab 和用户可见的插件模块文案更名为 <strong>创意工坊</strong>：</p>
@@ -1226,6 +1241,108 @@ sparse RAW chunk 会向上补零到 4K，extent 仍保留精确的 512 字节 se
 <li>8 种界面语言同步更新。</li>
 </ul>
 <hr/>
+<h3 id="821-v0034-payloadtosuper-zip-payload-zippack-auto">8.21 v0.0.34 性能优化：<code>payloadToSuper</code>、压缩 ZIP payload 与 <code>zipPack auto</code></h3>
+<h4 id="payloadtosuperoptions"><code>payloadToSuper(options)</code></h4>
+<p>把 OTA <code>payload.bin</code> 中的逻辑分区<strong>直接写入 <code>super.img</code></strong>，不再先写逻辑分区
+<code>.img</code> 再被 <code>superPack</code> 读回；物理分区仍按 <code>payloadExtract</code> 语义输出到 <code>destDir</code>。
+相同参数和分区顺序下生成的 <code>super.img</code> 与“<code>payloadExtract</code> → <code>superPack</code>"
+逐字节等价。</p>
+<pre><code class="language-javascript">const result = await dioxamine.archive.payloadToSuper({
+  otaPath: "/sdcard/Download/ota.zip",      // 或直接 payload.bin；兼容别名 path
+  destDir: "/sdcard/Download/out",          // 物理分区输出目录；有物理分区时必填
+  outputPath: "/sdcard/Download/super.img",
+  superSize: 0x2C0000000,
+  slot: "a",                                // 仅支持 a
+  groupMaxA: 0x2C0000000,
+  groupMaxB: 0x2C0000000,
+  metadataMaxSize: 65536,
+  metadataSlotCount: 3,
+  logicalBlockSize: 4096,
+  headerVersion: "10.2",
+  virtualAb: true,
+  sparse: true,
+  verify: true,
+  overwrite: true,
+  logicalPartitions: ["system", "vendor"],  // 必填且非空；按此顺序布局
+  physicalPartitions: ["boot", "vbmeta"],   // 省略=提取除逻辑分区外的全部；[]=不提取
+  threads: 0,                               // 0=自动，最多 4
+  taskId: "ota-to-super",                   // 可选
+  onProgress: p =&gt; {}
+});
+</code></pre>
+<p>返回：</p>
+<pre><code class="language-javascript">{
+  taskId: "archive-…",
+  path: "/sdcard/Download/super.img",
+  size: 123456789,
+  rawSize: 11811160064,
+  sparse: true,
+  chunks: 42,
+  totalBlocks: 2883584,
+  sha256: "…",
+  physical: [
+    { name: "boot", path: "/sdcard/Download/out/boot.img", size: 67108864, sha256: "…" }
+  ],
+  partitions: [
+    {
+      name: "system",
+      superName: "system_a",
+      slot: "a",
+      startSector: 2048,
+      sectors: 1048576,
+      bytes: 536870912,
+      sha256: "…"
+    }
+  ],
+  skipped: [],           // overwrite=false 时已存在而跳过的物理分区
+  warnings: [],
+  threads: 4
+}
+</code></pre>
+<ul>
+<li>逻辑/物理分区名不能重叠，且必须存在于 payload；<code>logicalPartitions</code> 不能为空。
+  物理分区输出沿用 <code>.part</code> 临时文件、哈希校验、失败/取消清理；<code>overwrite: false</code>
+  时已存在的物理分区记入 <code>skipped</code>。</li>
+<li>逻辑分区不创建任何中间 <code>.img</code>；<code>destDir</code> 中只会有需要提取的物理分区镜像。</li>
+<li>operation 的 <code>data_sha256_hash</code> 与整分区 <code>new_partition_info.hash</code> 始终校验
+  （<code>verify: false</code> 时跳过比对但仍在结果返回计算值）；<code>verify: true</code> 额外做
+  metadata/sparse 结构校验。super 的 <code>sha256</code> 在写入后顺序读回计算。</li>
+<li>进度阶段：<code>checking</code> →（压缩 ZIP 时 <code>preparingPayload</code>）→ <code>extracting</code>
+  （物理）/<code>packing</code>（逻辑）→ <code>verifying</code> → <code>done</code>；字段与 8.7 一致。</li>
+<li>取消/失败/哈希不匹配会清理 <code>.part</code>、未完成 super 与解压出的临时 payload，
+  不删除源 OTA，也不留下可被误用的最终文件。</li>
+<li>错误码沿用 <code>INVALID_PAYLOAD</code>、<code>UNSUPPORTED_PAYLOAD</code>、<code>HASH_MISMATCH</code>、
+  <code>INVALID_SUPER</code>、<code>INVALID_ARGUMENT</code>、<code>OUTPUT_EXISTS</code>、<code>OUTPUT_EXISTS</code>、
+  <code>IO_ERROR</code>、<code>CANCELLED</code>。</li>
+</ul>
+<h4 id="zip-payload">ZIP 内压缩 payload</h4>
+<p><code>payloadInspect</code> 新增 <code>payloadCompression</code>（<code>stored</code>/<code>deflated</code>/<code>other</code>）与
+<code>payloadStored</code>（布尔）。DEFLATED/其它压缩 entry 的 <code>payloadExtract</code> 与
+<code>payloadToSuper</code> 会先解压到宿主私有临时目录再并行提取，进度新增
+<code>preparingPayload</code> 阶段；<code>getHostCapabilities().archive.payloadCompressedZip</code>
+为 <code>true</code>。STORED 与直接 <code>payload.bin</code> 行为不变。</p>
+<h4 id="zippack-auto"><code>zipPack</code> 的 <code>auto</code> 压缩</h4>
+<p><code>compression: "auto"</code> 按扩展名对疑似不可压缩文件（<code>.img</code>、<code>.raw</code>、<code>.zip</code>、
+<code>.apk</code>、<code>.gz</code>、<code>.xz</code>、<code>.zst</code>、<code>.bz2</code>、<code>.7z</code>、<code>.rar</code>、<code>.jpg</code>、<code>.jpeg</code>、<code>.png</code>、
+<code>.webp</code>、<code>.mp4</code>、<code>.so</code>、<code>.dex</code>、<code>.odex</code>、<code>.vdex</code>、<code>.apex</code>）使用 store，
+文本等其它文件使用 deflate；默认仍为 <code>deflate</code> level 1。结果增加
+<code>storedEntries</code>/<code>deflatedEntries</code>，能力清单 <code>zipCompression</code> 增加 <code>auto</code>。</p>
+<h3 id="822-v0034">8.22 v0.0.34 工坊插件更新提示</h3>
+<ul>
+<li>已安装插件会对比九头蛇工坊与原版仓库的 <code>index.json</code>：仓库条目的 <code>id</code> 与已安装插件一致且
+  <code>versionCode</code> 更大时，在“已安装”卡片显示“更新可用 vX”行与更新按钮。</li>
+<li>两个仓库都有同一插件时取最高 <code>versionCode</code>；<code>versionCode</code> 相同时优先九头蛇工坊
+  （<code>index.json</code> 的字段与原版仓库一致：<code>id</code>、<code>name</code>、<code>version</code>、<code>versionCode</code>、<code>download</code>、
+  <code>changelog</code> 等）。</li>
+<li>插件自带的 <code>updateJson</code> 与仓库索引同时提供更新时同样取最高 <code>versionCode</code>（平手优先自更新源）。</li>
+<li>底部“创意工坊”tab 显示可更新插件数量角标（超过 99 显示 <code>99+</code>）。</li>
+<li>进入工坊会自动检查仓库索引：缓存为空或超过 30 分钟时后台刷新，失败时保留缓存结果；
+  仓库页手动刷新后也会重新计算更新提示。</li>
+<li>更新安装前会读取更新包内的 <code>plugin.json</code>，若相对当前已安装版本新增了权限，会弹出确认弹窗
+  列出新增权限；用户取消则返回 <code>PermissionDenied</code>，不会安装。</li>
+<li>插件发布新版本时请同步更新仓库 <code>index.json</code> 中对应的 <code>version</code>、<code>versionCode</code> 与
+  <code>download</code> 地址，否则已安装用户不会收到仓库更新提示。</li>
+</ul>
 <h2 id="9-apidioxaminehttp">9. 网络 API：dioxamine.http</h2>
 <p><strong>权限</strong>：<code>common: ["network"]</code></p>
 <h3 id="91-fetchurl-options">9.1 <code>fetch(url, options)</code></h3>
@@ -1573,12 +1690,14 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
   "archive": {
     "payloadInspect": true,
     "payloadExtract": true,
+    "payloadToSuper": true,
+    "payloadCompressedZip": true,
     "superPack": true,
     "cancel": true,
     "zipPack": true,
     "payloadCompression": ["none", "bzip2", "xz", "zstd"],
     "superSparse": true,
-    "zipCompression": ["store", "deflate"],
+    "zipCompression": ["store", "deflate", "auto"],
     "zipLevels": [1, 2, 3, 4, 5, 6, 7, 8, 9],
     "zipDefaultLevel": 1,
     "zipThreads": 4,
@@ -1936,7 +2055,7 @@ const result = await dioxamine.plugin.installUpdate({
     source: "/sdcard/1/1d/天树刷机/update.json", // 可省略
     onProgress: p =&gt; console.log(p.phase, p.current, p.total)
 });
-// { updated: true, version: "0.2.8", versionCode: 10, restartRequired: true }
+// { updated: true, version: "0.4.3", versionCode: 25, restartRequired: true }
 
 await dioxamine.plugin.cancelUpdate();
 // { cancelled: true }（没有进行中的更新时为 false）
@@ -1956,7 +2075,7 @@ await dioxamine.plugin.cancelUpdate();
 <p><strong>更新 JSON</strong>：</p>
 <pre><code class="language-json">{
   "id": "io.github.tianshu.flash",
-  "version": "0.2.8",
+  "version": "0.4.3",
   "versionCode": 7,
   "download": "plugin.zip",
   "sha256": "2d4f83cdb849852ae54b9074e2ac80a276d974490b3e303ac4f2ba3d8e5af8eb",
@@ -2448,7 +2567,7 @@ zip -r ../com.example.myplugin.zip .
 <li><code>archive.extract</code> 不创建符号链接/硬链接。</li>
 <li>WebView 禁止远程脚本、图片、<code>fetch</code>；所有联网走 Bridge。</li>
 <li>增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。</li>
-<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.31 沿用同一固定 release 签名，可从 v0.0.30 正常覆盖升级。</li>
+<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.31 起沿用同一固定 release 签名；v0.0.34 可从 v0.0.33 正常覆盖升级。</li>
 <li>OEM 对 <code>Android/data</code>、<code>Android/obb</code> 可能还有额外限制。</li>
 <li>错误码与能力字段以 <code>getHostCapabilities()</code> 与实际运行环境为准。</li>
 </ul>

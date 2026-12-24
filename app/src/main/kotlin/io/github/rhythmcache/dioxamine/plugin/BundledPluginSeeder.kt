@@ -87,6 +87,9 @@ class BundledPluginSeeder(
                 is PluginInstallResult.Error -> {
                     AppLogger.w(TAG, "Bundled plugin $name was not installed: ${result.message}")
                 }
+                is PluginInstallResult.PermissionDenied -> {
+                    AppLogger.w(TAG, "Bundled plugin $name was not installed: new permissions were not confirmed")
+                }
             }
         } catch (e: Exception) {
             AppLogger.w(TAG, "Failed to install bundled plugin $name: ${e.message}")

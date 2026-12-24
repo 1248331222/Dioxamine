@@ -1,0 +1,15 @@
+v0.0.34
+
+- 工坊更新提示：
+  - 已安装插件对比九头蛇工坊与原版仓库索引显示更新行（最高 versionCode，平手九头蛇优先）。
+  - 底部创意工坊 tab 显示可更新数量角标；进入工坊自动刷新过期 feed（30 分钟）并保留手动刷新。
+  - 更新安装前如有新增权限会弹窗确认。
+- 性能：
+  - 新增 archive.payloadToSuper：逻辑分区从 payload 直接流式写入 super.img，不落地中间 .img；物理分区语义不变；与“payloadExtract→superPack”逐字节等价。
+  - ZIP 内 DEFLATED payload.bin 先解压到宿主私有临时文件再并行提取；payloadInspect 返回 payloadCompression/payloadStored。
+  - zipPack 支持 compression: "auto"（疑似不可压缩文件用 store），结果返回 storedEntries/deflatedEntries。
+  - payloadExtract/payloadToSuper 进度新增 preparingPayload 阶段；getHostCapabilities 声明 payloadToSuper、payloadCompressedZip、zipCompression 含 auto。
+- 内置插件：更新天树刷机到 v0.4.3（versionCode 25）。
+- 文档：插件开发文档更新至 v0.0.34 并重新生成工坊页内置文档。
+- 兼容：固定 release 签名不变，v0.0.33 可直接覆盖升级。
+- 版本号 0.0.34/10034。

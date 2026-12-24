@@ -318,4 +318,73 @@ class PluginOnlineRepositoryTest {
         assertEquals(stringResult.plugins[0].id, streamResult.plugins[0].id)
         assertEquals(stringResult.plugins[0].versionCode, streamResult.plugins[0].versionCode)
     }
+
+    @Test
+    fun mergeWorkshopFeedsPrefersHydraOnTieAndHigherVersionOtherwise() {
+        val hydra = indexItem("sample.plugin", "1.2.0", 3, "https://hydra.example/plugin.zip")
+        val officialLower = indexItem("sample.plugin", "1.0.0", 2, "https://official.example/plugin.zip")
+        val officialHigher = indexItem("sample.plugin", "1.3.0", 4, "https://official.example/new.zip")
+        assertEquals(3, mergeWorkshopFeeds(listOf(listOf(hydra), listOf(officialLower)))["sample.plugin"]!!.versionCode)
+        assertEquals(4, mergeWorkshopFeeds(listOf(listOf(hydra), listOf(officialHigher)))["sample.plugin"]!!.versionCode)
+        assertEquals("https://hydra.example/plugin.zip", mergeWorkshopFeeds(listOf(listOf(hydra), listOf(officialLower)))["sample.plugin"]!!.download)
+    }
+
+    @Test
+    fun buildAvailableUpdatesUsesNewestSourceAndOnlyNewerThanInstalled() {
+        val installed =
+            listOf(
+                manifest("sample.plugin", "1.0.0", 1),
+                manifest("other.plugin", "2.0.0", 5),
+            )
+        val workshop =
+            listOf(
+                indexItem("sample.plugin", "1.1.0", 2, "https://example/1.1.zip"),
+                indexItem("other.plugin", "1.0.0", 1, "https://example/old.zip"),
+                indexItem("missing.plugin", "1.0.0", 2, "https://example/missing.zip"),
+            )
+        val selfUpdate =
+            mapOf(
+                "sample.plugin" to
+                    PluginUpdateInfo(
+                        id = "sample.plugin",
+                        version = "1.2.0",
+                        versionCode = 3,
+                        download = "https://example/1.2.zip",
+                    ),
+            )
+        val updates = buildAvailableUpdates(installed, workshop, selfUpdate)
+        assertEquals(setOf("sample.plugin"), updates.keys)
+        assertEquals(3, updates.getValue("sample.plugin").versionCode)
+        assertEquals("https://example/1.2.zip", updates.getValue("sample.plugin").download)
+        val workshopOnly = buildAvailableUpdates(installed, workshop, emptyMap())
+        assertEquals(2, workshopOnly.getValue("sample.plugin").versionCode)
+    }
+
+    private fun indexItem(
+        id: String,
+        version: String,
+        versionCode: Int,
+        download: String,
+    ): PluginIndexItem =
+        PluginIndexItem(
+            id = id,
+            name = id,
+            version = version,
+            versionCode = versionCode,
+            download = download,
+        )
+
+    private fun manifest(
+        id: String,
+        version: String,
+        versionCode: Int,
+    ): PluginManifest =
+        PluginManifest(
+            schemaVersion = 1,
+            id = id,
+            name = id,
+            version = version,
+            versionCode = versionCode,
+            entry = "index.html",
+        )
 }

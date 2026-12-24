@@ -1,5 +1,6 @@
 package io.github.rhythmcache.dioxamine.ui.liquid
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,7 +8,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import kotlin.math.abs
@@ -31,6 +35,7 @@ fun RowScope.LiquidTabItem(
     label: String,
     index: Int,
     enabled: Boolean = true,
+    badgeCount: Int = 0,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val neutral = MaterialTheme.colorScheme.onSurface
@@ -102,5 +107,22 @@ fun RowScope.LiquidTabItem(
         }
         Label(tint = neutral, isAccentCopy = false)
         Label(tint = accent, isAccentCopy = true)
+        if (badgeCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 10.dp)
+                    .background(MaterialTheme.colorScheme.error, RoundedCornerShape(50))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onError,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }

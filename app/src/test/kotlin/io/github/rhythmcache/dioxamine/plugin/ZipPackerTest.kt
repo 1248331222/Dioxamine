@@ -115,6 +115,37 @@ class ZipPackerTest {
     }
 
     @Test
+    fun autoCompressionStoresLikelyIncompressibleFilesAndDeflatesText() {
+        val imageBytes = ByteArray(64 * 1024) { index -> ((index * 31) % 251).toByte() }
+        val textBytes = "hello creative workshop ".repeat(1000).toByteArray()
+        write("system.img", imageBytes)
+        write("notes.txt", textBytes)
+        listOf(1, 4).forEach { threads ->
+            val destination = File(tempDir, "auto-$threads.zip")
+            val result =
+                ZipPacker.pack(
+                    ZipPackOptions(
+                        sourceDir = sourceDir,
+                        destFile = destination,
+                        compression = "auto",
+                        level = 1,
+                        threads = threads,
+                    ),
+                    ArchiveTaskReporter("zip-auto-$threads", {}),
+                )
+            assertEquals("auto", result.compression)
+            assertEquals(1, result.storedEntries)
+            assertEquals(1, result.deflatedEntries)
+            ZipFile(destination).use { zip ->
+                assertEquals(ZipEntry.STORED, zip.getEntry("system.img").method)
+                assertEquals(ZipEntry.DEFLATED, zip.getEntry("notes.txt").method)
+                assertArrayEquals(imageBytes, readEntry(zip, "system.img"))
+                assertArrayEquals(textBytes, readEntry(zip, "notes.txt"))
+            }
+        }
+    }
+
+    @Test
     fun threadCountIsValidated() {
         write("boot.img", ByteArray(1024))
         val errors =

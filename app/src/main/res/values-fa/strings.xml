@@ -162,6 +162,9 @@
     <string name="plugin_btn_update">به‌روزرسانی</string>
     <string name="plugin_btn_updating">در حال به‌روزرسانی…</string>
     <string name="plugin_btn_changelog">تغییرات</string>
+    <string name="plugin_update_new_permissions_title">مجوزهای جدید لازم است</string>
+    <string name="plugin_update_new_permissions_message">%1$s می‌خواهد این مجوزها را اضافه کند:</string>
+    <string name="plugin_msg_update_permission_denied">به‌روزرسانی لغو شد</string>
     <string name="plugin_msg_download_failed">دانلود به‌روزرسانی افزونه ناموفق بود</string>
     <string name="cd_more_options">گزینه‌های بیشتر</string>
 

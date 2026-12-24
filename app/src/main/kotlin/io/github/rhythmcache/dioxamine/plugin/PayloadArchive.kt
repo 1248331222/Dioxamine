@@ -5,6 +5,7 @@ import java.io.Closeable
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -31,6 +32,9 @@ internal class PayloadSource private constructor(
     private val zipEntry: ZipEntry?,
     val length: Long,
     val displayPath: String,
+    val payloadCompression: String = "stored",
+    val payloadStored: Boolean = true,
+    private var deleteOnClose: Boolean = false,
 ) : Closeable {
     fun openStream(): InputStream =
         if (zipFile != null && zipEntry != null) {
@@ -38,6 +42,82 @@ internal class PayloadSource private constructor(
         } else {
             FileInputStream(file)
         }
+
+    /**
+     * Returns a source whose payload data can be read with random access. Plain payloads
+     * and STORED root entries are already seekable. A compressed (for example DEFLATED)
+     * payload.bin is streamed once into a temporary file owned by the host so the parallel
+     * random-access extractor can be reused; the temporary file is deleted on close.
+     */
+    fun materializeForRandomAccess(
+        tempDir: File,
+        reporter: ArchiveTaskReporter,
+    ): PayloadSource {
+        if (payloadStored) return this
+        if (!tempDir.exists() && !tempDir.mkdirs() && !tempDir.isDirectory) {
+            throw ArchiveOperationException(
+                ArchiveErrorCodes.IO_ERROR,
+                "Cannot create temporary directory: ${tempDir.absolutePath}",
+            )
+        }
+        val needed = length.coerceAtLeast(0L)
+        val usable = tempDir.usableSpace
+        if (usable in 1L until needed) {
+            throw ArchiveOperationException(
+                ArchiveErrorCodes.IO_ERROR,
+                "Not enough temporary storage for compressed payload.bin (need $needed bytes)",
+            )
+        }
+        val temp = File.createTempFile("payload-", ".bin", tempDir)
+        try {
+            reporter.report(
+                "preparingPayload",
+                current = 0L,
+                total = length,
+                message = "Extracting payload.bin from zip",
+                force = true,
+            )
+            var copied = 0L
+            openStream().use { input ->
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        reporter.checkCancelled()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        output.write(buffer, 0, read)
+                        copied += read
+                        reporter.report(
+                            "preparingPayload",
+                            current = copied,
+                            total = length,
+                            message = "Extracting payload.bin from zip",
+                        )
+                    }
+                }
+            }
+            if (length >= 0L && temp.length() != length) {
+                throw ArchiveOperationException(
+                    ArchiveErrorCodes.INVALID_PAYLOAD,
+                    "Decompressed payload.bin size mismatch: ${temp.length()} != $length",
+                )
+            }
+            return PayloadSource(
+                file = temp,
+                zipFile = null,
+                zipEntry = null,
+                length = temp.length(),
+                displayPath = "$displayPath (temporary)",
+                payloadCompression = payloadCompression,
+                payloadStored = true,
+                deleteOnClose = true,
+            )
+        } catch (e: Throwable) {
+            runCatching { temp.delete() }
+            throw e
+        }
+    }
 
     /**
      * Returns a random-access view of the payload data blobs when the
@@ -71,6 +151,9 @@ internal class PayloadSource private constructor(
 
     override fun close() {
         runCatching { zipFile?.close() }
+        if (deleteOnClose) {
+            runCatching { file.delete() }
+        }
     }
 
     companion object {
@@ -108,6 +191,13 @@ internal class PayloadSource private constructor(
                     zipEntry = entry,
                     length = entry.size,
                     displayPath = "${file.absolutePath}!/payload.bin",
+                    payloadCompression =
+                        when (entry.method) {
+                            ZipEntry.STORED -> "stored"
+                            ZipEntry.DEFLATED -> "deflated"
+                            else -> "other"
+                        },
+                    payloadStored = entry.method == ZipEntry.STORED,
                 )
             }
             if (count < 4 || !head.contentEquals(byteArrayOf('C'.code.toByte(), 'r'.code.toByte(), 'A'.code.toByte(), 'U'.code.toByte()))) {
@@ -122,6 +212,8 @@ internal class PayloadSource private constructor(
                 zipEntry = null,
                 length = file.length(),
                 displayPath = file.absolutePath,
+                payloadCompression = "stored",
+                payloadStored = true,
             )
         }
     }
@@ -154,6 +246,8 @@ internal object PayloadArchive {
                 version = parsed.version,
                 manifest = parsed.manifest,
                 warnings = parsed.manifest.warnings,
+                payloadCompression = source.payloadCompression,
+                payloadStored = source.payloadStored,
             )
         } finally {
             source.close()
@@ -165,8 +259,10 @@ internal object PayloadArchive {
         destDir: File,
         options: PayloadExtractOptions,
         reporter: ArchiveTaskReporter,
+        tempDir: File? = null,
     ): PayloadExtractResult {
         val source = PayloadSource.open(file)
+        var activeSource = source
         val rafs = mutableMapOf<String, RandomAccessFile>()
         val temps = mutableMapOf<String, File>()
         try {
@@ -225,7 +321,14 @@ internal object PayloadArchive {
                     val temp = File.createTempFile("archive-${partition.name}.", ".part", destDir)
                     temps[partition.name] = temp
                 }
-            val parallelAccess = if (threads > 1) source.parallelDataAccess(parsed.dataBlobOffset) else null
+            if (!source.payloadStored && threads > 1) {
+                activeSource =
+                    source.materializeForRandomAccess(
+                        tempDir ?: defaultArchiveTempDir(),
+                        reporter,
+                    )
+            }
+            val parallelAccess = if (threads > 1) activeSource.parallelDataAccess(parsed.dataBlobOffset) else null
             val effectiveThreads = if (parallelAccess != null) threads else 1
             var written = 0L
             if (parallelAccess != null && effectiveThreads > 1) {
@@ -250,7 +353,7 @@ internal object PayloadArchive {
                             }
                     }.sortedBy { it.operation.dataOffset ?: Long.MAX_VALUE }
                 if (dataOps.isNotEmpty()) {
-                    source.openStream().use { rawStream ->
+                    activeSource.openStream().use { rawStream ->
                         var position = 0L
                         skipFully(rawStream, parsed.dataBlobOffset)
                         position = parsed.dataBlobOffset
@@ -392,8 +495,483 @@ internal object PayloadArchive {
         } finally {
             rafs.values.forEach { runCatching { it.close() } }
             temps.values.forEach { runCatching { it.delete() } }
+            if (activeSource !== source) {
+                runCatching { activeSource.close() }
+            }
             source.close()
         }
+    }
+
+    internal fun defaultArchiveTempDir(): File =
+        File(System.getProperty("java.io.tmpdir") ?: "/tmp", "dioxamine-archive").apply { mkdirs() }
+
+    fun payloadToSuper(
+        file: File,
+        options: PayloadToSuperOptions,
+        reporter: ArchiveTaskReporter,
+        tempDir: File? = null,
+    ): PayloadToSuperResult {
+        val source = PayloadSource.open(file)
+        var activeSource = source
+        var session: SuperImagePacker.SuperStreamSession? = null
+        val physicalTemps = LinkedHashMap<String, File>()
+        val outputChannels = LinkedHashMap<String, FileChannel>()
+        var sourceChannel: FileChannel? = null
+        var executor: java.util.concurrent.ExecutorService? = null
+        try {
+            val parsed = parse(source)
+            if (!parsed.manifest.isFull) {
+                val detail = parsed.manifest.warnings.joinToString("；").ifBlank { "payload 不是完整 OTA" }
+                throw ArchiveOperationException(ArchiveErrorCodes.UNSUPPORTED_PAYLOAD, "只支持完整 OTA：$detail")
+            }
+            val blockSize = parsed.manifest.blockSize
+            val byName = parsed.manifest.partitions.associateBy { it.name }
+            val logicalNames = options.logicalPartitions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (logicalNames.isEmpty()) {
+                throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "logicalPartitions cannot be empty")
+            }
+            logicalNames.forEach { name ->
+                if (!byName.containsKey(name)) {
+                    throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Payload partition not found: $name")
+                }
+            }
+            val physicalNames =
+                (if (options.physicalPartitions == null) {
+                    parsed.manifest.partitions.map { it.name }.filterNot { it in logicalNames.toSet() }
+                } else {
+                    options.physicalPartitions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                }).also { names ->
+                    names.forEach { name ->
+                        if (!byName.containsKey(name)) {
+                            throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Payload partition not found: $name")
+                        }
+                    }
+                }
+            val overlap = logicalNames.intersect(physicalNames.toSet())
+            if (overlap.isNotEmpty()) {
+                throw ArchiveOperationException(
+                    ArchiveErrorCodes.INVALID_ARGUMENT,
+                    "Partitions cannot be both logical and physical: ${overlap.joinToString(", ")}",
+                )
+            }
+            val logicalPartitions = logicalNames.map { byName.getValue(it) }
+            val physicalPartitions = physicalNames.map { byName.getValue(it) }
+            (logicalPartitions + physicalPartitions).forEach {
+                validatePartition(it, blockSize, source.length, parsed.dataBlobOffset)
+            }
+            val destDir = options.destDir
+            if (physicalPartitions.isNotEmpty()) {
+                if (destDir == null) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_ARGUMENT,
+                        "destDir is required to extract physical partitions",
+                    )
+                }
+                if (destDir.exists() && !destDir.isDirectory) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_ARGUMENT,
+                        "Destination is not a directory: ${destDir.absolutePath}",
+                    )
+                }
+                if (!destDir.exists() && !destDir.mkdirs() && !destDir.isDirectory) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_ARGUMENT,
+                        "Cannot create destination directory: ${destDir.absolutePath}",
+                    )
+                }
+            }
+            val physicalToWrite =
+                if (destDir == null) {
+                    emptyList()
+                } else {
+                    physicalPartitions.filter { partition ->
+                        options.overwrite || !File(destDir, outputName(partition.name)).exists()
+                    }
+                }
+            val skippedPhysical = physicalPartitions.filterNot { it in physicalToWrite }.map { it.name }
+            if (!source.payloadStored) {
+                activeSource =
+                    source.materializeForRandomAccess(
+                        tempDir ?: defaultArchiveTempDir(),
+                        reporter,
+                    )
+            }
+            val totalBytes =
+                physicalToWrite.sumOf { it.effectiveSize(blockSize) } +
+                    logicalPartitions.sumOf { it.effectiveSize(blockSize) }
+            val jobCount =
+                maxOf(1, physicalToWrite.sumOf { it.operations.size } + logicalPartitions.sumOf { it.operations.size })
+            val threads = ArchiveConcurrency.resolve(options.threads, jobCount)
+            reporter.report("checking", current = 0L, total = totalBytes, message = "Checking payload", force = true)
+            val stream =
+                SuperImagePacker.openStream(
+                    options =
+                        SuperStreamOptions(
+                            outputPath = options.outputPath,
+                            superSize = options.superSize,
+                            slot = options.slot,
+                            groupMaxA = options.groupMaxA,
+                            groupMaxB = options.groupMaxB,
+                            metadataMaxSize = options.metadataMaxSize,
+                            metadataSlotCount = options.metadataSlotCount,
+                            logicalBlockSize = options.logicalBlockSize,
+                            headerVersion = options.headerVersion,
+                            virtualAb = options.virtualAb,
+                            sparse = options.sparse,
+                            verify = options.verify,
+                            overwrite = options.overwrite,
+                        ),
+                    partitions = logicalPartitions.map { SuperStreamImageSpec(it.name, it.effectiveSize(blockSize)) },
+                    reporter = reporter,
+                )
+            session = stream
+            physicalToWrite.forEach { partition ->
+                val temp = File.createTempFile("archive-${partition.name}.", ".part", destDir!!)
+                physicalTemps[partition.name] = temp
+                RandomAccessFile(temp, "rw").use { it.setLength(partition.effectiveSize(blockSize)) }
+                outputChannels[partition.name] = FileChannel.open(temp.toPath(), StandardOpenOption.WRITE)
+            }
+            val access =
+                activeSource.parallelDataAccess(parsed.dataBlobOffset)
+                    ?: throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, "Payload data is not randomly accessible")
+            val srcChannel = FileChannel.open(access.file.toPath(), StandardOpenOption.READ)
+            sourceChannel = srcChannel
+
+            val tasks = mutableListOf<CombinedOperation>()
+            physicalToWrite.forEach { partition ->
+                partition.operations.forEach { operation ->
+                    tasks += CombinedOperation(partition, false, operation, operation.outputBytes(blockSize))
+                }
+            }
+            logicalPartitions.forEach { partition ->
+                partition.operations.forEach { operation ->
+                    tasks += CombinedOperation(partition, true, operation, operation.outputBytes(blockSize))
+                }
+            }
+            val ordered = tasks.sortedByDescending { it.expectedOutput }
+            val written = AtomicLong(0L)
+            val taskExecutor = Executors.newFixedThreadPool(minOf(threads, maxOf(1, ordered.size)))
+            executor = taskExecutor
+            val completion = ExecutorCompletionService<Unit>(taskExecutor)
+            val futures =
+                ordered.map { task ->
+                    completion.submit(
+                        Callable {
+                            reporter.checkCancelled()
+                            if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+                            executeCombinedOperation(
+                                task = task,
+                                blockSize = blockSize,
+                                access = access,
+                                sourceChannel = srcChannel,
+                                outputChannel = if (task.logical) null else outputChannels.getValue(task.partition.name),
+                                session = if (task.logical) stream else null,
+                                reporter = reporter,
+                                written = written,
+                                total = totalBytes,
+                                verify = options.verify,
+                            )
+                        },
+                    )
+                }
+            try {
+                repeat(ordered.size) {
+                    try {
+                        completion.take().get()
+                    } catch (e: ExecutionException) {
+                        futures.forEach { it.cancel(true) }
+                        val cause = e.cause
+                        when (cause) {
+                            is ArchiveOperationException -> throw cause
+                            is IOException -> throw ArchiveOperationException(
+                                ArchiveErrorCodes.IO_ERROR,
+                                cause.message ?: "payload extraction failed",
+                            )
+                            else -> throw ArchiveOperationException(
+                                ArchiveErrorCodes.IO_ERROR,
+                                cause?.message ?: "payload extraction failed",
+                            )
+                        }
+                    } catch (e: InterruptedException) {
+                        futures.forEach { it.cancel(true) }
+                        Thread.currentThread().interrupt()
+                        throw ArchiveCancelledException()
+                    }
+                }
+            } finally {
+                taskExecutor.shutdownNow()
+                runCatching { taskExecutor.awaitTermination(5, TimeUnit.SECONDS) }
+                executor = null
+            }
+            outputChannels.values.forEach { runCatching { it.close() } }
+            outputChannels.clear()
+
+            reporter.report("verifying", current = written.get(), total = totalBytes, message = "Verifying partitions", force = true)
+            val physicalHashes = hashPartitionsInParallel(physicalToWrite, physicalTemps, reporter)
+            val logicalHashes = hashLogicalPartitions(logicalPartitions, stream, reporter)
+            val warnings = parsed.manifest.warnings.toMutableList()
+            if (!options.verify) warnings += "已关闭哈希校验"
+            val physicalResult =
+                physicalToWrite.map { partition ->
+                    val expectedSize = partition.effectiveSize(blockSize)
+                    val sha = physicalHashes.getValue(partition.name)
+                    if (options.verify && partition.sha256 != null && !sha.equals(partition.sha256, ignoreCase = true)) {
+                        throw ArchiveOperationException(
+                            ArchiveErrorCodes.HASH_MISMATCH,
+                            "partition SHA-256 mismatch for ${partition.name}",
+                        )
+                    }
+                    PayloadExtractedPartition(
+                        name = partition.name,
+                        path = File(destDir, outputName(partition.name)).absolutePath,
+                        size = expectedSize,
+                        sha256 = sha,
+                    )
+                }
+            val layoutImages = stream.images
+            val logicalResult =
+                logicalPartitions.mapIndexed { index, partition ->
+                    val expectedSize = partition.effectiveSize(blockSize)
+                    val sha = logicalHashes.getValue(partition.name)
+                    if (options.verify && partition.sha256 != null && !sha.equals(partition.sha256, ignoreCase = true)) {
+                        throw ArchiveOperationException(
+                            ArchiveErrorCodes.HASH_MISMATCH,
+                            "partition SHA-256 mismatch for ${partition.name}",
+                        )
+                    }
+                    val layoutImage = layoutImages[index]
+                    PayloadToSuperLogicalPartition(
+                        name = partition.name,
+                        superName = layoutImage.name,
+                        slot = options.slot,
+                        startSector = layoutImage.startSector,
+                        sectors = layoutImage.sectors,
+                        bytes = expectedSize,
+                        sha256 = sha,
+                    )
+                }
+            reporter.report("verifying", current = 0L, total = totalBytes, message = "Verifying super image", force = true)
+            stream.verifyStructure(reporter, logicalPartitions.sumOf { it.effectiveSize(blockSize) })
+            reporter.checkCancelled()
+            val superSha = stream.sha256Output()
+            warnings += stream.superWarnings()
+            physicalToWrite.forEach { partition ->
+                val temp = physicalTemps.getValue(partition.name)
+                val finalFile = File(destDir, outputName(partition.name))
+                if (!commitTemp(temp, finalFile)) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_ARGUMENT,
+                        "Cannot replace ${finalFile.absolutePath}",
+                    )
+                }
+            }
+            if (!stream.commit()) {
+                throw ArchiveOperationException(
+                    ArchiveErrorCodes.INVALID_ARGUMENT,
+                    "Cannot replace ${options.outputPath.absolutePath}",
+                )
+            }
+            reporter.report("done", current = totalBytes, total = totalBytes, message = "Done", force = true)
+            return PayloadToSuperResult(
+                path = options.outputPath.absolutePath,
+                size = options.outputPath.length(),
+                rawSize = options.superSize,
+                sparse = options.sparse,
+                chunks = stream.chunks,
+                totalBlocks = stream.totalBlocks,
+                sha256 = superSha,
+                physical = physicalResult,
+                partitions = logicalResult,
+                skipped = skippedPhysical,
+                warnings = warnings,
+                threads = threads,
+            )
+        } finally {
+            executor?.shutdownNow()
+            outputChannels.values.forEach { runCatching { it.close() } }
+            runCatching { sourceChannel?.close() }
+            runCatching { session?.close() }
+            physicalTemps.values.forEach { runCatching { it.delete() } }
+            if (activeSource !== source) {
+                runCatching { activeSource.close() }
+            }
+            source.close()
+        }
+    }
+
+    private data class CombinedOperation(
+        val partition: PayloadPartition,
+        val logical: Boolean,
+        val operation: PayloadOperation,
+        val expectedOutput: Long,
+    )
+
+    private fun executeCombinedOperation(
+        task: CombinedOperation,
+        blockSize: Int,
+        access: PayloadFileDataAccess,
+        sourceChannel: FileChannel,
+        outputChannel: FileChannel?,
+        session: SuperImagePacker.SuperStreamSession?,
+        reporter: ArchiveTaskReporter,
+        written: AtomicLong,
+        total: Long,
+        verify: Boolean,
+    ) {
+        val partition = task.partition
+        val operation = task.operation
+        reporter.checkCancelled()
+        if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+        when {
+            operation.type == PayloadOperationType.ZERO || operation.type == PayloadOperationType.DISCARD -> {
+                if (task.logical) {
+                    // Fresh temp output reads as zero in unwritten regions; just account progress.
+                    var remaining = task.expectedOutput
+                    while (remaining > 0L) {
+                        reporter.checkCancelled()
+                        if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
+                        val step = minOf(remaining, COPY_BUFFER.toLong())
+                        remaining -= step
+                        val current = written.addAndGet(step)
+                        reporter.report(
+                            "packing",
+                            partition = partition.name,
+                            current = current,
+                            total = total,
+                            message = "Packing ${partition.name}",
+                        )
+                    }
+                } else {
+                    val output = channelExtentOutputStream(blockSize, operation.dstExtents, outputChannel!!)
+                    writeZerosAtomic(output, task.expectedOutput, reporter, partition.name, written, total)
+                    if (output.written != task.expectedOutput) {
+                        throw ArchiveOperationException(
+                            ArchiveErrorCodes.INVALID_PAYLOAD,
+                            "zero operation output size mismatch for ${partition.name}",
+                        )
+                    }
+                }
+            }
+            operation.type.isDataOperation -> {
+                val dataOffset =
+                    operation.dataOffset
+                        ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation missing data_offset")
+                val dataLength =
+                    operation.dataLength
+                        ?: throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation missing data_length")
+                if (access.dataBaseOffset > Long.MAX_VALUE - dataOffset ||
+                    dataLength > Long.MAX_VALUE - access.dataBaseOffset - dataOffset
+                ) {
+                    throw ArchiveOperationException(ArchiveErrorCodes.INVALID_PAYLOAD, "operation data offset overflow in ${partition.name}")
+                }
+                val bounded =
+                    BoundedDigestInputStream(
+                        PositionalChannelInputStream(sourceChannel, access.dataBaseOffset + dataOffset),
+                        dataLength,
+                    )
+                val output =
+                    if (task.logical) {
+                        ExtentOutputStream(blockSize, operation.dstExtents) { position, data, offset, length ->
+                            session!!.writeAt(partition.name, position, data, offset, length)
+                        }
+                    } else {
+                        channelExtentOutputStream(blockSize, operation.dstExtents, outputChannel!!)
+                    }
+                if (task.expectedOutput == 0L && dataLength == 0L) {
+                    bounded.drain()
+                } else {
+                    val decoder = openDecoder(operation.type, bounded)
+                    try {
+                        copyWithProgressAtomic(
+                            input = decoder,
+                            output = output,
+                            reporter = reporter,
+                            partition = partition.name,
+                            written = written,
+                            total = total,
+                            phase = if (task.logical) "packing" else "extracting",
+                        )
+                    } finally {
+                        bounded.drain()
+                        runCatching { decoder.close() }
+                    }
+                }
+                if (output.written != task.expectedOutput) {
+                    throw ArchiveOperationException(
+                        ArchiveErrorCodes.INVALID_PAYLOAD,
+                        "operation output size mismatch for ${partition.name}: ${output.written} != ${task.expectedOutput}",
+                    )
+                }
+                if (verify && operation.dataSha256 != null) {
+                    val actual = bounded.digestHex()
+                    if (!actual.equals(operation.dataSha256, ignoreCase = true)) {
+                        throw ArchiveOperationException(
+                            ArchiveErrorCodes.HASH_MISMATCH,
+                            "data SHA-256 mismatch in ${partition.name}",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun hashLogicalPartitions(
+        partitions: List<PayloadPartition>,
+        session: SuperImagePacker.SuperStreamSession,
+        reporter: ArchiveTaskReporter,
+    ): Map<String, String> {
+        if (partitions.isEmpty()) return emptyMap()
+        val workers = minOf(ArchiveConcurrency.MAX_THREADS, partitions.size).coerceAtLeast(1)
+        if (workers == 1) {
+            reporter.checkCancelled()
+            return partitions.associate { it.name to digestLogicalPartition(session, it.name, reporter) }
+        }
+        val executor = Executors.newFixedThreadPool(workers)
+        try {
+            val futures =
+                partitions.map { partition ->
+                    partition.name to
+                        executor.submit(
+                            Callable {
+                                reporter.checkCancelled()
+                                digestLogicalPartition(session, partition.name, reporter)
+                            },
+                        )
+                }
+            val hashes = LinkedHashMap<String, String>(partitions.size)
+            futures.forEach { (name, future) ->
+                hashes[name] =
+                    try {
+                        future.get()
+                    } catch (e: ExecutionException) {
+                        val cause = e.cause
+                        when (cause) {
+                            is ArchiveOperationException -> throw cause
+                            is RuntimeException -> throw cause
+                            else -> throw ArchiveOperationException(
+                                ArchiveErrorCodes.IO_ERROR,
+                                cause?.message ?: "partition hash failed",
+                            )
+                        }
+                    } catch (e: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw ArchiveCancelledException()
+                    }
+            }
+            return hashes
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun digestLogicalPartition(
+        session: SuperImagePacker.SuperStreamSession,
+        partition: String,
+        reporter: ArchiveTaskReporter,
+    ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        session.digestPartition(partition, digest) { reporter.checkCancelled() }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
     private fun extractParallel(
@@ -596,6 +1174,7 @@ internal object PayloadArchive {
         partition: String,
         written: AtomicLong,
         total: Long,
+        phase: String = "extracting",
     ) {
         val buffer = ByteArray(COPY_BUFFER)
         while (true) {
@@ -607,11 +1186,11 @@ internal object PayloadArchive {
             output.write(buffer, 0, read)
             val current = written.addAndGet(read.toLong())
             reporter.report(
-                "extracting",
+                phase,
                 partition = partition,
                 current = current,
                 total = total,
-                message = "Extracting $partition",
+                message = if (phase == "packing") "Packing $partition" else "Extracting $partition",
             )
         }
     }

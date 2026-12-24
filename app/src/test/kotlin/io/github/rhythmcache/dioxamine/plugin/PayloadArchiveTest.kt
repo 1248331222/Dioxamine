@@ -217,15 +217,14 @@ class PayloadArchiveTest {
     }
 
     @Test
-    fun compressedZipEntryFallsBackToSequentialExtraction() {
+    fun compressedZipEntryIsDecompressedForParallelExtractionAndTempCleaned() {
         val built = buildPayload()
         val zip = File(tempDir, "deflated-ota.zip")
-        ZipOutputStream(FileOutputStream(zip)).use { output ->
-            val entry = ZipEntry("payload.bin").apply { method = ZipEntry.DEFLATED }
-            output.putNextEntry(entry)
-            output.write(built.bytes)
-            output.closeEntry()
-        }
+        writeDeflatedZip(zip, "payload.bin", built.bytes)
+        val inspection = PayloadArchive.inspect(zip)
+        assertEquals("deflated", inspection.payloadCompression)
+        assertFalse(inspection.payloadStored)
+        val tempPayloadDir = File(tempDir, "payload-tmp")
         val dest = File(tempDir, "deflated-out")
         val result =
             PayloadArchive.extract(
@@ -233,10 +232,193 @@ class PayloadArchiveTest {
                 dest,
                 PayloadExtractOptions(partitions = listOf("raw", "mix"), overwrite = true, verify = true, threads = 4),
                 ArchiveTaskReporter("deflated", {}),
+                tempDir = tempPayloadDir,
             )
-        assertEquals(1, result.threads)
+        assertEquals(4, result.threads)
         assertTrue(File(dest, "raw.img").readBytes().contentEquals(built.images.getValue("raw")))
         assertTrue(File(dest, "mix.img").readBytes().contentEquals(built.images.getValue("mix")))
+        assertTrue(tempPayloadDir.listFiles().orEmpty().none { it.name.startsWith("payload-") })
+    }
+
+    @Test
+    fun payloadInspectReportsStoredCompressionForDirectAndStoredZip() {
+        val built = buildPayload()
+        val payload = File(tempDir, "plain.bin").apply { writeBytes(built.bytes) }
+        val storedZip = File(tempDir, "stored.zip")
+        writeStoredZip(storedZip, "payload.bin", built.bytes)
+        listOf(payload, storedZip).forEach { source ->
+            val inspection = PayloadArchive.inspect(source)
+            assertEquals("stored", inspection.payloadCompression)
+            assertTrue(inspection.payloadStored)
+        }
+    }
+
+    @Test
+    fun payloadToSuperMatchesExtractThenSuperPackAndLeavesNoLogicalImages() {
+        val built = buildPayload()
+        val payload = File(tempDir, "p2s.bin").apply { writeBytes(built.bytes) }
+        val logical = listOf("raw", "bz", "xz")
+        val physical = listOf("zstd", "mix")
+        val superSize = 8L * 1024 * 1024
+        listOf(true, false).forEach { sparse ->
+            val label = if (sparse) "sparse" else "raw"
+            val oldOut = File(tempDir, "old-out-$label")
+            PayloadArchive.extract(
+                payload,
+                oldOut,
+                PayloadExtractOptions(partitions = logical + physical, overwrite = true, verify = true, threads = 4),
+                ArchiveTaskReporter("old-extract-$label", {}),
+            )
+            val oldSuper = File(tempDir, "old-super-$label.img")
+            SuperImagePacker.pack(
+                SuperPackOptions(
+                    outputPath = oldSuper,
+                    superSize = superSize,
+                    slot = "a",
+                    groupMaxA = 8L * 1024 * 1024,
+                    groupMaxB = 8L * 1024 * 1024,
+                    metadataMaxSize = 65536,
+                    metadataSlotCount = 3,
+                    logicalBlockSize = 4096,
+                    headerVersion = "10.2",
+                    virtualAb = true,
+                    sparse = sparse,
+                    verify = true,
+                    overwrite = true,
+                    images = logical.map { SuperPackImage(it, File(oldOut, "$it.img")) },
+                ),
+                ArchiveTaskReporter("old-super-$label", {}),
+            )
+            val newOut = File(tempDir, "new-out-$label")
+            val newSuper = File(tempDir, "new-super-$label.img")
+            val result =
+                PayloadArchive.payloadToSuper(
+                    payload,
+                    PayloadToSuperOptions(
+                        outputPath = newSuper,
+                        superSize = superSize,
+                        groupMaxA = 8L * 1024 * 1024,
+                        groupMaxB = 8L * 1024 * 1024,
+                        destDir = newOut,
+                        logicalPartitions = logical,
+                        physicalPartitions = physical,
+                        sparse = sparse,
+                        verify = true,
+                        threads = 4,
+                    ),
+                    ArchiveTaskReporter("new-$label", {}),
+                )
+            assertTrue("$label super mismatch", oldSuper.readBytes().contentEquals(newSuper.readBytes()))
+            physical.forEach { name ->
+                assertTrue(File(newOut, "$name.img").readBytes().contentEquals(built.images.getValue(name)))
+            }
+            logical.forEach { name -> assertFalse("$label logical image should not exist: $name", File(newOut, "$name.img").exists()) }
+            assertEquals(logical.toSet(), result.partitions.map { it.name }.toSet())
+            assertEquals(physical.toSet(), result.physical.map { it.name }.toSet())
+            assertEquals(4, result.threads)
+            assertEquals(sparse, result.sparse)
+            val expectedSuperSha =
+                MessageDigest.getInstance("SHA-256").digest(newSuper.readBytes())
+                    .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+            assertEquals(expectedSuperSha, result.sha256)
+            assertTrue(newOut.listFiles().orEmpty().none { it.name.endsWith(".part") })
+            assertTrue(tempDir.listFiles().orEmpty().none { it.name.startsWith("super-new-super") && it.name.endsWith(".part") })
+        }
+    }
+
+    @Test
+    fun payloadToSuperMatchesForDeflatedZipAndCleansTempPayload() {
+        val built = buildPayload()
+        val plain = File(tempDir, "p2s-plain.bin").apply { writeBytes(built.bytes) }
+        val zip = File(tempDir, "p2s-deflated.zip")
+        writeDeflatedZip(zip, "payload.bin", built.bytes)
+        val superSize = 4L * 1024 * 1024
+        val options =
+            listOf("raw", "zstd").let { logical ->
+                PayloadToSuperOptions(
+                    outputPath = File(tempDir, "unused.img"),
+                    superSize = superSize,
+                    groupMaxA = 4L * 1024 * 1024,
+                    groupMaxB = 4L * 1024 * 1024,
+                    logicalPartitions = logical,
+                    physicalPartitions = emptyList(),
+                    verify = true,
+                    threads = 4,
+                )
+            }
+        val plainSuper = File(tempDir, "plain-super.img")
+        val zipSuper = File(tempDir, "zip-super.img")
+        val payloadTempDir = File(tempDir, "zip-payload-tmp")
+        PayloadArchive.payloadToSuper(
+            plain,
+            options.copy(outputPath = plainSuper),
+            ArchiveTaskReporter("p2s-plain", {}),
+        )
+        val result =
+            PayloadArchive.payloadToSuper(
+                zip,
+                options.copy(outputPath = zipSuper),
+                ArchiveTaskReporter("p2s-zip", {}),
+                tempDir = payloadTempDir,
+            )
+        assertTrue(plainSuper.readBytes().contentEquals(zipSuper.readBytes()))
+        assertEquals(2, result.threads)
+        assertTrue(payloadTempDir.listFiles().orEmpty().none { it.name.startsWith("payload-") })
+    }
+
+    @Test
+    fun payloadToSuperHashMismatchAndCancellationLeaveNoOutput() {
+        val badDataPayload =
+            File(tempDir, "p2s-bad-data.bin").apply { writeBytes(buildPayload(badDataHashFor = "raw").bytes) }
+        val badPartitionPayload =
+            File(tempDir, "p2s-bad-partition.bin").apply { writeBytes(buildPayload(badPartitionHashFor = "raw").bytes) }
+        listOf(badDataPayload, badPartitionPayload).forEachIndexed { index, payload ->
+            val output = File(tempDir, "p2s-bad-$index.img")
+            val error =
+                expectThrows<ArchiveOperationException> {
+                    PayloadArchive.payloadToSuper(
+                        payload,
+                        PayloadToSuperOptions(
+                            outputPath = output,
+                            superSize = 4L * 1024 * 1024,
+                            groupMaxA = 4L * 1024 * 1024,
+                            groupMaxB = 4L * 1024 * 1024,
+                            logicalPartitions = listOf("raw"),
+                            physicalPartitions = emptyList(),
+                            verify = true,
+                            threads = 4,
+                        ),
+                        ArchiveTaskReporter("p2s-bad-$index", {}),
+                    )
+                }
+            assertEquals(ArchiveErrorCodes.HASH_MISMATCH, error.code)
+            assertFalse(output.exists())
+            assertTrue(tempDir.listFiles().orEmpty().none { it.name.startsWith("super-p2s-bad-$index") && it.name.endsWith(".part") })
+        }
+
+        val cancelledPayload = File(tempDir, "p2s-cancel.bin").apply { writeBytes(buildPayload().bytes) }
+        val cancelOutput = File(tempDir, "p2s-cancel.img")
+        val reporter = ArchiveTaskReporter("p2s-cancel", {})
+        reporter.cancel()
+        val error =
+            expectThrows<ArchiveOperationException> {
+                PayloadArchive.payloadToSuper(
+                    cancelledPayload,
+                    PayloadToSuperOptions(
+                        outputPath = cancelOutput,
+                        superSize = 8L * 1024 * 1024,
+                        groupMaxA = 8L * 1024 * 1024,
+                        groupMaxB = 8L * 1024 * 1024,
+                        logicalPartitions = listOf("raw", "bz"),
+                        physicalPartitions = emptyList(),
+                        verify = true,
+                        threads = 4,
+                    ),
+                    reporter,
+                )
+            }
+        assertEquals(ArchiveErrorCodes.CANCELLED, error.code)
+        assertFalse(cancelOutput.exists())
     }
 
     @Test
@@ -418,6 +600,19 @@ class PayloadArchiveTest {
         ByteArray(blocks * blockSize) { index ->
             ((index * 31) + seed).toByte()
         }
+
+    private fun writeDeflatedZip(
+        file: File,
+        entryName: String,
+        bytes: ByteArray,
+    ) {
+        ZipOutputStream(FileOutputStream(file)).use { output ->
+            val entry = ZipEntry(entryName).apply { method = ZipEntry.DEFLATED }
+            output.putNextEntry(entry)
+            output.write(bytes)
+            output.closeEntry()
+        }
+    }
 
     private fun writeStoredZip(
         file: File,

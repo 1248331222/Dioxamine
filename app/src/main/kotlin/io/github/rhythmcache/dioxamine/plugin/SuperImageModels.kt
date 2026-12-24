@@ -24,6 +24,27 @@ internal data class SuperPackOptions(
     val images: List<SuperPackImage>,
 )
 
+internal data class SuperStreamImageSpec(
+    val partition: String,
+    val size: Long,
+)
+
+internal data class SuperStreamOptions(
+    val outputPath: File,
+    val superSize: Long,
+    val slot: String = "a",
+    val groupMaxA: Long,
+    val groupMaxB: Long,
+    val metadataMaxSize: Int = 65536,
+    val metadataSlotCount: Int = 3,
+    val logicalBlockSize: Int = 4096,
+    val headerVersion: String = "10.2",
+    val virtualAb: Boolean = true,
+    val sparse: Boolean = true,
+    val verify: Boolean = true,
+    val overwrite: Boolean = true,
+)
+
 internal data class SuperPackPartitionResult(
     val name: String,
     val slot: String,

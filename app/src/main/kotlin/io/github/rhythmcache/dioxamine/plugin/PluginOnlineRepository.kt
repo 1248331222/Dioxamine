@@ -188,6 +188,7 @@ suspend fun downloadAndInstallPlugin(
     context: Context,
     repo: PluginRepository,
     plugin: PluginIndexItem,
+    confirmNewPermissions: suspend (PluginManifest, List<PluginPermission>) -> Boolean = { _, _ -> true },
 ): PluginInstallResult = withContext(Dispatchers.IO) {
     val tempZip = File(context.cacheDir, "plugin_online_${plugin.id}_${UUID.randomUUID()}.zip")
     try {
@@ -196,6 +197,23 @@ suspend fun downloadAndInstallPlugin(
             return@withContext PluginInstallResult.Error(
                 context.getString(R.string.plugin_msg_download_failed),
             )
+        }
+        val current = repo.getInstalledManifest(plugin.id)
+        if (current != null) {
+            val newManifest = PluginUpdateChecker.readManifestFromZip(tempZip).getOrNull()
+            if (newManifest != null && newManifest.id == plugin.id) {
+                val currentPermissions =
+                    current.permissions.allList().mapNotNull { PluginPermission.fromManifestString(it) }.toSet()
+                val newPermissions =
+                    newManifest.permissions.allList()
+                        .mapNotNull { PluginPermission.fromManifestString(it) }
+                        .toSet() - currentPermissions
+                if (newPermissions.isNotEmpty() &&
+                    !confirmNewPermissions(newManifest, newPermissions.toList())
+                ) {
+                    return@withContext PluginInstallResult.PermissionDenied(newPermissions.toList())
+                }
+            }
         }
         repo.installFromZipFile(tempZip)
     } finally {

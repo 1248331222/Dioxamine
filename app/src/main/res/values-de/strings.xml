@@ -162,6 +162,9 @@
     <string name="plugin_btn_update">Aktualisieren</string>
     <string name="plugin_btn_updating">Aktualisiere…</string>
     <string name="plugin_btn_changelog">Änderungsprotokoll</string>
+    <string name="plugin_update_new_permissions_title">Neue Berechtigungen erforderlich</string>
+    <string name="plugin_update_new_permissions_message">%1$s möchte folgende Berechtigungen hinzufügen:</string>
+    <string name="plugin_msg_update_permission_denied">Aktualisierung abgebrochen</string>
     <string name="plugin_msg_download_failed">Erweiterung-Update konnte nicht heruntergeladen werden</string>
     <string name="cd_more_options">Weitere Optionen</string>
 

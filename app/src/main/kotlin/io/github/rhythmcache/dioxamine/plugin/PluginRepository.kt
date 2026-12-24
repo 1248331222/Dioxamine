@@ -12,7 +12,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,6 +25,7 @@ class PluginRepository(
 ) {
     companion object {
         private const val TAG = "PluginRepository"
+        private const val WORKSHOP_FEED_MAX_AGE_MS = 30 * 60 * 1000L
     }
 
     private val installer = PluginInstaller(context)
@@ -37,6 +37,21 @@ class PluginRepository(
     private val _availableUpdates = MutableStateFlow<Map<String, PluginUpdateInfo>>(emptyMap())
     val availableUpdates: StateFlow<Map<String, PluginUpdateInfo>> = _availableUpdates.asStateFlow()
     private val checkUpdatesMutex = Mutex()
+    private val workshopUpdatesMutex = Mutex()
+    private val updatePublishLock = Any()
+    private var selfUpdates: Map<String, PluginUpdateInfo> = emptyMap()
+    private var workshopItems: Map<String, PluginIndexItem> = emptyMap()
+
+    private fun publishAvailableUpdates() {
+        synchronized(updatePublishLock) {
+            _availableUpdates.value =
+                buildAvailableUpdates(
+                    installed = _installedPlugins.value,
+                    workshopItems = workshopItems.values,
+                    selfUpdates = selfUpdates,
+                )
+        }
+    }
 
     init {
         scope.launch {
@@ -50,7 +65,8 @@ class PluginRepository(
             val pluginsDir = File(context.filesDir, "plugins")
             if (!pluginsDir.exists() || !pluginsDir.isDirectory) {
                 _installedPlugins.value = emptyList()
-                _availableUpdates.value = emptyMap()
+                selfUpdates = emptyMap()
+                publishAvailableUpdates()
                 return@withContext
             }
 
@@ -86,14 +102,7 @@ class PluginRepository(
 
             val plugins = validManifests.distinctBy { it.id }.sortedBy { it.name }
             _installedPlugins.value = plugins
-
-            _availableUpdates.update { currentUpdates ->
-                val manifestMap = plugins.associateBy { it.id }
-                currentUpdates.filter { (id, update) ->
-                    val installed = manifestMap[id]
-                    installed != null && update.versionCode > installed.versionCode
-                }
-            }
+            publishAvailableUpdates()
         }
 
     suspend fun checkForUpdates() =
@@ -102,7 +111,8 @@ class PluginRepository(
                 val plugins = _installedPlugins.value
                 val checkable = plugins.filter { !it.updateJson.isNullOrBlank() }
                 if (checkable.isEmpty()) {
-                    _availableUpdates.value = emptyMap()
+                    selfUpdates = emptyMap()
+                    publishAvailableUpdates()
                     return@withLock
                 }
 
@@ -121,13 +131,42 @@ class PluginRepository(
                         }.awaitAll().filterNotNull().toMap()
                     }
 
-                _availableUpdates.update { currentUpdates ->
-                    val latestInstalled = _installedPlugins.value.associateBy { it.id }
-                    (currentUpdates + updates).filter { (id, update) ->
-                        val installed = latestInstalled[id]
-                        installed != null && update.versionCode > installed.versionCode
-                    }
+                selfUpdates = updates
+                publishAvailableUpdates()
+            }
+        }
+
+    /**
+     * Checks the workshop repository indexes (九头蛇工坊 and the original repository) for newer
+     * versions of installed plugins. Cached indexes are used immediately; when a cached index is
+     * missing or older than [WORKSHOP_FEED_MAX_AGE_MS] (or [forceRefresh] is true), the index is
+     * fetched from the network first and the cached copy is used on failure.
+     */
+    suspend fun checkWorkshopUpdates(forceRefresh: Boolean = false) =
+        withContext(Dispatchers.IO) {
+            workshopUpdatesMutex.withLock {
+                val managers =
+                    listOf(
+                        PluginOnlineRepositoryManager.hydra(context),
+                        PluginOnlineRepositoryManager(context),
+                    )
+                val feeds = mutableListOf<List<PluginIndexItem>>()
+                val now = System.currentTimeMillis()
+                managers.forEach { manager ->
+                    val cached = manager.loadCache()
+                    val shouldRefresh =
+                        forceRefresh || cached == null ||
+                            now - cached.fetchedAtMs >= WORKSHOP_FEED_MAX_AGE_MS
+                    val feed =
+                        if (shouldRefresh) {
+                            manager.fetchFromNetwork().getOrNull() ?: cached
+                        } else {
+                            cached
+                        }
+                    feed?.let { feeds += it.plugins }
                 }
+                workshopItems = mergeWorkshopFeeds(feeds)
+                publishAvailableUpdates()
             }
         }
 
@@ -292,6 +331,8 @@ class PluginRepository(
                     }
                     is PluginInstallResult.UpdateRejected ->
                         PluginSelfUpdateInstallResult.Error("NO_UPDATE", "Installed version is newer or the same")
+                    is PluginInstallResult.PermissionDenied ->
+                        PluginSelfUpdateInstallResult.Error("INSTALL_FAILED", "New permissions were not confirmed")
                     is PluginInstallResult.Error ->
                         PluginSelfUpdateInstallResult.Error("INSTALL_FAILED", result.message)
                 }
@@ -303,6 +344,7 @@ class PluginRepository(
     suspend fun downloadAndInstallUpdate(
         manifest: PluginManifest,
         updateInfo: PluginUpdateInfo,
+        confirmNewPermissions: suspend (PluginManifest, List<PluginPermission>) -> Boolean = { _, _ -> true },
     ): PluginInstallResult =
         withContext(Dispatchers.IO) {
             val tempZip = File(context.cacheDir, "plugin_update_${manifest.id}_${UUID.randomUUID()}.zip")
@@ -312,6 +354,20 @@ class PluginRepository(
                     return@withContext PluginInstallResult.Error(
                         context.getString(R.string.plugin_msg_download_failed),
                     )
+                }
+                val newManifest = PluginUpdateChecker.readManifestFromZip(tempZip).getOrNull()
+                if (newManifest != null && newManifest.id == manifest.id) {
+                    val currentPermissions =
+                        manifest.permissions.allList().mapNotNull { PluginPermission.fromManifestString(it) }.toSet()
+                    val newPermissions =
+                        newManifest.permissions.allList()
+                            .mapNotNull { PluginPermission.fromManifestString(it) }
+                            .toSet() - currentPermissions
+                    if (newPermissions.isNotEmpty() &&
+                        !confirmNewPermissions(newManifest, newPermissions.toList())
+                    ) {
+                        return@withContext PluginInstallResult.PermissionDenied(newPermissions.toList())
+                    }
                 }
                 val result = installMutex.withLock { installer.installFromZipFile(tempZip) }
                 if (result is PluginInstallResult.Installed || result is PluginInstallResult.Updated) {
@@ -374,4 +430,52 @@ class PluginRepository(
     }
 
     fun pluginDir(pluginId: String): File = File(File(context.filesDir, "plugins"), pluginId)
+}
+
+internal fun mergeWorkshopFeeds(feedsInPriorityOrder: List<List<PluginIndexItem>>): Map<String, PluginIndexItem> {
+    val result = LinkedHashMap<String, PluginIndexItem>()
+    feedsInPriorityOrder.forEach { feed ->
+        feed.forEach { item ->
+            val existing = result[item.id]
+            // Feeds are in priority order (九头蛇工坊 first), so an equal versionCode
+            // keeps the higher-priority entry, while a newer version always wins.
+            if (existing == null || item.versionCode > existing.versionCode) {
+                result[item.id] = item
+            }
+        }
+    }
+    return result
+}
+
+internal fun buildAvailableUpdates(
+    installed: List<PluginManifest>,
+    workshopItems: Collection<PluginIndexItem>,
+    selfUpdates: Map<String, PluginUpdateInfo>,
+): Map<String, PluginUpdateInfo> {
+    val installedById = installed.associateBy { it.id }
+    val merged = LinkedHashMap<String, PluginUpdateInfo>()
+    workshopItems.forEach { item ->
+        if (installedById.containsKey(item.id)) {
+            merged[item.id] =
+                PluginUpdateInfo(
+                    id = item.id,
+                    version = item.version,
+                    versionCode = item.versionCode,
+                    download = item.download,
+                    changelog = item.changelog,
+                )
+        }
+    }
+    selfUpdates.forEach { (id, info) ->
+        if (installedById.containsKey(id)) {
+            val existing = merged[id]
+            if (existing == null || info.versionCode >= existing.versionCode) {
+                merged[id] = info
+            }
+        }
+    }
+    return merged.filterValues { info ->
+        val manifest = installedById[info.id]
+        manifest != null && info.id == manifest.id && info.versionCode > manifest.versionCode
+    }
 }

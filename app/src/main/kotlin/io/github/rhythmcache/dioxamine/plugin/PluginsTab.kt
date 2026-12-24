@@ -75,7 +75,9 @@ import io.github.rhythmcache.dioxamine.R
 import io.github.rhythmcache.dioxamine.core.CreativeWorkshopIcon
 import io.github.rhythmcache.dioxamine.core.formatFileSize
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
+import kotlin.coroutines.resume
 
 /** Selection of the workshop's "installed / browse" switcher. Held outside the page so the
  *  liquid glass switcher, which is drawn above the page, and the page itself stay in sync. */
@@ -90,6 +92,12 @@ enum class PluginTopTab(
     INSTALLED(R.string.plugins_tab_installed, CreativeWorkshopIcon),
     BROWSE(R.string.plugins_tab_browse, Icons.Filled.Search),
 }
+
+private data class UpdatePermissionPrompt(
+    val pluginName: String,
+    val newPermissions: List<PluginPermission>,
+    val onDecision: (Boolean) -> Unit,
+)
 
 @Composable
 fun PluginsTab(
@@ -108,9 +116,11 @@ fun PluginsTab(
     val installedPlugins by repo.installedPlugins.collectAsState()
     val availableUpdates by repo.availableUpdates.collectAsState()
     val updatingPluginIds = remember { mutableStateListOf<String>() }
+    var updatePermissionPrompt by remember { mutableStateOf<UpdatePermissionPrompt?>(null) }
 
     LaunchedEffect(installedPlugins) {
-        repo.checkForUpdates()
+        launch { repo.checkForUpdates() }
+        launch { repo.checkWorkshopUpdates() }
     }
 
     var infoDialogManifest by remember { mutableStateOf<PluginManifest?>(null) }
@@ -608,23 +618,41 @@ fun PluginsTab(
                                         onClick = {
                                             coroutineScope.launch {
                                                 updatingPluginIds.add(manifest.id)
-                                                val result = repo.downloadAndInstallUpdate(manifest, updateInfo)
-                                                updatingPluginIds.remove(manifest.id)
-                                                val message =
-                                                    when (result) {
-                                                        is PluginInstallResult.Installed ->
-                                                            context.getString(R.string.plugins_msg_installed, result.manifest.name)
+                                                try {
+                                                    val result =
+                                                        repo.downloadAndInstallUpdate(manifest, updateInfo) { newManifest, newPermissions ->
+                                                            suspendCancellableCoroutine { continuation ->
+                                                                updatePermissionPrompt =
+                                                                    UpdatePermissionPrompt(
+                                                                        pluginName = newManifest.name,
+                                                                        newPermissions = newPermissions,
+                                                                    ) { approved ->
+                                                                        updatePermissionPrompt = null
+                                                                        if (continuation.isActive) continuation.resume(approved)
+                                                                    }
+                                                            }
+                                                        }
+                                                    val message =
+                                                        when (result) {
+                                                            is PluginInstallResult.Installed ->
+                                                                context.getString(R.string.plugins_msg_installed, result.manifest.name)
 
-                                                        is PluginInstallResult.Updated ->
-                                                            context.getString(R.string.plugins_msg_updated, result.new.name, result.new.version)
+                                                            is PluginInstallResult.Updated ->
+                                                                context.getString(R.string.plugins_msg_updated, result.new.name, result.new.version)
 
-                                                        is PluginInstallResult.UpdateRejected ->
-                                                            context.getString(R.string.plugins_msg_rejected)
+                                                            is PluginInstallResult.UpdateRejected ->
+                                                                context.getString(R.string.plugins_msg_rejected)
 
-                                                        is PluginInstallResult.Error ->
-                                                            context.getString(R.string.plugins_msg_error, result.message)
-                                                    }
-                                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                                            is PluginInstallResult.PermissionDenied ->
+                                                                context.getString(R.string.plugin_msg_update_permission_denied)
+
+                                                            is PluginInstallResult.Error ->
+                                                                context.getString(R.string.plugins_msg_error, result.message)
+                                                        }
+                                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    updatingPluginIds.remove(manifest.id)
+                                                }
                                             }
                                         },
                                         enabled = !isUpdating,
@@ -812,6 +840,8 @@ fun PluginsTab(
             },
         )
     }
+
+    updatePermissionPrompt?.let { prompt -> UpdatePermissionPromptDialog(prompt) }
 
     infoDialogManifest?.let { manifest ->
         val dialogIconBitmap = remember(manifest.id, manifest.icon) {
@@ -1162,6 +1192,9 @@ private fun pluginInstallResultMessage(
         is PluginInstallResult.UpdateRejected ->
             context.getString(R.string.plugins_msg_rejected)
 
+        is PluginInstallResult.PermissionDenied ->
+            context.getString(R.string.plugin_msg_update_permission_denied)
+
         is PluginInstallResult.Error ->
             context.getString(R.string.plugins_msg_error, result.message)
     }
@@ -1192,6 +1225,7 @@ private fun PluginBrowseContent(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedDetailPlugin by remember { mutableStateOf<PluginIndexItem?>(null) }
     val installingPluginIds = remember { mutableStateListOf<String>() }
+    var browsePermissionPrompt by remember { mutableStateOf<UpdatePermissionPrompt?>(null) }
 
     val refreshRepo: () -> Unit = {
         coroutineScope.launch {
@@ -1201,6 +1235,7 @@ private fun PluginBrowseContent(
                 onSuccess = { feed ->
                     feedData = feed
                     errorMessage = null
+                    repo.checkWorkshopUpdates()
                     Toast.makeText(context, R.string.plugins_browse_refreshed, Toast.LENGTH_SHORT).show()
                 },
                 onFailure = { err ->
@@ -1244,15 +1279,31 @@ private fun PluginBrowseContent(
     fun installOnlinePlugin(plugin: PluginIndexItem) {
         coroutineScope.launch {
             installingPluginIds.add(plugin.id)
-            val result = downloadAndInstallPlugin(context, repo, plugin)
-            installingPluginIds.remove(plugin.id)
-            val message = when (result) {
-                is PluginInstallResult.Installed -> context.getString(R.string.plugins_msg_installed, result.manifest.name)
-                is PluginInstallResult.Updated -> context.getString(R.string.plugins_msg_updated, result.new.name, result.new.version)
-                is PluginInstallResult.UpdateRejected -> context.getString(R.string.plugins_msg_rejected)
-                is PluginInstallResult.Error -> context.getString(R.string.plugins_msg_error, result.message)
+            try {
+                val result =
+                    downloadAndInstallPlugin(context, repo, plugin) { newManifest, newPermissions ->
+                        suspendCancellableCoroutine { continuation ->
+                            browsePermissionPrompt =
+                                UpdatePermissionPrompt(
+                                    pluginName = newManifest.name,
+                                    newPermissions = newPermissions,
+                                ) { approved ->
+                                    browsePermissionPrompt = null
+                                    if (continuation.isActive) continuation.resume(approved)
+                                }
+                        }
+                    }
+                val message = when (result) {
+                    is PluginInstallResult.Installed -> context.getString(R.string.plugins_msg_installed, result.manifest.name)
+                    is PluginInstallResult.Updated -> context.getString(R.string.plugins_msg_updated, result.new.name, result.new.version)
+                    is PluginInstallResult.UpdateRejected -> context.getString(R.string.plugins_msg_rejected)
+                    is PluginInstallResult.PermissionDenied -> context.getString(R.string.plugin_msg_update_permission_denied)
+                    is PluginInstallResult.Error -> context.getString(R.string.plugins_msg_error, result.message)
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            } finally {
+                installingPluginIds.remove(plugin.id)
             }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1512,6 +1563,49 @@ private fun PluginBrowseContent(
             onDismiss = { selectedDetailPlugin = null },
         )
     }
+
+    browsePermissionPrompt?.let { prompt -> UpdatePermissionPromptDialog(prompt) }
+}
+
+@Composable
+private fun UpdatePermissionPromptDialog(prompt: UpdatePermissionPrompt) {
+    AppAlertDialog(
+        onDismissRequest = { prompt.onDecision(false) },
+        title = { Text(stringResource(R.string.plugin_update_new_permissions_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.plugin_update_new_permissions_message, prompt.pluginName))
+                prompt.newPermissions.forEach { permission ->
+                    val label = permission.name.lowercase().replaceFirstChar { it.uppercase() }
+                    val description = pluginPermissionDescription(permission)
+                    Column {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (description.isNotBlank()) {
+                            Text(
+                                text = description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { prompt.onDecision(true) }) {
+                Text(stringResource(R.string.plugin_btn_update))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { prompt.onDecision(false) }) {
+                Text(stringResource(R.string.btn_cancel))
+            }
+        },
+    )
 }
 
 @Composable

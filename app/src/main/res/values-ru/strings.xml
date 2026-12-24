@@ -164,6 +164,9 @@
     <string name="plugin_btn_update">Обновить</string>
     <string name="plugin_btn_updating">Обновление…</string>
     <string name="plugin_btn_changelog">Список изменений</string>
+    <string name="plugin_update_new_permissions_title">Требуются новые разрешения</string>
+    <string name="plugin_update_new_permissions_message">%1$s хочет добавить следующие разрешения:</string>
+    <string name="plugin_msg_update_permission_denied">Обновление отменено</string>
     <string name="plugin_msg_download_failed">Не удалось загрузить обновление расширения</string>
     <string name="cd_more_options">Дополнительные параметры</string>
 
