@@ -1,0 +1,12 @@
+v0.0.35
+
+- DSH 桥：
+  - 设置新增「暴露执行接口（DSH 桥）」，默认关闭；开启后启动 dataSync 前台服务，常驻通知显示 127.0.0.1:端口。
+  - 仅绑定 127.0.0.1，随机端口；每次启动生成随机 token（64 位 hex），HTTP 路径强制 ?token= 校验。
+  - 发现文件写入 /sdcard/Download/DSH-Go/dioxamine-bridge.json（enabled/port/token/pid/ts），关闭写 enabled:false。
+  - 新增本地 HTTP RPC：GET /ping、POST /jobs、GET /jobs/{id}；作业异步、串行、进度实时返回。
+  - op：getvar、flashFile、bootFile、erase、setActiveSlot、reboot、raw、wipe、inspect、extract、readText、bootCheck。
+  - 设置页显示当前暴露端口，支持空闲 15/30/60 分钟自动关闭。
+  - 抽出无 UI 的 DioxOps 执行层，插件桥与 DSH 桥共用 fastboot/archive/fs 实现及 fastboot 互斥锁。
+- 兼容：固定 release 签名不变，v0.0.34 可直接覆盖升级。
+- 版本号 0.0.35/10035。
