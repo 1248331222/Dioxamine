@@ -72,14 +72,4 @@ class ImageAnalyzerRangeTests {
         }
         assertEquals(end - start, covered)
     }
-
-    @Test
-    fun `sample fill ratio detects fill heavy and random images`() {
-        val zeros = ByteArraySource(ByteArray(bs * 100))
-        assertEquals(1.0, ImageAnalyzer.sampleFillRatio(zeros, bs, 100L), 1e-9)
-
-        val random = Random(5).let { r -> ByteArray(bs * 100).also { r.nextBytes(it) } }
-        val ratio = ImageAnalyzer.sampleFillRatio(ByteArraySource(random), bs, 100L)
-        assertTrue(ratio < 0.125, "random image fill ratio was $ratio")
-    }
 }

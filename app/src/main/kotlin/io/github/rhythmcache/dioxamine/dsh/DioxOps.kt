@@ -5,7 +5,9 @@ import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import io.github.rhythmcache.dioxamine.core.DeviceConnection
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecCodes
-import io.github.rhythmcache.dioxamine.fastboot.FastbootArgvParser
+import io.github.rhythmcache.dioxamine.fastboot.FastbootExecException
+import io.github.rhythmcache.dioxamine.fastboot.FastbootSlotResolver
+import io.github.rhythmcache.dioxamine.fastboot.FastbootTargetChecks
 import io.github.rhythmcache.dioxamine.fastboot.FastbootDevice
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatchedSource
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatcher
@@ -94,7 +96,13 @@ class DioxOps(
             }
             selectFastbootDevice(options.serial)
             val client = requireFastboot()
-            val targetPartitions = FastbootArgvParser.applySlot(partition, options.slot)
+            val targetPartitions =
+                try {
+                    FastbootSlotResolver.partitionsFor(client, partition, options.slot)
+                } catch (e: FastbootExecException) {
+                    throw DioxException(e.code, e.message ?: e.code)
+                }
+            val imageSize = FastbootTargetChecks.expandedSize(file)
             val warnings = StringBuilder()
             val infos = mutableListOf<String>()
             val infoSink: (String) -> Unit = { line ->
@@ -106,6 +114,11 @@ class DioxOps(
             }
             fastbootMutex.withLock {
                 targetPartitions.forEach { target ->
+                    try {
+                        FastbootTargetChecks.validateFlash(client, target, imageSize, options.force, infoSink)
+                    } catch (e: FastbootExecException) {
+                        throw DioxException(e.code, e.message ?: e.code)
+                    }
                     val patchPlan = resolveVbmetaPatch(client, target, file, options, warnings)
                     if (patchPlan != null) {
                         RandomAccessFile(file, "r").use { raf ->
@@ -174,8 +187,15 @@ class DioxOps(
     suspend fun setActiveSlot(slot: String): JsonElement =
         withContext(Dispatchers.IO) {
             fastbootMutex.withLock {
+                val client = requireFastboot()
+                val target =
+                    try {
+                        if (slot == "other") FastbootSlotResolver.resolveOther(client) else slot
+                    } catch (e: FastbootExecException) {
+                        throw DioxException(e.code, e.message ?: e.code)
+                    }
                 val info = mutableListOf<String>()
-                requireFastboot().setActive(slot) { info += it }
+                client.setActive(target) { info += it }
                 buildJsonObject {
                     put("success", true)
                     put("info", buildJsonArray { info.forEach { add(JsonPrimitive(it)) } })

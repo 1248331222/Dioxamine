@@ -5,6 +5,7 @@ import io.github.rhythmcache.dioxamine.ui.liquid.AppAlertDialog
 import io.github.rhythmcache.dioxamine.ui.liquid.FrostedCard
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,9 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +27,7 @@ import io.github.rhythmcache.dioxamine.R
 import io.github.rhythmcache.dioxamine.fastboot.FastbootFileUtils.formatBytes
 import io.github.rhythmcache.dioxamine.fastboot.FastbootFileUtils.resolveNameAndSize
 import io.github.rhythmcache.dioxamine.fastboot.FastbootFileUtils.stripExtension
+import java.io.File
 
 private data class PickedFile(val uri: Uri, val displayName: String, val size: Long)
 
@@ -57,6 +62,14 @@ private fun OperationFeedback(vm: FastbootViewModel) {
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = { vm.cancelOperation() }) {
+                        Text(stringResource(R.string.fastboot_btn_cancel))
+                    }
+                }
             }
         }
     } else if (vm.lastOperationStatus !is OperationStatus.Idle) {
@@ -69,8 +82,13 @@ private fun OperationFeedback(vm: FastbootViewModel) {
 @Composable
 fun FlashImageScreen(vm: FastbootViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var picked by remember { mutableStateOf<PickedFile?>(null) }
     var partitionName by remember { mutableStateOf("") }
+    var slotText by remember { mutableStateOf("") }
+    var force by remember { mutableStateOf(false) }
+    var disableVerity by remember { mutableStateOf(false) }
+    var disableVerification by remember { mutableStateOf(false) }
     var showPartitionDialog by remember { mutableStateOf(false) }
 
     val pickerLauncher = rememberLauncherForActivityResult(
@@ -125,6 +143,40 @@ fun FlashImageScreen(vm: FastbootViewModel, onBack: () -> Unit) {
                         label = { Text(stringResource(R.string.fastboot_partition_name_label)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = slotText,
+                        onValueChange = { slotText = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text(stringResource(R.string.fastboot_flash_slot_label)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.fastboot_flash_force_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = force, onCheckedChange = { force = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.fastboot_flash_disable_verity_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = disableVerity, onCheckedChange = { disableVerity = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.fastboot_flash_disable_verification_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = disableVerification, onCheckedChange = { disableVerification = it })
+                    }
                 }
             },
             confirmButton = {
@@ -133,15 +185,48 @@ fun FlashImageScreen(vm: FastbootViewModel, onBack: () -> Unit) {
                     onClick = {
                         showPartitionDialog = false
                         val file = picked!!
-                        val pfd = context.contentResolver.openFileDescriptor(file.uri, "r")
-                        if (pfd != null) {
-                            val job = vm.flashImage(
-                                partition = partitionName.trim(),
-                                fd = pfd.fileDescriptor,
-                                size = file.size,
-                                displayName = file.displayName,
-                            )
-                            job.invokeOnCompletion { runCatching { pfd.close() } }
+                        val slot = slotText.trim().lowercase().takeIf { it.isNotEmpty() }
+                        if (disableVerity || disableVerification) {
+                            scope.launch {
+                                val temp = File(context.cacheDir, "fastboot-flash-${System.currentTimeMillis()}.img")
+                                val copied =
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            context.contentResolver.openInputStream(file.uri)?.use { input ->
+                                                temp.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
+                                            } != null
+                                        }.getOrDefault(false)
+                                    }
+                                if (copied) {
+                                    val job =
+                                        vm.flashImageFile(
+                                            partition = partitionName.trim(),
+                                            file = temp,
+                                            displayName = file.displayName,
+                                            slot = slot,
+                                            force = force,
+                                            disableVerity = disableVerity,
+                                            disableVerification = disableVerification,
+                                        )
+                                    job.invokeOnCompletion { runCatching { temp.delete() } }
+                                } else {
+                                    temp.delete()
+                                    Toast.makeText(context, "Could not prepare image for patching", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            val pfd = context.contentResolver.openFileDescriptor(file.uri, "r")
+                            if (pfd != null) {
+                                val job = vm.flashImage(
+                                    partition = partitionName.trim(),
+                                    fd = pfd.fileDescriptor,
+                                    size = file.size,
+                                    displayName = file.displayName,
+                                    slot = slot,
+                                    force = force,
+                                )
+                                job.invokeOnCompletion { runCatching { pfd.close() } }
+                            }
                         }
                     }
                 ) { Text(stringResource(R.string.fastboot_btn_flash)) }

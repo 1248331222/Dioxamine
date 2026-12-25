@@ -384,20 +384,20 @@ Flags (must appear before the command, like AOSP fastboot):
 
 | Flag | Meaning |
 | :--- | :--- |
-| `-w` | Erase `userdata` and `cache` before the command (inserted as the first steps) |
+| `-w` | Erase `userdata`, `cache` and `metadata` before the command (inserted as the first steps) |
 | `-s <serial>` | Select the fastboot device (see `listDevices`/`selectDevice`) |
-| `-S <size>` | Chunk limit, e.g. `-S 64M`, `-S 4M`; `0` is accepted with a warning (device max-download-size is still used) |
-| `--slot=a|b|all` | Apply slot suffix to slot-aware partitions; `all` expands to two steps |
-| `--set-active=a|b` / `-a` | Set active slot; with `-a` uses `--slot`; runs before a reboot step |
+| `-S <size>` | Chunk limit, e.g. `-S 64M`, `-S 4M`; `0` behaves like unset and uses the device `max-download-size` (AOSP `get_sparse_limit()` semantics) |
+| `--slot=a|b|all|other` | Resolved at execution time via `has-slot:<partition>`, `current-slot` and `slot-count`; `all` expands by `slot-count`, `other` picks the next slot; missing `has-slot` is treated as unslotted. Without `--slot`, slotted partitions use the current slot |
+| `--set-active=a|b|other` / `-a` | Set active slot; with `-a` uses `--slot`; `other` is resolved on the device; runs before a reboot step |
 | `--disable-verity` | Rewrite vbmeta flags bit0 before flashing |
 | `--disable-verification` | Rewrite vbmeta flags bit1 before flashing |
-| `--force` | Accepted with a warning (no extra effect in this client) |
+| `--force` | Skip the preflight partition-size check |
 | `--skip-reboot` | Accepted with a warning (flash and reboot are separate commands) |
 
 Commands: `flash <partition> <file>`, `erase <partition>`,
 `format[:fs[:size]] <partition|userdata|cache|all>` (degrades to erase with a
 warning), `reboot [system|bootloader|recovery|fastboot]`,
-`reboot-bootloader`, `reboot-fastboot`, `set_active <slot>`, `getvar <name|all>`,
+`reboot-bootloader`, `reboot-fastboot`, any `reboot-<target>` (e.g. `reboot-edl`), `set_active <slot>`, `getvar <name|all>`,
 `oem <args>`, `flashing <lock|unlock|lock_critical|unlock_critical|get_unlock_ability>`,
 `gsi <args>`, `delete-logical-partition <name>`,
 `create-logical-partition <name> <size>`,
@@ -409,8 +409,24 @@ Explicitly unsupported (reject with `UNSUPPORTED_ARG`, never silently ignored):
 `flashall`, `update` (update.zip), `flash:raw`, `devices`, boot-repacking flags
 (`-b`, `-c`, `--base`, `--cmdline`, `--dtb`, `--ramdisk`, offset/page-size
 flags), host-only flags (`-p`, `-i`, `-n`, `-u`, `-l`, `--unbuffered`,
-`--fs-options`, `--wipe-and-use-fbe`), `--slot=other`, and any unknown option
-or command. The error message names the unsupported token.
+`--fs-options`, `--wipe-and-use-fbe`), and any unknown option or command.
+The error message names the unsupported token.
+
+### Flash preflight
+
+Before `download:`, `flash` / `flashFile` query the target partition:
+
+- `getvar partition-type:<partition>` and `getvar partition-size:<partition>`:
+  if both fail, the partition is treated as missing (`PARTITION_NOT_FOUND`).
+- Logical partitions require userspace fastboot: `is-logical:<partition>` = `yes`
+  with `is-userspace` not `yes` rejects with `FASTBOOTD_REQUIRED`
+  (run `fastboot reboot fastboot` first).
+- Size check: expanded image size (sparse `total_blocks * block_size`, raw file
+  length) larger than `partition-size` rejects with `IMAGE_TOO_LARGE` unless
+  `--force` is passed. `partition-size` follows AOSP `fb_fix_numeric_var()`:
+  a value without `0x` is implicit hex (`"4000000"` = `0x4000000` = 64 MiB).
+- When the device does not report `partition-size`, the size check is skipped
+  with a warning.
 
 ### Verity/vbmeta rewriting
 
@@ -460,7 +476,7 @@ The old 3-argument call is unchanged. A 4th `options` object enables:
     prefixParams?: string | string[], // e.g. "--disable-verity --disable-verification" or ["--slot=a"]
     disableVerity?: boolean,
     disableVerification?: boolean,
-    slot?: "a" | "b" | "all",
+    slot?: "a" | "b" | "all" | "other",
     force?: boolean
 }
 ```
@@ -553,7 +569,8 @@ wired to the corresponding view model (`supported: false` otherwise).
 Errors are JS `Error` objects with `code` and a clean `message`:
 
 `NO_DEVICE`, `UNSUPPORTED_ARG`, `CANCELLED`, `TIMEOUT`, `PERMISSION_DENIED`,
-`FILE_NOT_FOUND`, `INVALID_ARGUMENT`, `DEVICE_FAIL`, `IO_ERROR`.
+`FILE_NOT_FOUND`, `INVALID_ARGUMENT`, `DEVICE_FAIL`, `IO_ERROR`,
+`PARTITION_NOT_FOUND`, `IMAGE_TOO_LARGE`, `FASTBOOTD_REQUIRED`.
 
 ---
 

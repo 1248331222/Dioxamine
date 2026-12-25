@@ -112,7 +112,7 @@ class SplitFlashTests {
         assertContentEquals(expectedPartition(img, dev.partition.size, sparse = true), dev.partition)
 
         assertTrue(infos.any { it.startsWith("Sending sparse 'system' 1/${dev.downloadSizes.size}") }, "infos=$infos")
-        val total = ((img.size.toLong() + bs - 1) / bs) * bs
+        val total = dev.downloadSizes.sum()
         assertEquals(total, progress.last().second)
         assertEquals(total, progress.last().first)
         assertTrue(progress.zipWithNext().all { (a, b) -> b.first >= a.first }, "progress must not go backwards")
@@ -131,9 +131,8 @@ class SplitFlashTests {
                 onProgress = {},
             )
         }
-        assertTrue(dev.downloadSizes.size >= 2)
+        assertTrue(dev.downloadSizes.isNotEmpty())
         assertTrue(dev.downloadSizes.all { it <= 0x100000 })
-        assertTrue(infos.any { it.startsWith("Compression slicing") }, "infos=$infos")
         assertTrue(dev.downloadSizes.sum() < img.size.toLong(), "fill compression should shrink the wire size")
         assertContentEquals(expectedPartition(img, dev.partition.size, sparse = true), dev.partition)
     }
@@ -454,6 +453,20 @@ class SplitFlashTests {
         assertNull(parseDeviceSize("0"))
         assertNull(parseDeviceSize("-5"))
         assertEquals(0x80000000L, parseDeviceSize("0x80000000")) // >= 2 GiB stays positive
+    }
+
+    @Test
+    fun testParsePartitionSizeUsesImplicitHex() {
+        // AOSP fb_fix_numeric_var(): values without 0x are treated as hex.
+        assertEquals(0x4000000L, parsePartitionSize("4000000")) // 64 MiB, not 4,000,000
+        assertEquals(0x4000000L, parsePartitionSize("0x4000000"))
+        assertEquals(0x4000000L, parsePartitionSize("0X4000000"))
+        assertEquals(0x4000000L, parsePartitionSize("  4000000 \r\n"))
+        assertNull(parsePartitionSize(""))
+        assertNull(parsePartitionSize("   "))
+        assertNull(parsePartitionSize("0x"))
+        assertNull(parsePartitionSize("banana"))
+        assertNull(parsePartitionSize("0"))
     }
 
     @Test

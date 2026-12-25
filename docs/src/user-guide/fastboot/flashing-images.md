@@ -15,7 +15,10 @@ The **Flash Image** tool in Fastboot allows you to write raw `.img` image files 
    - For kernels on Android 13+: `init_boot` or `boot`
    - For recovery: `recovery` or `vendor_boot`
    - For system images: `system`
-9. Tap **Flash**.
+   - Optional **Slot** field: `a`, `b`, `all`, or `other` (resolved from the device); when omitted, slotted partitions use the current slot.
+   - **Force** checkbox: skip the partition-size preflight check.
+   - **Disable verity** / **Disable verification**: patch the vbmeta flags before flashing.
+9. Tap **Flash**. The app first checks that the partition exists, that logical partitions are flashed in fastbootd, and that the image fits the reported partition size.
 
 ---
 
@@ -26,6 +29,7 @@ While flashing, Dioxamine displays:
 - **Percentage bar** (0% to 100%).
 - **Byte counter** (e.g. `48 MB / 64 MB`).
 - **Completion Card**: Displays a green checkmark upon success, or an error message if the partition is write-protected or invalid.
+- **Cancel button**: Interrupts the current flash operation (the fastboot connection may need to be reconnected).
 
 > [!WARNING]
 > Flashing incorrect images to critical partitions can cause your device to fail to boot. Always verify that the image matches your exact device model and processor before flashing.

@@ -441,6 +441,40 @@ class FastbootConnectionTest {
     //
 
     @Test
+    fun `a response split across reads is reassembled`() =
+        runTest {
+            val transport = MockTransport()
+            transport.expectWrite("oem split")
+            transport.enqueueRead("INF")
+            transport.enqueueRead("Ohello")
+            transport.enqueueRead("OKAYdone")
+
+            val conn = FastbootConnection(transport)
+            val result = conn.rawCommand("oem split")
+
+            assertEquals(1, result.info.size)
+            assertEquals("hello", result.info[0])
+            assertEquals("done", result.response)
+            transport.assertAllConsumed()
+        }
+
+    @Test
+    fun `coalesced INFO and OKAY in one read are queued`() =
+        runTest {
+            val transport = MockTransport()
+            transport.expectWrite("oem something")
+            transport.enqueueRead("INFOone\u0000INFOtwo\u0000OKAYdone")
+
+            val conn = FastbootConnection(transport)
+            val info = mutableListOf<String>()
+            val result = conn.rawCommand("oem something", onInfo = { info.add(it) })
+
+            assertEquals(listOf("one", "two"), info)
+            assertEquals("done", result.response)
+            transport.assertAllConsumed()
+        }
+
+    @Test
     fun `download terminal phase collects INFO lines`() =
         runTest {
             val payload = ByteArray(4) { 0x00 }

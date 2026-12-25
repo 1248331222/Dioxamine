@@ -13,6 +13,35 @@ class FastbootConnection(
     // so command and response bytes never interleave on the wire.
     private val mutex = Mutex()
 
+    /**
+     * A single transport read may contain more than one NUL-delimited response
+     * (for example an INFO message followed by OKAY). Keep the extra messages
+     * here and hand them out one at a time, in order. This mirrors the AOSP
+     * driver's response loop instead of assuming one read == one response.
+     */
+    private val pendingResponses = java.util.ArrayDeque<ByteArray>()
+
+    /** Bytes left over from a response that was split across transport reads. */
+    private var partialResponse = ByteArray(0)
+
+    /** Response timeout for ordinary commands, in milliseconds. */
+    @Volatile
+    var responseTimeoutMs: Long = FastbootConst.RESPONSE_TIMEOUT_MS
+
+    /** Timeout for flash/erase/other long-running commands, in milliseconds. */
+    @Volatile
+    var longOperationTimeoutMs: Long = FastbootConst.LONG_OPERATION_TIMEOUT_MS
+
+    fun setTimeouts(
+        responseMs: Long = responseTimeoutMs,
+        longOperationMs: Long = longOperationTimeoutMs,
+    ) {
+        require(responseMs > 0) { "response timeout must be positive" }
+        require(longOperationMs > 0) { "long-operation timeout must be positive" }
+        responseTimeoutMs = responseMs
+        longOperationTimeoutMs = longOperationMs
+    }
+
     @Volatile
     private var closed = false
 
@@ -71,7 +100,7 @@ class FastbootConnection(
                 cmd == "continue" ||
                 cmd == "shutdown" ||
                 cmd.startsWith("reboot")
-        return (if (longOperation) FastbootConst.LONG_OPERATION_TIMEOUT_MS else FastbootConst.RESPONSE_TIMEOUT_MS).toInt()
+        return (if (longOperation) longOperationTimeoutMs else responseTimeoutMs).toInt()
     }
 
     suspend fun rawCommand(
@@ -136,14 +165,14 @@ class FastbootConnection(
                     checkCancelled()
                     writeCommand(Commands.download(size))
                     val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
-                    when (val resp = readOneResponse(buf, FastbootConst.RESPONSE_TIMEOUT_MS.toInt())) {
+                    when (val resp = readOneResponse(buf, responseTimeoutMs.toInt())) {
                         is RawResponse.Data -> { /* proceed */ }
                         is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
                         else -> throw FastbootException.Protocol("Expected DATA response to download")
                     }
                     sendChunked(size, source, chunkSize, onProgress)
                     checkCancelled()
-                    val terminal = readTerminalLocked(buf, FastbootConst.LONG_OPERATION_TIMEOUT_MS.toInt())
+                    val terminal = readTerminalLocked(buf, longOperationTimeoutMs.toInt())
                     resetCancelLocked()
                     terminal
                 } finally {
@@ -170,7 +199,7 @@ class FastbootConnection(
                     writeCommand(cmd)
                     val buf = ByteArray(FastbootConst.RESPONSE_MAX_SIZE)
                     val size =
-                        when (val resp = readOneResponse(buf, FastbootConst.RESPONSE_TIMEOUT_MS.toInt())) {
+                        when (val resp = readOneResponse(buf, responseTimeoutMs.toInt())) {
                             is RawResponse.Data -> resp.size
                             is RawResponse.Fail -> throw FastbootException.DeviceFail("remote: '${resp.message}'")
                             else -> throw FastbootException.Protocol("Expected DATA response to $cmd")
@@ -180,7 +209,7 @@ class FastbootConnection(
                     }
                     recvChunked(size, chunkSize, sink, onProgress)
                     checkCancelled()
-                    val terminal = readTerminalLocked(buf, FastbootConst.LONG_OPERATION_TIMEOUT_MS.toInt())
+                    val terminal = readTerminalLocked(buf, longOperationTimeoutMs.toInt())
                     resetCancelLocked()
                     terminal
                 } finally {
@@ -195,7 +224,7 @@ class FastbootConnection(
         sink: (data: ByteArray, length: Int) -> Unit,
         onProgress: ((Progress) -> Unit)?,
     ) {
-        transport.setReadTimeout(FastbootConst.LONG_OPERATION_TIMEOUT_MS.toInt())
+        transport.setReadTimeout(longOperationTimeoutMs.toInt())
         val chunk = ByteArray(chunkSize)
         var received = 0L
         while (received < size) {
@@ -253,23 +282,59 @@ class FastbootConnection(
         buf: ByteArray,
         timeoutMs: Int,
     ): RawResponse {
-        transport.setReadTimeout(timeoutMs)
-        val n =
-            try {
-                transport.read(buf, 0, FastbootConst.RESPONSE_MAX_SIZE)
-            } catch (e: FastbootException) {
-                if (cancelRequested) throw FastbootException.Cancelled()
-                throw e
-            } catch (e: Exception) {
-                if (cancelRequested) throw FastbootException.Cancelled()
-                throw FastbootException.Io("Status read failed", e)
+        while (pendingResponses.isEmpty()) {
+            transport.setReadTimeout(timeoutMs)
+            val n =
+                try {
+                    transport.read(buf, 0, FastbootConst.RESPONSE_MAX_SIZE)
+                } catch (e: FastbootException) {
+                    if (cancelRequested) throw FastbootException.Cancelled()
+                    throw e
+                } catch (e: Exception) {
+                    if (cancelRequested) throw FastbootException.Cancelled()
+                    throw FastbootException.Io("Status read failed", e)
+                }
+            if (cancelRequested) throw FastbootException.Cancelled()
+            if (n <= 0) throw FastbootException.Io("Status read failed: EOF")
+
+            // A bootloader may coalesce several complete responses into one
+            // transfer, pad a response to a fixed packet size with trailing NUL
+            // bytes, or split a message across two reads. Split on NUL first;
+            // keep a trailing fragment for the next read when it cannot be a
+            // complete status message yet.
+            val incoming = partialResponse + buf.copyOfRange(0, n)
+            partialResponse = ByteArray(0)
+            var start = 0
+            while (true) {
+                var end = start
+                while (end < incoming.size && incoming[end] != 0.toByte()) end++
+                if (end >= incoming.size) break
+                if (end > start) pendingResponses.addLast(incoming.copyOfRange(start, end))
+                start = end + 1
             }
-        if (cancelRequested) throw FastbootException.Cancelled()
-        if (n <= 0) throw FastbootException.Io("Status read failed: EOF")
+            if (start < incoming.size) {
+                val tail = incoming.copyOfRange(start, incoming.size)
+                val prefix = tail.decodeToString().take(4)
+                val completePrefix = prefix == "OKAY" || prefix == "FAIL" || prefix == "INFO" || prefix == "TEXT" || prefix == "DATA"
+                if (tail.size < 4 && !completePrefix) {
+                    // This cannot be a complete status message; wait for the
+                    // rest of it in the next transport read.
+                    partialResponse = tail
+                } else {
+                    pendingResponses.addLast(tail)
+                }
+            }
+            if (pendingResponses.isEmpty() && partialResponse.isEmpty()) {
+                throw FastbootException.Protocol("Device sent an empty response")
+            }
+        }
 
-        val text = buf.decodeToString(0, n).substringBefore('\u0000')
+        val text = pendingResponses.removeFirst().decodeToString()
+        return parseResponse(text)
+    }
 
-        return when {
+    private fun parseResponse(text: String): RawResponse =
+        when {
             text.startsWith("INFO") -> RawResponse.Info(text.substring(4))
             text.startsWith("OKAY") -> RawResponse.Okay(text.substring(4))
             text.startsWith("FAIL") -> RawResponse.Fail(text.substring(4))
@@ -284,7 +349,6 @@ class FastbootConnection(
             }
             else -> throw FastbootException.Protocol("Device sent unknown status code: $text")
         }
-    }
 
     /** Sends [total] bytes pulled from [source] into a single reusable chunk buffer no per chunk allocation. */
     private fun sendChunked(

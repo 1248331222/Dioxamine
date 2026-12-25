@@ -5,16 +5,10 @@ import io.github.rhythmcache.fastboot.sparse.ByteArraySource
 import io.github.rhythmcache.fastboot.sparse.FileChannelSource
 import io.github.rhythmcache.fastboot.sparse.ImageAnalyzer
 import io.github.rhythmcache.fastboot.sparse.ImageLayout
-import io.github.rhythmcache.fastboot.sparse.RawExtent
 import io.github.rhythmcache.fastboot.sparse.RandomAccessSource
-import io.github.rhythmcache.fastboot.sparse.SparseFormat
 import io.github.rhythmcache.fastboot.sparse.SparseFormatException
-import io.github.rhythmcache.fastboot.sparse.SparsePiece
 import io.github.rhythmcache.fastboot.sparse.SparsePlanner
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -70,14 +64,26 @@ class FastbootClient(
          * device does not report `max-download-size`; this value is no longer used as a fallback.
          */
         const val DEFAULT_CHUNK_SIZE: Long = 256L shl 20
-
-        /** If sampled fill blocks are below this fraction, skip the full scan and send raw chunks. */
-        private const val FAST_RAW_FILL_THRESHOLD = 0.125
     }
 
     // Variables
 
-    suspend fun getVar(key: String): String = connection.rawCommand(Commands.getVar(key)).response
+    /**
+     * Reads a getvar value. AOSP bootloaders answer either as `OKAY<value>` or
+     * as one or more `INFO<key>: <value>` lines followed by an empty `OKAY`;
+     * support both forms. `getvar:all` is handled separately by [getAllVars].
+     */
+    suspend fun getVar(key: String): String {
+        val result = connection.rawCommand(Commands.getVar(key))
+        val okay = result.response.trim()
+        if (okay.isNotEmpty()) return okay
+        val prefix = "$key:"
+        val line =
+            result.info.lastOrNull { it.trim().startsWith(prefix, ignoreCase = true) }
+                ?: result.info.lastOrNull()
+                ?: return ""
+        return if (line.contains(':')) line.substringAfter(':').trim() else line.trim()
+    }
 
     /**
      * The device's `max-download-size`, or null if it is missing, unparsable or the query fails with FAIL.
@@ -367,9 +373,9 @@ class FastbootClient(
     private suspend fun resolveChunkLimit(override: Long?): Long? {
         if (override != null) {
             if (override <= 0) throw FastbootException.BadArgument("maxChunkSize must be greater than 0")
-            return minOf(override, MAX_CHUNK_SIZE)
+            return override
         }
-        return getMaxDownloadSize()?.let { minOf(it, MAX_CHUNK_SIZE) }
+        return getMaxDownloadSize()
     }
 
     private fun seekableSourceOrNull(
@@ -394,7 +400,10 @@ class FastbootClient(
         val split = limit != null && source.size > limit
         val prepared = prepareFlashSource(partition, source, limit, onInfo)
         if (split) {
-            return flashSplit(partition, prepared, limit, onInfo, onProgress)
+            // AOSP caps the actual sparse piece size at RESPARSE_LIMIT (1 GiB),
+            // but only after deciding that the image needs splitting at all.
+            val pieceLimit = minOf(limit!!, MAX_CHUNK_SIZE)
+            return flashSplit(partition, prepared, pieceLimit, onInfo, onProgress)
         }
 
         download(
@@ -470,15 +479,47 @@ class FastbootClient(
     }
 
     private suspend fun isLogicalPartition(partition: String): Boolean =
+        getIsLogical(partition) == true
+
+    /** `getvar is-logical:<partition>`; null when the device does not know the variable. */
+    suspend fun getIsLogical(partition: String): Boolean? =
         try {
-            getVar("is-logical:$partition").trim() == "yes"
+            when (getVar("is-logical:$partition").trim().lowercase()) {
+                "yes" -> true
+                "no" -> false
+                else -> null
+            }
         } catch (_: FastbootException.DeviceFail) {
-            false
+            null
         }
 
-    private suspend fun getPartitionSize(partition: String): Long? =
+    /** `getvar is-userspace`; true only when the target is fastbootd. */
+    suspend fun getIsUserspace(): Boolean? =
         try {
-            parseDeviceSize(getVar("partition-size:$partition"))
+            when (getVar("is-userspace").trim().lowercase()) {
+                "yes" -> true
+                "no" -> false
+                else -> null
+            }
+        } catch (_: FastbootException.DeviceFail) {
+            null
+        }
+
+    /**
+     * `getvar partition-size:<partition>`; null when the variable is unavailable.
+     * Uses AOSP's `fb_fix_numeric_var()` semantics: unprefixed values are implicit hex.
+     */
+    suspend fun getPartitionSize(partition: String): Long? =
+        try {
+            parsePartitionSize(getVar("partition-size:$partition"))
+        } catch (_: FastbootException.DeviceFail) {
+            null
+        }
+
+    /** `getvar partition-type:<partition>`; null when the variable is unavailable. */
+    suspend fun getPartitionType(partition: String): String? =
+        try {
+            getVar("partition-type:$partition").trim().takeIf { it.isNotEmpty() }
         } catch (_: FastbootException.DeviceFail) {
             null
         }
@@ -505,16 +546,11 @@ class FastbootClient(
             val mode = if (userspace.trim().equals("yes", ignoreCase = true)) "userspace fastbootd" else "bootloader"
             onInfo?.invoke("Fastboot mode: $mode (is-userspace=$userspace)")
         }
-        val header =
-            try {
-                withContext(Dispatchers.IO) { ImageAnalyzer.readSparseHeader(src) }
-            } catch (e: SparseFormatException) {
-                throw FastbootException.BadArgument("Invalid sparse image: ${e.message}")
-            } catch (e: IOException) {
-                throw FastbootException.Io("Failed to read image: ${e.message}", e)
-            }
-        if (header != null) return flashSparseSplit(partition, src, limit, onInfo, onProgress)
-        return flashRawSplit(partition, src, limit, onInfo, onProgress)
+        // AOSP's load_buf_fd() hands both real sparse images and raw files to
+        // sparse_file_import_auto() when the file exceeds the download limit,
+        // then resparses the resulting sparse file. Route both through the same
+        // planner so the piece boundaries match that behaviour.
+        return flashSparseSplit(partition, src, limit, onInfo, onProgress)
     }
 
     private suspend fun flashSparseSplit(
@@ -524,13 +560,22 @@ class FastbootClient(
         onInfo: ((String) -> Unit)?,
         onProgress: ((Progress) -> Unit)?,
     ): FastbootResult {
-        val layout =
+        val analyzed =
             try {
                 withContext(Dispatchers.IO) { ImageAnalyzer.analyze(src) }
             } catch (e: SparseFormatException) {
                 throw FastbootException.BadArgument("Invalid sparse image: ${e.message}")
             } catch (e: IOException) {
                 throw FastbootException.Io("Failed to read image: ${e.message}", e)
+            }
+        // AOSP converts a raw file to a sparse_file first (sparse_file_import_auto)
+        // and only then calls sparse_file_resparse(), so vendor 7/8 boundaries apply
+        // to the converted raw image as well.
+        val layout =
+            if (analyzed.inputWasSparse) {
+                analyzed
+            } else {
+                ImageLayout(analyzed.blockSize, analyzed.totalBlocks, analyzed.extents, inputWasSparse = true)
             }
         val summary =
             try {
@@ -580,189 +625,6 @@ class FastbootClient(
                 "${transferNanos / 1_000_000} ms transfer, ${writeNanos / 1_000_000} ms device write",
         )
         return last
-    }
-
-    private data class RawPieceRange(
-        val startBlock: Long,
-        val blockCount: Long,
-    )
-
-    private data class FlashPiece(
-        val piece: SparsePiece,
-        val startBlock: Long,
-        val blockCount: Long,
-    )
-
-    /**
-     * Streams a raw image piece by piece instead of scanning and planning the whole file first.
-     * Each piece covers a fixed block range; a background producer scans the next range while the
-     * current piece is being transferred and flashed. The scan keeps fill compression. When the
-     * sampled fill ratio is low (compression would save little), the scan is skipped entirely and
-     * the range is sent as a single RAW chunk.
-     */
-    private suspend fun flashRawSplit(
-        partition: String,
-        src: RandomAccessSource,
-        limit: Long,
-        onInfo: ((String) -> Unit)?,
-        onProgress: ((Progress) -> Unit)?,
-    ): FastbootResult {
-        val bs = SparseFormat.DEFAULT_BLOCK_SIZE
-        val blockSize = bs.toLong()
-        val totalBlocks = (src.size + blockSize - 1) / blockSize
-        if (totalBlocks <= 0L) throw FastbootException.BadArgument("Image size must be greater than 0 bytes")
-        if (totalBlocks > 0xFFFFFFFFL) {
-            throw FastbootException.BadArgument("Image has too many blocks for the sparse format")
-        }
-        val ranges = rawPieceRanges(totalBlocks, limit, blockSize)
-        val fillRatio =
-            try {
-                withContext(Dispatchers.IO) { ImageAnalyzer.sampleFillRatio(src, bs, totalBlocks) }
-            } catch (e: IOException) {
-                throw FastbootException.Io("Failed to read image: ${e.message}", e)
-            }
-        val fastRaw = fillRatio < FAST_RAW_FILL_THRESHOLD
-        onInfo?.invoke(
-            if (fastRaw) {
-                "Fast raw slicing: sampled fill ${"%.1f".format(fillRatio * 100)}%, skipping the fill scan"
-            } else {
-                "Compression slicing: sampled fill ${"%.1f".format(fillRatio * 100)}%, scanning each piece"
-            },
-        )
-        val totalImageBytes = totalBlocks * blockSize
-        val startedAt = System.nanoTime()
-        return coroutineScope {
-            val channel = Channel<FlashPiece>(capacity = 1)
-            val producer =
-                launch(Dispatchers.IO) {
-                    try {
-                        for (range in ranges) {
-                            channel.send(buildRawPiece(src, bs, totalBlocks, limit, range, compressFills = !fastRaw))
-                        }
-                        channel.close()
-                    } catch (t: Throwable) {
-                        channel.close(t)
-                    }
-                }
-            try {
-                var index = 0
-                var wireBytes = 0L
-                var transferNanos = 0L
-                var writeNanos = 0L
-                var last = FastbootResult("", emptyList())
-                for (piece in channel) {
-                    index++
-                    val n = index
-                    val pieceSize = piece.piece.size
-                    onInfo?.invoke("Sending sparse '$partition' $n/${ranges.size} (${pieceSize / 1024} KB)")
-                    val imageBase = piece.startBlock * blockSize
-                    val pieceImageBytes = piece.blockCount * blockSize
-                    val transferStart = System.nanoTime()
-                    connection.executeDownload(
-                        pieceSize,
-                        { offset, dest, destOffset, length ->
-                            try {
-                                piece.piece.read(src, offset, dest, destOffset, length)
-                            } catch (e: IOException) {
-                                throw FastbootException.Io("Failed to read image data at $offset: ${e.message}", e)
-                            }
-                        },
-                        onProgress = { p ->
-                            val inside =
-                                if (pieceSize > 0) {
-                                    (p.current.toDouble() / pieceSize.toDouble() * pieceImageBytes.toDouble()).toLong()
-                                } else {
-                                    pieceImageBytes
-                                }
-                            val imageCurrent = (imageBase + inside).coerceAtMost(imageBase + pieceImageBytes)
-                            onProgress?.invoke(Progress(imageCurrent, totalImageBytes))
-                        },
-                    )
-                    transferNanos += System.nanoTime() - transferStart
-                    wireBytes += pieceSize
-                    onInfo?.invoke("Writing '$partition' $n/${ranges.size}")
-                    val writeStart = System.nanoTime()
-                    last = connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
-                    writeNanos += System.nanoTime() - writeStart
-                }
-                producer.join()
-                onInfo?.invoke(
-                    "Chunked flash summary: ${ranges.size} pieces, $wireBytes wire bytes, " +
-                        "${(System.nanoTime() - startedAt) / 1_000_000} ms total, " +
-                        "${transferNanos / 1_000_000} ms transfer, ${writeNanos / 1_000_000} ms device write",
-                )
-                last
-            } catch (t: Throwable) {
-                producer.cancel()
-                throw t
-            }
-        }
-    }
-
-    private fun rawPieceRanges(
-        totalBlocks: Long,
-        limit: Long,
-        blockSize: Long,
-    ): List<RawPieceRange> {
-        val minimum = SparsePlanner.minimumLimit(blockSize.toInt())
-        if (limit < minimum) {
-            throw FastbootException.BadArgument(
-                "Chunk limit $limit is too small for block size $blockSize (need at least $minimum)",
-            )
-        }
-        val ranges = ArrayList<RawPieceRange>()
-        var start = 0L
-        while (start < totalBlocks) {
-            val overhead =
-                SparseFormat.FILE_HEADER_SIZE.toLong() +
-                    SparseFormat.CHUNK_HEADER_SIZE + // reserved trailing DONT_CARE
-                    SparseFormat.CHUNK_HEADER_SIZE + // RAW chunk header
-                    (if (start > 0L) SparseFormat.CHUNK_HEADER_SIZE.toLong() else 0L)
-            val fit = (limit - overhead) / blockSize
-            if (fit <= 0L) {
-                throw FastbootException.BadArgument(
-                    "Chunk limit $limit is too small for block size $blockSize (need at least $minimum)",
-                )
-            }
-            val count = minOf(fit, totalBlocks - start)
-            ranges += RawPieceRange(start, count)
-            start += count
-        }
-        return ranges
-    }
-
-    private fun buildRawPiece(
-        src: RandomAccessSource,
-        blockSize: Int,
-        totalBlocks: Long,
-        limit: Long,
-        range: RawPieceRange,
-        compressFills: Boolean,
-    ): FlashPiece {
-        val bs = blockSize.toLong()
-        val endBlock = range.startBlock + range.blockCount
-        val extents =
-            try {
-                if (compressFills) {
-                    ImageAnalyzer.scanRawRange(src, blockSize, totalBlocks, range.startBlock, endBlock)
-                } else {
-                    val dataLength = minOf(range.blockCount * bs, src.size - range.startBlock * bs).coerceAtLeast(0L)
-                    listOf(RawExtent(range.startBlock, range.blockCount, range.startBlock * bs, dataLength))
-                }
-            } catch (e: IOException) {
-                throw FastbootException.Io("Failed to read image: ${e.message}", e)
-            }
-        val layout = ImageLayout(blockSize, totalBlocks, extents, inputWasSparse = false)
-        val pieces =
-            try {
-                SparsePlanner.plan(layout, limit)
-            } catch (e: IllegalArgumentException) {
-                throw FastbootException.BadArgument(e.message ?: "Chunk limit too small")
-            }
-        if (pieces.size != 1) {
-            throw FastbootException.BadArgument("Internal error: raw piece range produced ${pieces.size} pieces")
-        }
-        return FlashPiece(pieces[0], range.startBlock, range.blockCount)
     }
 
     /** Stages an image without flashing/booting it -> shared by flash(), boot(), and stage() overloads. */
@@ -919,6 +781,12 @@ class FastbootClient(
 
     /** Requests cancellation of the operation currently in flight. */
     fun cancelCurrentOperation() = connection.cancelCurrentOperation()
+
+    /** Overrides the response and long-operation timeouts for this client. */
+    fun setOperationTimeouts(
+        responseMs: Long,
+        longOperationMs: Long,
+    ) = connection.setTimeouts(responseMs, longOperationMs)
 
     /** Blocks until the device disconnects */
     fun waitForDisconnect() = connection.waitForDisconnect()

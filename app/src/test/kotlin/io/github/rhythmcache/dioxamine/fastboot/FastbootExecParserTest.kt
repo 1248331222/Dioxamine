@@ -38,20 +38,23 @@ class FastbootExecParserTest {
         val plan = FastbootArgvParser.parse(
             listOf("-w", "--set-active=b", "flash", "boot", "/tmp/boot.img", "reboot"),
         )
-        assertEquals(5, plan.steps.size)
+        assertEquals(6, plan.steps.size)
         assertEquals("userdata", (plan.steps[0] as FastbootStep.Erase).partition)
         assertEquals("cache", (plan.steps[1] as FastbootStep.Erase).partition)
-        assertEquals("boot", (plan.steps[2] as FastbootStep.Flash).partition)
-        assertEquals("b", (plan.steps[3] as FastbootStep.SetActive).slot)
-        assertEquals("system", (plan.steps[4] as FastbootStep.Reboot).target)
+        assertEquals("metadata", (plan.steps[2] as FastbootStep.Erase).partition)
+        assertEquals("boot", (plan.steps[3] as FastbootStep.Flash).partition)
+        assertEquals("b", (plan.steps[4] as FastbootStep.SetActive).slot)
+        assertEquals("system", (plan.steps[5] as FastbootStep.Reboot).target)
     }
 
     @Test
-    fun `slot all expands flash and erase`() {
+    fun `slot all is expanded at execution time`() {
         val plan = FastbootArgvParser.parse(
             listOf("--slot=all", "flash", "vbmeta", "/tmp/v.img", "erase", "boot"),
         )
-        val partitions = plan.steps.map { step ->
+        assertEquals("all", plan.slot)
+        val expanded = plan.steps.flatMap { FastbootSlotResolver.expandStepFallback(it, plan.slot) }
+        val partitions = expanded.map { step ->
             when (step) {
                 is FastbootStep.Flash -> step.partition
                 is FastbootStep.Erase -> step.partition
@@ -113,10 +116,23 @@ class FastbootExecParserTest {
     }
 
     @Test
-    fun `slot=other rejected as unsupported`() {
-        val error = assertThrows(FastbootExecException::class.java) {
-            FastbootArgvParser.parse("--slot=other flash boot /tmp/boot.img")
-        }
-        assertEquals(FastbootExecCodes.UNSUPPORTED_ARG, error.code)
+    fun `slot=other is kept for device-side resolution`() {
+        val plan = FastbootArgvParser.parse("--slot=other flash boot /tmp/boot.img")
+        assertEquals("other", plan.slot)
+        assertEquals("boot", (plan.steps.single() as FastbootStep.Flash).partition)
+        assertTrue(plan.warnings.any { it.contains("current-slot") })
+    }
+
+    @Test
+    fun `set-active inherits slot=other for execution-time resolution`() {
+        val plan = FastbootArgvParser.parse("--slot=other --set-active flash boot /tmp/boot.img")
+        assertEquals("other", plan.slot)
+        assertTrue(plan.steps.any { it is FastbootStep.SetActive && it.slot == "other" })
+    }
+
+    @Test
+    fun `generic reboot target is accepted`() {
+        val plan = FastbootArgvParser.parse("reboot-edl")
+        assertEquals("edl", (plan.steps.single() as FastbootStep.Reboot).target)
     }
 }

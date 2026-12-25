@@ -1,0 +1,65 @@
+package io.github.rhythmcache.dioxamine.fastboot
+
+import io.github.rhythmcache.fastboot.FastbootClient
+import io.github.rhythmcache.fastboot.FastbootConnection
+import io.github.rhythmcache.fastboot.FastbootTransport
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FastbootSlotResolverTest {
+    /** Transport that answers getvar from a map; unknown variables FAIL like a bootloader. */
+    private class VarTransport(
+        private val vars: Map<String, String>,
+    ) : FastbootTransport {
+        private val reads = ArrayDeque<ByteArray>()
+
+        override fun write(
+            buffer: ByteArray,
+            offset: Int,
+            length: Int,
+        ) {
+            val command = String(buffer, offset, length, Charsets.UTF_8)
+            check(command.startsWith("getvar:")) { "unexpected command $command" }
+            val key = command.removePrefix("getvar:")
+            val value = vars[key]
+            reads.addLast((if (value != null) "OKAY$value" else "FAILunknown variable").toByteArray())
+        }
+
+        override fun read(
+            buffer: ByteArray,
+            offset: Int,
+            length: Int,
+        ): Int {
+            val data = reads.removeFirst()
+            check(data.size <= length)
+            System.arraycopy(data, 0, buffer, offset, data.size)
+            return data.size
+        }
+
+        override fun close() {}
+    }
+
+    private fun client(vars: Map<String, String>) = FastbootClient(FastbootConnection(VarTransport(vars)))
+
+    @Test
+    fun `slot other resolves to the opposite active slot`() =
+        runBlocking {
+            val client = client(mapOf("current-slot" to "a", "slot-count" to "2", "has-slot:vbmeta" to "yes"))
+            assertEquals(listOf("vbmeta_b"), FastbootSlotResolver.partitionsFor(client, "vbmeta", "other"))
+        }
+
+    @Test
+    fun `has-slot no leaves unslotted partition unchanged`() =
+        runBlocking {
+            val client = client(mapOf("has-slot:data" to "no"))
+            assertEquals(listOf("data"), FastbootSlotResolver.partitionsFor(client, "data", "all"))
+        }
+
+    @Test
+    fun `has-slot failure means the partition is treated as unslotted`() =
+        runBlocking {
+            val client = client(emptyMap())
+            assertEquals(listOf("boot"), FastbootSlotResolver.partitionsFor(client, "boot", "a"))
+        }
+}

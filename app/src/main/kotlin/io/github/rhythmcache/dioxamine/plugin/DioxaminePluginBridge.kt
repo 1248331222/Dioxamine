@@ -32,7 +32,9 @@ import io.github.rhythmcache.dioxamine.fastboot.FastbootDevice
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecCodes
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecException
 import io.github.rhythmcache.dioxamine.fastboot.FastbootPlan
+import io.github.rhythmcache.dioxamine.fastboot.FastbootSlotResolver
 import io.github.rhythmcache.dioxamine.fastboot.FastbootStep
+import io.github.rhythmcache.dioxamine.fastboot.FastbootTargetChecks
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatcher
 import io.github.rhythmcache.fastboot.FastbootClient
 import io.github.rhythmcache.fastboot.FastbootException
@@ -2732,8 +2734,18 @@ class DioxaminePluginBridge(
         return match.id
     }
 
-    /** Expands slot-aware steps into concrete, serialised steps. */
-    private fun expandSteps(plan: FastbootPlan): List<FastbootStep> = plan.steps
+    /** Offline expansion used by dry-run; `other` needs a connected device. */
+    private fun expandSteps(plan: FastbootPlan): List<FastbootStep> =
+        plan.steps.flatMap { FastbootSlotResolver.expandStepFallback(it, plan.slot) }
+
+    /** Device-aware expansion: queries has-slot / current-slot like AOSP fastboot. */
+    private suspend fun expandSteps(
+        plan: FastbootPlan,
+        client: FastbootClient,
+    ): List<FastbootStep> {
+        val cache = FastbootSlotResolver.SlotCache()
+        return plan.steps.flatMap { FastbootSlotResolver.expandStep(client, it, plan.slot, cache) }
+    }
 
     private suspend fun hasVbmetaPartition(client: FastbootClient): Boolean {
         for (name in listOf("vbmeta", "vbmeta_a", "vbmeta_b")) {
@@ -2814,6 +2826,13 @@ class DioxaminePluginBridge(
             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
         }
         val activePatch = patchPlan
+        FastbootTargetChecks.validateFlash(
+            client = client,
+            partition = partition,
+            imageSize = FastbootTargetChecks.expandedSize(file),
+            force = step.force,
+            onInfo = onInfo,
+        )
         try {
             if (activePatch != null) {
                 java.io.RandomAccessFile(file, "r").use { raf ->
@@ -2885,8 +2904,14 @@ class DioxaminePluginBridge(
                 "OKAY reboot $target"
             }
             is FastbootStep.SetActive -> {
-                client.setActive(step.slot, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
-                "OKAY set_active ${step.slot}"
+                val targetSlot =
+                    if (step.slot == "other") {
+                        FastbootSlotResolver.resolveOther(client)
+                    } else {
+                        step.slot
+                    }
+                client.setActive(targetSlot, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+                "OKAY set_active $targetSlot"
             }
             is FastbootStep.GetVar -> {
                 val value = if (step.name.equals("all", ignoreCase = true)) {
@@ -3073,18 +3098,19 @@ class DioxaminePluginBridge(
                         if (plan.serial != null) {
                             resolveExecDevice(plan, requireConnected = true)
                         }
-                        if (getActiveFastbootClient() == null) {
-                            throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No active fastboot device")
-                        }
+                        val execClient =
+                            getActiveFastbootClient()
+                                ?: throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No active fastboot device")
                         fastbootCancelRequested = false
+                        val executionSteps = expandSteps(plan, execClient)
                         var index = 0
-                        for (step in expanded) {
+                        for (step in executionSteps) {
                             index++
                             if (fastbootCancelRequested) {
                                 cancelled = true
                                 break
                             }
-                            emitFastbootOutput(opId, "INFO Step $index/${expanded.size}: ${describeStep(step)}\n")
+                            emitFastbootOutput(opId, "INFO Step $index/${executionSteps.size}: ${describeStep(step)}\n")
                             try {
                                 val out = executeStep(step, opId, stdout, stderr, options, plan.chunkSize)
                                 if (out.isNotBlank()) {
@@ -4677,6 +4703,12 @@ class DioxaminePluginBridge(
                         reject(callbackId, "Cannot flash empty file (0 bytes)")
                         return@launch
                     }
+                    FastbootTargetChecks.validateFlash(
+                        client = client,
+                        partition = partition,
+                        imageSize = FastbootTargetChecks.expandedSize(pfd.fileDescriptor, size),
+                        force = false,
+                    )
                     val infoList = mutableListOf<String>()
                     var lastInfo = ""
                     val encodedOpId = Json.encodeToString(String.serializer(), opId)
@@ -4712,6 +4744,8 @@ class DioxaminePluginBridge(
                 } finally {
                     runCatching { pfd.close() }
                 }
+            } catch (e: FastbootExecException) {
+                reject(callbackId, e.code, e.message ?: e.code)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootFlash failed", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -4840,15 +4874,21 @@ class DioxaminePluginBridge(
                     serial = flags.serial,
                     warnings = flags.warnings,
                 )
-                val expanded = FastbootArgvParser.applySlot(partition, flags.slot).map { targetPartition ->
-                    FastbootStep.Flash(
-                        partition = targetPartition,
-                        file = file.absolutePath,
-                        disableVerity = flags.disableVerity,
-                        disableVerification = flags.disableVerification,
-                        force = flags.force,
-                    )
-                }
+                val expanded =
+                    try {
+                        FastbootSlotResolver.partitionsFor(client, partition, flags.slot).map { targetPartition ->
+                            FastbootStep.Flash(
+                                partition = targetPartition,
+                                file = file.absolutePath,
+                                disableVerity = flags.disableVerity,
+                                disableVerification = flags.disableVerification,
+                                force = flags.force,
+                            )
+                        }
+                    } catch (e: FastbootExecException) {
+                        reject(callbackId, e.code, e.message ?: e.code)
+                        return@launch
+                    }
                 val stdout = StringBuilder()
                 val stderr = StringBuilder()
                 fastbootOperationMutex.withLock {

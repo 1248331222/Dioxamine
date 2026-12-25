@@ -21,6 +21,9 @@ object FastbootExecCodes {
     const val INVALID_ARGUMENT = "INVALID_ARGUMENT"
     const val DEVICE_FAIL = "DEVICE_FAIL"
     const val IO_ERROR = "IO_ERROR"
+    const val PARTITION_NOT_FOUND = "PARTITION_NOT_FOUND"
+    const val IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE"
+    const val FASTBOOTD_REQUIRED = "FASTBOOTD_REQUIRED"
 }
 
 enum class FastbootStepCommand(val command: String) {
@@ -351,17 +354,14 @@ object FastbootArgvParser {
                     when (name) {
                         "--slot" -> {
                             val value = valueFor(name, inline).lowercase()
-                            if (value == "other") {
-                                throw FastbootExecException(
-                                    FastbootExecCodes.UNSUPPORTED_ARG,
-                                    "--slot=other is not supported: the active slot cannot be resolved reliably",
-                                )
-                            }
-                            if (value !in setOf("a", "b", "all")) {
+                            if (value !in setOf("a", "b", "all", "other")) {
                                 throw FastbootExecException(
                                     FastbootExecCodes.INVALID_ARGUMENT,
-                                    "Invalid --slot suffix '$value'; expected a, b or all",
+                                    "Invalid --slot suffix '$value'; expected a, b, all or other",
                                 )
+                            }
+                            if (value == "other") {
+                                warnings += "--slot=other will be resolved from getvar current-slot when the device is connected"
                             }
                             slot = value
                         }
@@ -406,8 +406,10 @@ object FastbootArgvParser {
                     val raw = valueFor("-S", inline)
                     val parsed = parseSize(raw)
                     if (parsed == 0L) {
+                        // AOSP get_sparse_limit(): sparse_limit == 0 means "use the
+                        // device's max-download-size", exactly like omitting -S.
                         chunkSize = null
-                        warnings += "-S 0 disables chunk splitting in AOSP fastboot; this client always uses the device max-download-size"
+                        warnings += "-S 0 uses the device max-download-size (AOSP semantics)"
                     } else {
                         chunkSize = parsed
                     }
@@ -554,6 +556,8 @@ object FastbootArgvParser {
                 }
                 command == "reboot-bootloader" -> steps += FastbootStep.Reboot("bootloader")
                 command == "reboot-fastboot" -> steps += FastbootStep.Reboot("fastboot")
+                command.startsWith("reboot-") && command.length > "reboot-".length ->
+                    steps += FastbootStep.Reboot(command.removePrefix("reboot-"))
                 command == "set_active" -> {
                     steps += FastbootStep.SetActive(nextArg("set_active").lowercase())
                 }
@@ -667,21 +671,23 @@ object FastbootArgvParser {
         }
 
         if (flags.wipe) {
+            // AOSP -w wipes userdata, cache and metadata.
             steps.add(0, FastbootStep.Erase("userdata"))
             steps.add(1, FastbootStep.Erase("cache"))
+            steps.add(2, FastbootStep.Erase("metadata"))
         }
 
         if (flags.setActive) {
             val suffix =
                 flags.setActiveValue
                     ?: when (flags.slot) {
-                        "a", "b" -> flags.slot
+                        "a", "b", "other" -> flags.slot
                         else -> throw FastbootExecException(
                             FastbootExecCodes.INVALID_ARGUMENT,
-                            "--set-active requires a slot suffix (a or b), for example --set-active=a",
+                            "--set-active requires a slot suffix (a, b or other), for example --set-active=a",
                         )
                     }
-            if (suffix == "all" || suffix == "other" || suffix.isEmpty()) {
+            if (suffix == "all" || suffix.isEmpty()) {
                 throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Invalid --set-active suffix '$suffix'")
             }
             val setActiveStep = FastbootStep.SetActive(suffix)
@@ -697,28 +703,11 @@ object FastbootArgvParser {
             throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "No fastboot command specified")
         }
 
-        val expanded =
-            if (flags.slot == null) {
-                steps
-            } else {
-                val slot = flags.slot
-                val out = mutableListOf<FastbootStep>()
-                steps.forEach { step ->
-                    when (step) {
-                        is FastbootStep.Flash -> applySlot(step.partition, slot).forEach { out += step.copy(partition = it) }
-                        is FastbootStep.Erase -> applySlot(step.partition, slot).forEach { out += step.copy(partition = it) }
-                        is FastbootStep.CreateLogicalPartition -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
-                        is FastbootStep.DeleteLogicalPartition -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
-                        is FastbootStep.ResizeLogicalPartition -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
-                        is FastbootStep.UpdateSuper -> applySlot(step.name, slot).forEach { out += step.copy(name = it) }
-                        else -> out += step
-                    }
-                }
-                out
-            }
-
+        // Slot expansion is intentionally deferred to the execution layer: AOSP
+        // asks the device (`getvar has-slot:<partition>` and `current-slot`)
+        // instead of guessing from a hard-coded partition list.
         return FastbootPlan(
-            steps = expanded,
+            steps = steps,
             slot = flags.slot,
             chunkSize = flags.chunkSize,
             serial = flags.serial,

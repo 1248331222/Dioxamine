@@ -27,6 +27,7 @@ data class DioxFlashOptions(
     val disableVerification: Boolean = false,
     val maxChunkSize: Long? = null,
     val serial: String? = null,
+    val force: Boolean = false,
 )
 
 data class DioxExtractProgress(

@@ -5,7 +5,7 @@
 > 本仓库由 [1248331222](https://github.com/1248331222) 维护，基于官方 v0.0.6 二次开发；
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权和许可证保留不变。
 
-当前版本：**v0.0.35**（`versionCode 10035`）
+当前版本：**v0.0.36**（`versionCode 10036`）
 包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
 中文名：**九头蛇**（英文/项目名仍保留 Dioxamine）。
 
@@ -28,6 +28,7 @@
 - **插件界面接口**：v0.0.30 新增按需调用的 `dioxamine.ui`，插件可使用与应用一致的卡片、按钮、标签栏样式；内部页面卡片与对话框背景模糊同步适配。
 - **九头蛇工坊仓库**：v0.0.31 新增专为九头蛇增强版制作的插件仓库，仓库页可在原版仓库与九头蛇工坊之间切换。
 - **Fastboot 对齐 AOSP**：v0.0.32 无 max-download-size 时直接发送原镜像；逻辑分区按展开大小单次 resize；raw 镜像 AVB footer 搬移；fetch 按 max-fetch-size/partition-size 分块；vbmeta 按 EndsWith 匹配且仅对低字节 OR flags；Fastboot over TCP 读超时。并修复无线自配对通知栏输入配对码不出现的问题。
+- **Fastboot 协议再对齐 AOSP**：v0.0.36 响应读取支持粘包/半包重组，`getvar` 兼容 `INFO` 返回；`--slot` 按设备 `has-slot`/`current-slot`/`slot-count` 动态解析（含 `--slot=other`、`--set-active=other`、`-w` 增加擦除 `metadata`）；刷写前检查分区存在性、大小与 fastbootd 门控（`PARTITION_NOT_FOUND`/`IMAGE_TOO_LARGE`/`FASTBOOTD_REQUIRED`，`--force` 跳过大小检查）；移除 raw 流式采样捷径，按 libsparse 规则转 sparse 后 resparse；UI 刷写新增槽位/强制/verity 选项与取消按钮；UI、插件桥、DSH 共用 fastboot 操作锁。
 - **性能与原生解码**：v0.0.33 接入 arm64 原生 liblzma（XZ 解压约 1.5x，其余 ABI 自动回退纯 Java）；super 打包改为写入时流式计算 SHA-256 并复用校验缓冲；payload 分区校验并行化；投屏复用已推送的 scrcpy-server.jar 并缩短固定等待；CI 合并为单次 Gradle 调用并启用构建缓存。
 - **宿主性能优化**：v0.0.34 新增 `archive.payloadToSuper`，逻辑分区从 payload 直接流式写入 `super.img`，不再落地中间 `.img`；压缩 ZIP 内 `payload.bin` 先解压到宿主私有临时文件再并行提取（`payloadInspect` 返回 `payloadCompression`/`payloadStored`，能力声明 `payloadCompressedZip`）；`zipPack` 支持 `compression: "auto"`（疑似不可压缩文件用 store）；进度阶段新增 `preparingPayload`。
 - **DSH 桥**：v0.0.35 设置新增「暴露执行接口（DSH 桥）」开关，默认关闭；开启后启动 `dataSync` 前台服务，仅绑定 `127.0.0.1` 随机端口并用随机 token 校验，提供 `/ping`、`/jobs`、`/jobs/{id}` 本地 HTTP RPC；端口与 token 写入 `Download/DSH-Go/dioxamine-bridge.json` 供 DSH Go 自动发现；支持 fastboot（getvar/raw/flashFile/bootFile/erase/setActiveSlot/reboot）、archive inspect/extract、fs readText/stat、adb bootCheck，作业串行执行并返回实时进度；设置页显示当前端口，可选空闲自动关闭。底层通过共享 `DioxOps` 与插件桥复用，未重写 USB 协议。
@@ -42,16 +43,17 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.35）。
+1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.36）。
 2. 允许“安装未知应用”后安装。
 3. 官方版与增强版包名不同，可并存；增强版之间的覆盖升级必须使用同一签名。
 
 ## 文档
 
 - [增强版文档索引](docs/enhanced/README.md)
-- [创意工坊开发文档 v0.0.34 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.34-完整版.md)
+- [创意工坊开发文档 v0.0.36 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.36-完整版.md)
 - [插件自更新 API](docs/src/plugins/api/plugin-update.md)
 - [Manifest 规范](docs/src/plugins/manifest.md)
+- [v0.0.36 发布说明](docs/enhanced/README-v0.0.36.md)
 - [v0.0.35 发布说明](docs/enhanced/README-v0.0.35.md)
 - [v0.0.34 发布说明](docs/enhanced/README-v0.0.34.md)
 - [v0.0.33 发布说明](docs/enhanced/README-v0.0.33.md)
@@ -62,7 +64,7 @@
 
 设置 → 关于 → 检查更新 会查询本仓库的 GitHub Releases 最新版本，并打开 APK 下载链接。
 发布 Release 时需使用固定 release keystore 签名；同一签名才能覆盖升级。
-v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.34 可直接升级到 v0.0.35。
+v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.35 可直接升级到 v0.0.36。
 
 ## 构建
 

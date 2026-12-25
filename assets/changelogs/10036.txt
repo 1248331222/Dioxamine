@@ -1,0 +1,17 @@
+v0.0.36
+
+- Fastboot 协议对齐 AOSP：
+  - 响应读取按 NUL 边界解析，支持一次读取多条 INFO/OKAY 与跨多次读取的响应重组。
+  - getvar 同时接受 OKAY<value> 与 INFO<key>: <value>；新增 is-logical / is-userspace / partition-type / partition-size 查询。
+  - --slot 执行时按设备 has-slot / current-slot / slot-count 动态解析；支持 --slot=other、--set-active=other；不传 --slot 时对带槽分区自动补当前槽。
+  - -w 擦除 userdata、cache、metadata；-S 0 等同未指定，使用设备 max-download-size。
+  - 刷写前检查：分区不存在报 PARTITION_NOT_FOUND；逻辑分区不在 fastbootd 报 FASTBOOTD_REQUIRED；镜像展开大小超过分区且未传 --force 报 IMAGE_TOO_LARGE。
+  - partition-size 按 AOSP fb_fix_numeric_var() 解析：无 0x 前缀按十六进制（如 4000000 = 0x4000000 = 64 MiB），修复 boot_a 等正常镜像被误判为 IMAGE_TOO_LARGE。
+  - raw 镜像超过 max-download-size 时按 libsparse 规则转 sparse 再 resparse，移除采样跳过扫描的流式捷径。
+  - 任意 reboot-<target>（如 reboot-edl）均可下发。
+- 共享 fastboot 操作锁：UI、插件桥与 DSH 共用进程级互斥锁，避免多入口交错 download → flash。
+- Fastboot UI 刷写：新增槽位、强制跳过大小检查、禁用 verity / 校验开关；刷写中可取消。
+- 插件/DSH：flashFile 新增 force 选项；新增错误码 PARTITION_NOT_FOUND、IMAGE_TOO_LARGE、FASTBOOTD_REQUIRED。
+- 文档：插件开发文档更新至 v0.0.36，重新生成 APK 内置 HTML/纯文本。
+- 兼容：固定 release 签名不变，v0.0.35 可直接覆盖升级。
+- 版本号 0.0.36/10036。

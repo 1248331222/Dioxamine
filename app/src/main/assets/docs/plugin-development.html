@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: addcd975bd8c169f0bef7caa959146aa30b93eb13e4d6a6d4820d064dd72096f -->
+<!-- source-sha256: 521008366c81a72a66f202efa26949458188e9efebab3364d4467cd5e48127a0 -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0034">Dioxamine 增强版插件开发文档（v0.0.34 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.34</strong></p>
+<h1 id="dioxamine-v0036">Dioxamine 增强版插件开发文档（v0.0.36 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.36</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.31</code></td>
+<td><code>0.0.36</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10031</code></td>
+<td><code>10036</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -110,7 +110,7 @@ v0.0.12 新增：<strong>插件自更新 API <code>dioxamine.plugin.*</code></st
 <code>installUpdate</code>/<code>cancelUpdate</code>，支持 http/https/file/content/本机路径更新源，
 安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 <code>--disable-verity</code>/<code>--disable-verification</code> 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA <code>payload.bin</code> 原生解析/提取与 <code>super.img</code> 打包；v0.0.18 新增原生 <code>archive.zipPack</code>，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出；v0.0.27 前台插件整屏不透明覆盖、取消三次强退回到第一次弹窗、支持多个插件后台运行。；v0.0.28 新增液态玻璃底栏（Kyant0 AndroidLiquidGlass）、蓝灰配色与底栏开关。；v0.0.29 将同款玻璃切换条用到工坊、ADB、Fastboot、scrcpy 页面，卡片统一为磨砂样式，插件以圆形展开方式进入和退出。；v0.0.30 新增按需调用的 <code>dioxamine.ui</code> 接口（卡片、按钮、标签栏、开关样式与主题颜色），内部页面卡片与对话框背景模糊同步适配。；v0.0.31 工坊新增「九头蛇工坊」插件仓库，仓库页可在原版仓库与九头蛇工坊之间切换；
 v0.0.32 Fastboot 行为对齐 AOSP 并修复无线自配对通知栏输入；v0.0.33 接入 arm64 原生 liblzma（XZ 解压加速）、并行校验与 CI 提速；
-v0.0.34 新增工坊已安装插件更新提示与底部角标、<code>archive.payloadToSuper</code>、ZIP 内压缩 payload 并行提取、<code>zipPack</code> 的 <code>auto</code> 压缩，并重新内置天树刷机 v0.4.3（versionCode 25）。</p>
+v0.0.34 新增工坊已安装插件更新提示与底部角标、<code>archive.payloadToSuper</code>、ZIP 内压缩 payload 并行提取、<code>zipPack</code> 的 <code>auto</code> 压缩，并重新内置天树刷机 v0.4.3（versionCode 25）；v0.0.35 新增 DSH 本地 HTTP 桥与共享 <code>DioxOps</code> 执行层；v0.0.36 将 fastboot 协议与刷写策略进一步对齐 AOSP（响应分包/粘包重组、<code>getvar</code> INFO 解析、slot 动态解析、fastbootd 门控、刷写前分区检查、<code>-w</code> 擦除 <code>metadata</code>、移除 raw 流式采样捷径），并统一 UI/插件/DSH 的 fastboot 操作锁。</p>
 <p>v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。</p>
 <blockquote>
@@ -154,7 +154,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.34</th>
+<th>增强版 v0.0.36</th>
 </tr>
 </thead>
 <tbody>
@@ -166,12 +166,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.31</td>
+<td>0.0.36</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10031</td>
+<td>10036</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -1508,7 +1508,7 @@ if (result.exitCode !== 0) console.error(result.stderr);
 <tbody>
 <tr>
 <td><code>-w</code></td>
-<td>在步骤开头插入 <code>erase userdata</code>、<code>erase cache</code></td>
+<td>在步骤开头插入 <code>erase userdata</code>、<code>erase cache</code>、<code>erase metadata</code></td>
 </tr>
 <tr>
 <td><code>-s &lt;serial&gt;</code></td>
@@ -1516,19 +1516,15 @@ if (result.exitCode !== 0) console.error(result.stderr);
 </tr>
 <tr>
 <td><code>-S &lt;size&gt;</code></td>
-<td>分块大小（<code>64M</code>/<code>4M</code>/<code>512K</code>/数字）；<code>0</code> 给出警告并按设备最大块</td>
+<td>分块上限（<code>64M</code>/<code>4M</code>/<code>512K</code>/数字）；<code>0</code> 等同未指定，使用设备 <code>max-download-size</code>（AOSP <code>get_sparse_limit()</code> 语义）</td>
 </tr>
 <tr>
-<td><code>--slot=a</code> / <code>--slot=b</code></td>
-<td>给支持槽位的分区加 <code>_a</code> / <code>_b</code></td>
+<td><code>--slot=a</code> / <code>b</code> / <code>all</code> / <code>other</code></td>
+<td>执行时按设备 <code>getvar has-slot:&lt;partition&gt;</code>、<code>current-slot</code>、<code>slot-count</code> 解析；<code>all</code> 按 <code>slot-count</code> 展开，<code>other</code> 取当前槽的下一槽；<code>has-slot</code> 不支持时视为无槽位</td>
 </tr>
 <tr>
-<td><code>--slot=all</code></td>
-<td>展开为 <code>_a</code> 和 <code>_b</code> 两步</td>
-</tr>
-<tr>
-<td><code>--set-active=a</code> / <code>b</code></td>
-<td>插入 <code>set_active</code>，位置在第一个 <code>reboot</code> 之前</td>
+<td><code>--set-active=a</code> / <code>b</code> / <code>other</code></td>
+<td>插入 <code>set_active</code>，位置在第一个 <code>reboot</code> 之前；<code>other</code> 在执行时用 <code>current-slot</code> + <code>slot-count</code> 解析</td>
 </tr>
 <tr>
 <td><code>-a</code></td>
@@ -1544,7 +1540,7 @@ if (result.exitCode !== 0) console.error(result.stderr);
 </tr>
 <tr>
 <td><code>--force</code></td>
-<td>接受并警告，不绕过 bootloader 限制</td>
+<td>跳过分区大小检查（<code>IMAGE_TOO_LARGE</code> 不再拒绝）</td>
 </tr>
 <tr>
 <td><code>--skip-reboot</code></td>
@@ -1552,12 +1548,11 @@ if (result.exitCode !== 0) console.error(result.stderr);
 </tr>
 </tbody>
 </table></div>
-<p><code>--slot=other</code> 不支持，明确报 <code>UNSUPPORTED_ARG</code>。</p>
+<p>不传 <code>--slot</code> 时，执行层会按 AOSP 语义对 <code>has-slot=yes</code> 的分区自动补 <code>current-slot</code> 后缀；<code>dryRun</code> 不连接设备，因此 <code>other</code> 或隐式当前槽只返回基础分区名。</p>
 <h4 id="_2">支持的命令</h4>
 <p><code>flash &lt;partition&gt; &lt;file&gt;</code>、<code>erase &lt;partition&gt;</code>、
 <code>format[:fs[:size]] &lt;partition|userdata|cache|all&gt;</code>（降级为 erase + 警告）、
-<code>reboot [system|bootloader|recovery|fastboot]</code>、<code>reboot-bootloader</code>、
-<code>reboot-fastboot</code>、<code>set_active &lt;slot&gt;</code>、<code>getvar &lt;name|all&gt;</code>、<code>oem &lt;args&gt;</code>、
+<code>reboot [system|bootloader|recovery|fastboot]</code>、任意 <code>reboot-&lt;target&gt;</code>（如 <code>reboot-edl</code>）、<code>set_active &lt;slot&gt;</code>、<code>getvar &lt;name|all&gt;</code>、<code>oem &lt;args&gt;</code>、
 <code>flashing &lt;lock|unlock|lock_critical|unlock_critical|get_unlock_ability&gt;</code>、
 <code>gsi &lt;args&gt;</code>、<code>delete-logical-partition &lt;name&gt;</code>、
 <code>create-logical-partition &lt;name&gt; &lt;size&gt;</code>、
@@ -1572,8 +1567,16 @@ if (result.exitCode !== 0) console.error(result.stderr);
   <code>--kernel-offset</code>、<code>--ramdisk-offset</code>、<code>--tags-offset</code>、<code>--page-size</code></li>
 <li>PC 专属：<code>-p</code>、<code>-i</code>、<code>-n</code>、<code>-u</code>、<code>-l</code>、<code>--unbuffered</code>、<code>--fs-options</code>、
   <code>--wipe-and-use-fbe</code></li>
-<li><code>--slot=other</code></li>
 <li>任何未知 option/command</li>
+</ul>
+<h4 id="preflight">刷写前检查（preflight）</h4>
+<p><code>flash</code> / <code>flashFile</code> 在发送 <code>download:</code> 前会先查询设备：</p>
+<ul>
+<li><code>getvar partition-type:&lt;partition&gt;</code> 与 <code>getvar partition-size:&lt;partition&gt;</code>：两者都失败时按分区不存在处理，报 <code>PARTITION_NOT_FOUND</code>。</li>
+<li>逻辑分区门控：<code>getvar is-logical:&lt;partition&gt;</code> 为 <code>yes</code> 但 <code>getvar is-userspace</code> 不是 <code>yes</code> 时，报 <code>FASTBOOTD_REQUIRED</code>，提示先执行 <code>fastboot reboot fastboot</code> 进入 fastbootd。</li>
+<li>大小检查：镜像展开大小（sparse 按 <code>total_blocks * block_size</code>，raw 按文件长度）大于 <code>partition-size</code> 且未传 <code>--force</code> 时，报 <code>IMAGE_TOO_LARGE</code>。</li>
+<li><code>partition-size</code> 按 AOSP <code>fb_fix_numeric_var()</code> 解析：无 <code>0x</code> 前缀时按十六进制处理（例如 <code>4000000</code> 表示 <code>0x4000000</code> = 64 MiB，而不是 4,000,000 字节）。</li>
+<li>设备未报告 <code>partition-size</code> 时跳过大小检查并输出 warning。</li>
 </ul>
 <h4 id="-disable-verity-disable-verification"><code>--disable-verity</code> / <code>--disable-verification</code> 的真实行为</h4>
 <ol>
@@ -1598,7 +1601,7 @@ if (result.exitCode !== 0) console.error(result.stderr);
   prefixParams?: string | string[], // 例如 "--disable-verity --disable-verification"
   disableVerity?: boolean,
   disableVerification?: boolean,
-  slot?: "a" | "b" | "all",
+  slot?: "a" | "b" | "all" | "other",
   serial?: string,
   force?: boolean
 }
@@ -1608,6 +1611,8 @@ if (result.exitCode !== 0) console.error(result.stderr);
 <li><code>maxChunkSize</code> 透传到 <code>FastbootClient.flash</code> 的分块上限。</li>
 <li><code>prefixParams</code> 与 <code>exec</code> 共用解析。</li>
 <li><code>serial</code> 选择 Fastboot 设备。</li>
+<li><code>slot</code> 支持 <code>a</code>/<code>b</code>/<code>all</code>/<code>other</code>；<code>other</code> 与未指定槽位时的当前槽在执行时由设备解析。</li>
+<li><code>force</code> 跳过刷前分区大小检查。</li>
 <li>大镜像按路径分块读取，不把内容传进 JS。</li>
 </ul>
 <p><code>fastboot.bootFile(path, onProgress, options?)</code></p>
@@ -1661,8 +1666,8 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10031,
-  "appVersionName": "0.0.31",
+  "appVersionCode": 10036,
+  "appVersionName": "0.0.36",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
@@ -2320,6 +2325,18 @@ dioxamine.onThemeChange(() =&gt; { const t = dioxamine.ui.getTheme(); /* 更新�
 <td>设备返回 FAIL</td>
 </tr>
 <tr>
+<td><code>PARTITION_NOT_FOUND</code></td>
+<td>目标分区不存在（<code>partition-type</code> 与 <code>partition-size</code> 均未返回）</td>
+</tr>
+<tr>
+<td><code>IMAGE_TOO_LARGE</code></td>
+<td>镜像展开大小超过分区大小，且未使用 <code>--force</code></td>
+</tr>
+<tr>
+<td><code>FASTBOOTD_REQUIRED</code></td>
+<td>目标为逻辑分区，但当前不在 fastbootd（<code>is-userspace</code> 不是 <code>yes</code>）</td>
+</tr>
+<tr>
 <td><code>IO_ERROR</code></td>
 <td>传输/文件/协议 IO 失败</td>
 </tr>
@@ -2462,19 +2479,20 @@ if (choice.buttonIndex === 1) {
 </table></div>
 <p>原生单次调用上限：读文件 16 MB、写文件 32 MB、<code>fsReadText</code> 4 MB。
 超过请用分块 API。</p>
-<p>Fastboot 大文件（v0.0.16）：</p>
+<p>Fastboot 大文件与协议（v0.0.16 起，v0.0.36 对齐 AOSP）：</p>
 <ul>
 <li>USB 写入按 16 KiB 起步、成功后放大到 64/256 KiB，失败时减半回退，接近 AOSP fastboot；1 GB 级镜像不再按 512 字节包发送。</li>
 <li>刷写/擦除等待设备写盘使用长超时；<code>fastboot.cancel()</code> 可中断等待（连接需要重连）。</li>
+<li>响应读取按 NUL 边界解析，支持一次读取包含多条 <code>INFO</code>/<code>OKAY</code> 等响应，以及一条响应跨多次读取的重组；<code>getvar</code> 同时接受 <code>OKAY&lt;value&gt;</code> 和 <code>INFO&lt;key&gt;: &lt;value&gt;</code> 两种返回值。</li>
 <li>设备未报告 <code>max-download-size</code> 时不使用 256 MiB 回退，按 AOSP 直接发送原镜像；
   报告了限制且镜像超过限制时才分片。</li>
-<li>超过 <code>max-download-size</code> 的 raw 镜像按片扫描、发送，后台预扫描下一片；抽样发现重复块很少时
-  跳过压缩扫描直接按 RAW 分片发送。进度以展开后的镜像字节计。</li>
+<li>超过 <code>max-download-size</code> 的 raw 镜像按 AOSP 路径处理：先按 libsparse 规则逐块分类转换为 sparse，再按 <code>sparse_file_resparse</code> 语义（含 7/8 满片边界规则）分片发送；不再使用采样跳过扫描的流式捷径。进度 total 为实际发送的 sparse 字节数。</li>
 <li>逻辑分区在下载前按展开后的 <code>image_size</code> 发送一次 <code>resize-logical-partition</code>。</li>
 <li>raw 非逻辑分区若末尾 64 字节是 <code>AVBf</code> 且分区大于镜像，会按 AOSP 把 footer 搬到分区末尾，
   下载大小改为分区大小；sparse、逻辑分区和需要分片的镜像跳过该处理。</li>
 <li><code>--disable-verity</code> / <code>--disable-verification</code> 仅作用于 vbmeta 类分区（无 vbmeta 分区时的
   <code>boot</code> 回退），不再复制整份镜像。</li>
+<li>UI、插件桥与 DSH 共用同一把进程级 fastboot 操作锁，避免多入口交错执行 <code>download → flash</code>。</li>
 </ul>
 <hr/>
 <h2 id="17">17. 安全与审核建议</h2>
@@ -2552,7 +2570,7 @@ zip -r ../com.example.myplugin.zip .
   取决于系统与已有授权状态）。</li>
 <li>不支持 <code>flashall</code>、<code>update.zip</code>、<code>flash:raw</code>、boot 镜像重打包；
   <code>bootFile</code> 的 <code>base/cmdline/dtb/ramdisk</code> 报 <code>UNSUPPORTED_ARG</code>。</li>
-<li><code>format</code> 降级为 <code>erase</code> 并给警告；<code>--slot=other</code> 不支持；<code>--force</code> 仅警告。</li>
+<li><code>format</code> 降级为 <code>erase</code> 并给警告；<code>--slot=other</code> 已支持（需设备返回 <code>current-slot</code> 与 <code>slot-count</code>）；<code>--force</code> 仅跳过刷前分区大小检查。</li>
 <li>Fastboot 同时只保持一个活动会话；切换设备会断开旧设备。</li>
 <li>取消不能回滚已写入设备的一个 USB chunk。</li>
 <li>不支持 7z、RAR、XZ、加密 ZIP。</li>
@@ -2567,7 +2585,7 @@ zip -r ../com.example.myplugin.zip .
 <li><code>archive.extract</code> 不创建符号链接/硬链接。</li>
 <li>WebView 禁止远程脚本、图片、<code>fetch</code>；所有联网走 Bridge。</li>
 <li>增强版自 v0.0.14 起使用固定 release 签名；包名与官方版不同，不能覆盖安装，数据不迁移。</li>
-<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.31 起沿用同一固定 release 签名；v0.0.34 可从 v0.0.33 正常覆盖升级。</li>
+<li>v0.0.13 及更早版本为 debug 签名，首次升级到 v0.0.14 需卸载重装一次；v0.0.31 起沿用同一固定 release 签名；v0.0.36 可从 v0.0.35 正常覆盖升级。</li>
 <li>OEM 对 <code>Android/data</code>、<code>Android/obb</code> 可能还有额外限制。</li>
 <li>错误码与能力字段以 <code>getHostCapabilities()</code> 与实际运行环境为准。</li>
 </ul>

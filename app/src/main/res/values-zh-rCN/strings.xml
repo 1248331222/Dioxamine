@@ -733,6 +733,10 @@
     <string name="fastboot_dialog_flash_partition_title">刷入分区</string>
     <string name="fastboot_dialog_flash_partition_msg">输入要刷入“%1$s”的分区名称。</string>
     <string name="fastboot_partition_name_label">分区名称</string>
+    <string name="fastboot_flash_slot_label">槽位（可选：a、b、all、other）</string>
+    <string name="fastboot_flash_force_label">强制（跳过分区大小检查）</string>
+    <string name="fastboot_flash_disable_verity_label">禁用 verity（修改 vbmeta）</string>
+    <string name="fastboot_flash_disable_verification_label">禁用校验（修改 vbmeta）</string>
     <string name="fastboot_btn_flash">刷入</string>
     <string name="fastboot_btn_cancel">取消</string>
     <string name="fastboot_boot_title">启动镜像</string>

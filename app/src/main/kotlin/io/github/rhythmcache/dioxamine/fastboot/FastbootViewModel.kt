@@ -16,11 +16,13 @@ import io.github.rhythmcache.dioxamine.core.AndroidUsbFastbootTransport
 import io.github.rhythmcache.dioxamine.core.DeviceTransport
 import io.github.rhythmcache.dioxamine.core.UsbFastbootTransport
 import io.github.rhythmcache.dioxamine.core.UsbHelper
+import io.github.rhythmcache.dioxamine.dsh.DioxOps
 import io.github.rhythmcache.fastboot.FastbootClient
 import io.github.rhythmcache.fastboot.FastbootConnection
 import io.github.rhythmcache.fastboot.FastbootException
 import io.github.rhythmcache.fastboot.Progress
 import io.github.rhythmcache.fastboot.TcpFastbootTransport
+import io.github.rhythmcache.fastboot.sparse.FileChannelSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +33,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 
 private data class FastbootSession(
     val deviceId: String,
@@ -72,10 +75,20 @@ class FastbootViewModel : ViewModel() {
         lastOperationStatus = OperationStatus.Idle
     }
 
+    /** Interrupts the current blocking fastboot operation by aborting its transport. */
+    fun cancelOperation() {
+        session?.client?.cancelCurrentOperation()
+        log(LogLevel.SYSTEM, "Cancel requested; the fastboot connection will be reset")
+    }
+
     private var connections = mutableMapOf<String, Pair<UsbManager, UsbDevice>>()
     private var connectJob: Job? = null
     private var pendingConnectDeviceId: String? = null
-    private val commandMutex = Mutex()
+
+    // Share the process-wide fastboot lock with the plugin and DSH bridges. A
+    // flash is a multi-step download → flash sequence; two entry points must
+    // never interleave their steps on the same device.
+    private val commandMutex = DioxOps.fastbootMutex
 
     init {
         viewModelScope.launch {
@@ -345,6 +358,10 @@ class FastbootViewModel : ViewModel() {
                     log(LogLevel.RESULT, "OKAY")
                     lastOperationStatus = OperationStatus.Success(opLabel, result)
                 }
+            } catch (e: FastbootExecException) {
+                val msg = e.message ?: e.code
+                log(LogLevel.ERROR, msg)
+                lastOperationStatus = OperationStatus.Failed(opLabel, msg)
             } catch (e: FastbootException) {
                 val msg = e.message ?: e.toString()
                 log(LogLevel.ERROR, msg)
@@ -390,18 +407,115 @@ class FastbootViewModel : ViewModel() {
     // Actions — Flash / Boot (shared by dedicated screens AND the shell)
     // -----------------------------------------------------------------
 
-    fun flashImage(partition: String, fd: FileDescriptor, size: Long, displayName: String) = run(
+    fun flashImage(
+        partition: String,
+        fd: FileDescriptor,
+        size: Long,
+        displayName: String,
+        slot: String? = null,
+        force: Boolean = false,
+    ) = run(
         commandLabel = "flash $partition ($displayName, $size bytes)",
         opLabel = "Flashing $partition",
     ) { client, onInfo, onProgress ->
-        client.flash(
-            partition = partition,
-            fd = fd,
-            size = size,
-            onInfo = onInfo,
-            onProgress = onProgress,
-            maxChunkSize = maxDownloadSize,
-        ); null
+        val targets = FastbootSlotResolver.partitionsFor(client, partition, slot)
+        val imageSize = FastbootTargetChecks.expandedSize(fd, size)
+        targets.forEach { target ->
+            FastbootTargetChecks.validateFlash(
+                client = client,
+                partition = target,
+                imageSize = imageSize,
+                force = force,
+                onInfo = onInfo,
+            )
+            client.flash(
+                partition = target,
+                fd = fd,
+                size = size,
+                onInfo = onInfo,
+                onProgress = onProgress,
+                // Let the client query the current max-download-size for each
+                // operation; bootloader and fastbootd can report different values.
+                maxChunkSize = null,
+            )
+        }
+        null
+    }
+
+    /**
+     * File-backed flash with optional vbmeta flag patching. Used by the UI when
+     * --disable-verity / --disable-verification needs a seekable temp copy;
+     * the DioxOps path uses the same VbmetaPatcher semantics.
+     */
+    fun flashImageFile(
+        partition: String,
+        file: File,
+        displayName: String,
+        slot: String? = null,
+        force: Boolean = false,
+        disableVerity: Boolean = false,
+        disableVerification: Boolean = false,
+    ) = run(
+        commandLabel = "flash $partition ($displayName, ${file.length()} bytes)",
+        opLabel = "Flashing $partition",
+    ) { client, onInfo, onProgress ->
+        val targets = FastbootSlotResolver.partitionsFor(client, partition, slot)
+        val imageSize = FastbootTargetChecks.expandedSize(file)
+        var patchPlan: VbmetaPatcher.PatchPlan.Apply? = null
+        if (disableVerity || disableVerification) {
+            val applies =
+                VbmetaPatcher.isVbmetaPartition(partition) ||
+                    (VbmetaPatcher.isBootPartition(partition) && !hasVbmetaPartition(client))
+            if (applies) {
+                when (val plan = VbmetaPatcher.planPatch(file, disableVerity, disableVerification)) {
+                    is VbmetaPatcher.PatchPlan.Apply -> {
+                        patchPlan = plan
+                        onInfo("WARNING: patched vbmeta flags on $partition")
+                    }
+                    is VbmetaPatcher.PatchPlan.Unchanged ->
+                        onInfo("WARNING: --disable-verity/--disable-verification requested but ${plan.reason}")
+                }
+            } else {
+                onInfo("WARNING: --disable-verity/--disable-verification only apply to vbmeta partitions; flashing $partition unchanged")
+            }
+        }
+        targets.forEach { target ->
+            FastbootTargetChecks.validateFlash(
+                client = client,
+                partition = target,
+                imageSize = imageSize,
+                force = force,
+                onInfo = onInfo,
+            )
+            val activePlan = patchPlan
+            if (activePlan != null) {
+                RandomAccessFile(file, "r").use { raf ->
+                    client.flash(
+                        partition = target,
+                        source = VbmetaPatchedSource(FileChannelSource(raf.channel, raf.length()), activePlan.patches),
+                        onInfo = onInfo,
+                        onProgress = onProgress,
+                        maxChunkSize = null,
+                    )
+                }
+            } else {
+                client.flash(
+                    partition = target,
+                    file = file,
+                    onInfo = onInfo,
+                    onProgress = onProgress,
+                    maxChunkSize = null,
+                )
+            }
+        }
+        null
+    }
+
+    private suspend fun hasVbmetaPartition(client: FastbootClient): Boolean {
+        for (name in listOf("vbmeta", "vbmeta_a", "vbmeta_b")) {
+            if (client.getPartitionType(name) != null) return true
+        }
+        return false
     }
 
     fun bootImage(fd: FileDescriptor, size: Long, displayName: String) = run(

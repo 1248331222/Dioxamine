@@ -2,13 +2,14 @@
 
 本目录保存增强版的说明与插件开发文档。
 
-## 当前文档（v0.0.35）
+## 当前文档（v0.0.36）
 
+- [v0.0.36 发布说明](README-v0.0.36.md)
 - [v0.0.35 发布说明](README-v0.0.35.md)
 - [v0.0.34 发布说明](README-v0.0.34.md)
 - [v0.0.33 发布说明](README-v0.0.33.md)
 - [v0.0.32 发布说明](README-v0.0.32.md)
-- [创意工坊开发文档 v0.0.34 完整版](Dioxamine增强版插件开发文档-v0.0.34-完整版.md)
+- [创意工坊开发文档 v0.0.36 完整版](Dioxamine增强版插件开发文档-v0.0.36-完整版.md)
 - [插件自更新 API](../src/plugins/api/plugin-update.md)
 - [Manifest 规范](../src/plugins/manifest.md)
 

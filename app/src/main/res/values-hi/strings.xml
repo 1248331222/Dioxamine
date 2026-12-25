@@ -716,6 +716,10 @@
     <string name="fastboot_dialog_flash_partition_title">पार्टीशन पर फ्लैश करें</string>
     <string name="fastboot_dialog_flash_partition_msg">\"%1$s\" को फ्लैश करने के लिए पार्टीशन नाम दर्ज करें।</string>
     <string name="fastboot_partition_name_label">पार्टीशन नाम</string>
+    <string name="fastboot_flash_slot_label">स्लॉट (वैकल्पिक: a, b, all, other)</string>
+    <string name="fastboot_flash_force_label">फ़ोर्स (पार्टीशन आकार जाँच छोड़ें)</string>
+    <string name="fastboot_flash_disable_verity_label">Verity अक्षम करें (vbmeta पैच करें)</string>
+    <string name="fastboot_flash_disable_verification_label">सत्यापन अक्षम करें (vbmeta पैच करें)</string>
     <string name="fastboot_btn_flash">फ्लैश करें</string>
     <string name="fastboot_btn_cancel">रद्द करें</string>
     <string name="fastboot_boot_title">इमेज बूट करें</string>

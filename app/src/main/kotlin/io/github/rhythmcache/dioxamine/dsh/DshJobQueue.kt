@@ -81,6 +81,7 @@ class DshJobQueue(
                                 disableVerity = bool(args, "disableVerity"),
                                 disableVerification = bool(args, "disableVerification"),
                                 maxChunkSize = long(args, "maxChunkSize"),
+                                force = bool(args, "force"),
                             )
                         ops.flashFile(file, partition, options, onProgress = { p -> setProgress(job, p) })
                     }

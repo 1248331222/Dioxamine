@@ -220,36 +220,5 @@ object ImageAnalyzer {
         return extents
     }
 
-    /**
-     * Estimates how much of a raw image consists of FILL blocks by sampling evenly spaced
-     * block ranges. Small images are scanned completely. Used to decide whether skipping
-     * fill compression (and the full-image scan it needs) is worthwhile.
-     */
-    fun sampleFillRatio(
-        src: RandomAccessSource,
-        blockSize: Int = SparseFormat.DEFAULT_BLOCK_SIZE,
-        totalBlocks: Long = (src.size + blockSize - 1) / blockSize,
-        sampleCount: Int = 16,
-        blocksPerSample: Int = 64,
-    ): Double {
-        if (totalBlocks <= 0L) return 0.0
-        require(blockSize > 0 && blockSize % 4 == 0)
-        require(sampleCount > 0 && blocksPerSample > 0)
-        val budget = sampleCount.toLong() * blocksPerSample
-        if (totalBlocks <= budget) {
-            val fill = scanRawRange(src, blockSize, totalBlocks, 0, totalBlocks).filterIsInstance<FillExtent>().sumOf { it.blockCount }
-            return fill.toDouble() / totalBlocks
-        }
-        var sampledBlocks = 0L
-        var fillBlocks = 0L
-        for (i in 0 until sampleCount) {
-            val start = i * totalBlocks / sampleCount
-            val count = minOf(blocksPerSample.toLong(), totalBlocks - start)
-            if (count <= 0) continue
-            val fill = scanRawRange(src, blockSize, totalBlocks, start, start + count).filterIsInstance<FillExtent>().sumOf { it.blockCount }
-            fillBlocks += fill
-            sampledBlocks += count
-        }
-        return if (sampledBlocks == 0L) 0.0 else fillBlocks.toDouble() / sampledBlocks
-    }
+
 }

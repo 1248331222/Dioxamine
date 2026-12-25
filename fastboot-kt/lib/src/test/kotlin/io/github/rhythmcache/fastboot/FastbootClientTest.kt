@@ -44,6 +44,19 @@ class FastbootClientTest {
             transport.assertAllConsumed()
         }
 
+    @Test
+    fun `getVar accepts value in INFO line`() =
+        runTest {
+            val transport = MockTransport()
+            transport.expectWrite("getvar:max-download-size")
+            transport.enqueueRead("INFOmax-download-size: 0x20000000")
+            transport.enqueueRead("OKAY")
+
+            val client = buildClient(transport)
+            assertEquals("0x20000000", client.getVar("max-download-size"))
+            transport.assertAllConsumed()
+        }
+
     //
     //  getAllVars
     //

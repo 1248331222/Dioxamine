@@ -13,3 +13,18 @@ internal fun parseDeviceSize(raw: String): Long? {
     val v = if (s.startsWith("0x") || s.startsWith("0X")) s.substring(2).toLongOrNull(16) else s.toLongOrNull(10)
     return v?.takeIf { it > 0 }
 }
+
+/**
+ * Parses variables that AOSP fastboot passes through `fb_fix_numeric_var()`
+ * (notably `partition-size`): after trimming, a value without a `0x` prefix is
+ * treated as hex, because some bootloaders (hammerhead/angler and several
+ * vendored loaders) report implicit hex. For example `"4000000"` means
+ * `0x4000000` (64 MiB), not 4,000,000 bytes.
+ */
+internal fun parsePartitionSize(raw: String): Long? {
+    val s = raw.trim()
+    if (s.isEmpty()) return null
+    val hex = if (s.startsWith("0x") || s.startsWith("0X")) s.substring(2) else s
+    val v = hex.toLongOrNull(16) ?: return null
+    return v.takeIf { it > 0 }
+}

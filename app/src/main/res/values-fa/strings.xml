@@ -716,6 +716,10 @@
     <string name="fastboot_dialog_flash_partition_title">فلش روی پارتیشن</string>
     <string name="fastboot_dialog_flash_partition_msg">نام پارتیشنی که می‌خواهید \"%1$s\" روی آن فلش شود را وارد کنید.</string>
     <string name="fastboot_partition_name_label">نام پارتیشن</string>
+    <string name="fastboot_flash_slot_label">اسلات (اختیاری: a، b، all، other)</string>
+    <string name="fastboot_flash_force_label">اجبار (رد کردن بررسی اندازه پارتیشن)</string>
+    <string name="fastboot_flash_disable_verity_label">غیرفعال کردن verity (وصله vbmeta)</string>
+    <string name="fastboot_flash_disable_verification_label">غیرفعال کردن تأیید (وصله vbmeta)</string>
     <string name="fastboot_btn_flash">فلش</string>
     <string name="fastboot_btn_cancel">لغو</string>
     <string name="fastboot_boot_title">بوت ایمیج</string>

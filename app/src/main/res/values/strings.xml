@@ -735,6 +735,10 @@
     <string name="fastboot_dialog_flash_partition_title">Flash to partition</string>
     <string name="fastboot_dialog_flash_partition_msg">Enter the partition name to flash \"%1$s\" to.</string>
     <string name="fastboot_partition_name_label">Partition name</string>
+    <string name="fastboot_flash_slot_label">Slot (optional: a, b, all, other)</string>
+    <string name="fastboot_flash_force_label">Force (skip partition size check)</string>
+    <string name="fastboot_flash_disable_verity_label">Disable verity (patch vbmeta)</string>
+    <string name="fastboot_flash_disable_verification_label">Disable verification (patch vbmeta)</string>
     <string name="fastboot_btn_flash">Flash</string>
     <string name="fastboot_btn_cancel">Cancel</string>
     <string name="fastboot_boot_title">Boot Image</string>
