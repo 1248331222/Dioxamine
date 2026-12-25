@@ -5,18 +5,13 @@
 ## 当前文档（v0.0.37）
 
 - [v0.0.37 发布说明](README-v0.0.37.md)
-- [v0.0.36 发布说明](README-v0.0.36.md)
-- [v0.0.35 发布说明](README-v0.0.35.md)
-- [v0.0.34 发布说明](README-v0.0.34.md)
-- [v0.0.33 发布说明](README-v0.0.33.md)
-- [v0.0.32 发布说明](README-v0.0.32.md)
 - [创意工坊开发文档 v0.0.37 完整版](Dioxamine增强版插件开发文档-v0.0.37-完整版.md)
 - [插件自更新 API](../src/plugins/api/plugin-update.md)
 - [Manifest 规范](../src/plugins/manifest.md)
 
 ## 历史版本
 
-旧版本说明已归档到 [archive/](archive/)，仅作历史参考。
+历史发布说明与旧版完整文档请查看 [GitHub Releases](https://github.com/1248331222/Dioxamine/releases)。
 
 ## 相关
 

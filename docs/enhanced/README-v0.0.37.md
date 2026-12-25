@@ -45,5 +45,5 @@
 
 ## 文档
 
-- [v0.0.36 发布说明](README-v0.0.36.md)
+- [历史版本与发布记录](https://github.com/1248331222/Dioxamine/releases)
 - [项目 README](../../README.md)

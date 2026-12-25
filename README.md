@@ -55,12 +55,8 @@
 - [插件自更新 API](docs/src/plugins/api/plugin-update.md)
 - [Manifest 规范](docs/src/plugins/manifest.md)
 - [v0.0.37 发布说明](docs/enhanced/README-v0.0.37.md)
-- [v0.0.36 发布说明](docs/enhanced/README-v0.0.36.md)
-- [v0.0.35 发布说明](docs/enhanced/README-v0.0.35.md)
-- [v0.0.34 发布说明](docs/enhanced/README-v0.0.34.md)
-- [v0.0.33 发布说明](docs/enhanced/README-v0.0.33.md)
-- [v0.0.32 发布说明](docs/enhanced/README-v0.0.32.md)
-- [上游官方 README（参考）](docs/upstream/README.md)
+- [历史版本与发布记录](https://github.com/1248331222/Dioxamine/releases)
+- [上游官方仓库](https://github.com/rhythmcache/Dioxamine)
 
 ## 软件更新
 

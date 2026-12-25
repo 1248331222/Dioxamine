@@ -64,6 +64,14 @@ class FastbootSlotResolverTest {
         }
 
     @Test
+    fun `dry-run fallback applies explicit and all slots`() {
+        assertEquals(listOf("vbmeta_a", "vbmeta_b"), FastbootArgvParser.applySlot("vbmeta", "all"))
+        assertEquals(listOf("vbmeta_b"), FastbootArgvParser.applySlot("vbmeta", "b"))
+        assertEquals(listOf("vbmeta_a"), FastbootArgvParser.applySlot("vbmeta_a", "a"))
+        assertEquals(listOf("data"), FastbootArgvParser.applySlot("data", "all"))
+    }
+
+    @Test
     fun `fetch step follows the slot override`() =
         runBlocking {
             val client = client(mapOf("has-slot:boot" to "yes", "current-slot" to "a", "slot-count" to "2"))
