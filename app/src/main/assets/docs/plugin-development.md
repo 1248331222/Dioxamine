@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.36 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.37 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.36**
+适用版本：**Dioxamine 增强版 v0.0.37**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.36` |
-| versionCode | `10036` |
+| versionName | `0.0.37` |
+| versionCode | `10037` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -23,7 +23,7 @@ v0.0.12 新增：**插件自更新 API `dioxamine.plugin.*`**（`getInfo`/`check
 `installUpdate`/`cancelUpdate`，支持 http/https/file/content/本机路径更新源，
 安装前宿主确认）；v0.0.13 重新内置天树刷机 v0.2.5（versionCode 7），v0.0.16 后续更新内置包至 v0.2.8（versionCode 10）；v0.0.14 更新源切到本仓库 Releases，并启用 GitHub Actions 固定签名云构建；v0.0.15 插件页“插件文档”改为应用内弹窗，支持全文复制和导出纯文本；v0.0.16 优化 Fastboot 大文件刷写（USB 批量传输、长时间写入等待、raw 分片流水线与快速切片），并让 `--disable-verity`/`--disable-verification` 按 AOSP 规则只作用于 vbmeta（必要时 boot）且不再生成整份临时副本；v0.0.17 新增 OTA `payload.bin` 原生解析/提取与 `super.img` 打包；v0.0.18 新增原生 `archive.zipPack`，并将底部 tab 与用户可见的“插件”文案更名为“创意工坊”；v0.0.19 为 payloadExtract 与 zipPack 增加自动并行，并把 zipPack 默认 deflate level 调整为速度优先的 1；v0.0.20 修复 sparse super 校验读取超过 1MB 镜像时偏移错误的问题；v0.0.21 让 payloadExtract 在单个大分区内按 operation 并行提取；v0.0.22 移除插件顶部固定栏，支持返回软件时插件后台运行，并更新创意工坊说明文案；v0.0.23 修改返回键：第一次返回就弹出「后台运行 / 退出插件 / 取消」选择，取消后不计数并转发给插件；v0.0.26 修复后台插件页面残留和切 tab 后退出；v0.0.27 前台插件整屏不透明覆盖、取消三次强退回到第一次弹窗、支持多个插件后台运行。；v0.0.28 新增液态玻璃底栏（Kyant0 AndroidLiquidGlass）、蓝灰配色与底栏开关。；v0.0.29 将同款玻璃切换条用到工坊、ADB、Fastboot、scrcpy 页面，卡片统一为磨砂样式，插件以圆形展开方式进入和退出。；v0.0.30 新增按需调用的 `dioxamine.ui` 接口（卡片、按钮、标签栏、开关样式与主题颜色），内部页面卡片与对话框背景模糊同步适配。；v0.0.31 工坊新增「九头蛇工坊」插件仓库，仓库页可在原版仓库与九头蛇工坊之间切换；
 v0.0.32 Fastboot 行为对齐 AOSP 并修复无线自配对通知栏输入；v0.0.33 接入 arm64 原生 liblzma（XZ 解压加速）、并行校验与 CI 提速；
-v0.0.34 新增工坊已安装插件更新提示与底部角标、`archive.payloadToSuper`、ZIP 内压缩 payload 并行提取、`zipPack` 的 `auto` 压缩，并重新内置天树刷机 v0.4.3（versionCode 25）；v0.0.35 新增 DSH 本地 HTTP 桥与共享 `DioxOps` 执行层；v0.0.36 将 fastboot 协议与刷写策略进一步对齐 AOSP（响应分包/粘包重组、`getvar` INFO 解析、slot 动态解析、fastbootd 门控、刷写前分区检查、`-w` 擦除 `metadata`、移除 raw 流式采样捷径），并统一 UI/插件/DSH 的 fastboot 操作锁。
+v0.0.34 新增工坊已安装插件更新提示与底部角标、`archive.payloadToSuper`、ZIP 内压缩 payload 并行提取、`zipPack` 的 `auto` 压缩，并重新内置天树刷机 v0.4.3（versionCode 25）；v0.0.35 新增 DSH 本地 HTTP 桥与共享 `DioxOps` 执行层；v0.0.36 将 fastboot 协议与刷写策略进一步对齐 AOSP（响应分包/粘包重组、`getvar` INFO 解析、slot 动态解析、fastbootd 门控、刷写前分区检查、`-w` 擦除 `metadata`、移除 raw 流式采样捷径），并统一 UI/插件/DSH 的 fastboot 操作锁。v0.0.37 补齐 fastboot 与 AOSP 的剩余差距：`flashall`/`update <zip>`（`android-info.txt` 校验、AOSP images 表、主/副槽、`super_empty.img` 动态分区、`update-super` 与 resize、fastbootd 自动重连）、boot 镜像重打包（`flash:raw`、`boot KERNEL [RAMDISK [SECOND]]`、`bootFile` 的 `base/cmdline/dtb/ramdisk`，header v0-v4）、`format[:fs[:size]]`（调用 `mke2fs`/`make_f2fs`，缺失时报 `FORMAT_UNSUPPORTED`）、USB 读重试与端点 clear-halt、`flash` 无文件名复用已 stage 镜像、`boot` 无参数启动已 stage 镜像、`fetch` 必须给输出文件。
 
 v0.0.7 的 Fastboot 参数化执行、vbmeta 改写、参数化 flashFile/bootFile、
 设备连接管理、取消/暂存/读取、能力清单、结构化错误全部保留。
@@ -1087,31 +1087,44 @@ if (result.exitCode !== 0) console.error(result.stderr);
 | `-a` | 等价 `--set-active`，槽位取 `--slot` |
 | `--disable-verity` | 刷前改写 vbmeta flags bit0 |
 | `--disable-verification` | 刷前改写 vbmeta flags bit1 |
-| `--force` | 跳过分区大小检查（`IMAGE_TOO_LARGE` 不再拒绝） |
-| `--skip-reboot` | 接受并警告，flash 与 reboot 本身是独立步骤 |
+| `--force` | 跳过分区大小检查与逻辑分区的 fastbootd 门控（AOSP `FlashTask`） |
+| `--skip-reboot` | 不追加 `flashall` / `update` 之后默认的 `reboot system` |
+| `--skip-secondary` | 不刷 `*_other.img` 到副槽 |
+| `--exclude-dynamic-partitions` | 跳过 `super_empty.img` 中标记为动态（逻辑）的分区镜像 |
+| `--disable-fastboot-info` | 接受；本客户端不解析 `fastboot-info.txt` |
+| `--disable-super-optimization` | 接受；始终走普通刷写路径 |
+| `--fs-options <opts>` | 接受兼容，忽略（不内置文件系统生成器） |
+| `-b <addr>` / `--base <addr>` | boot 镜像基址（十六进制） |
+| `-c <cmdline>` / `--cmdline <cmdline>` | boot 镜像命令行 |
+| `--kernel-offset` / `--ramdisk-offset` / `--second-offset` / `--tags-offset` / `--dtb-offset` | boot 镜像加载偏移（十六进制） |
+| `--page-size <size>` | header v0-v2 页大小（默认 2048） |
+| `--header-version <n>` | boot header 版本 0-4 |
+| `--os-version <ver>` | `MAJOR[.MINOR[.PATCH]]` |
+| `--os-patch-level <YYYY-MM-DD>` | 安全补丁级别 |
+| `--dtb <file>` | DTB 镜像，仅 header v2 |
+| `--ramdisk <file>` | 重打包用 ramdisk |
+| `--board <name>` | boot 镜像 board 名（旧版 header） |
 
 不传 `--slot` 时，执行层会按 AOSP 语义对 `has-slot=yes` 的分区自动补 `current-slot` 后缀；`dryRun` 不连接设备，因此 `other` 或隐式当前槽只返回基础分区名。
 
 #### 支持的命令
 
-`flash <partition> <file>`、`erase <partition>`、
-`format[:fs[:size]] <partition|userdata|cache|all>`（降级为 erase + 警告）、
+`flash <partition> [file]`（省略文件名时刷入设备上已 `stage`/`download` 的镜像）、`erase <partition>`、
+`format[:fs[:size]] <partition>`、
 `reboot [system|bootloader|recovery|fastboot]`、任意 `reboot-<target>`（如 `reboot-edl`）、`set_active <slot>`、`getvar <name|all>`、`oem <args>`、
 `flashing <lock|unlock|lock_critical|unlock_critical|get_unlock_ability>`、
 `gsi <args>`、`delete-logical-partition <name>`、
 `create-logical-partition <name> <size>`、
 `resize-logical-partition <name> <size>`、`update-super <name>[:wipe]`、
 `snapshot-update <cancel|merge>`、`fetch <partition> <destPath>`、
-`stage <file>`、`boot <file>`、`continue`、`shutdown`。
+`stage <file>`、`boot [kernel [ramdisk [second]]]`（无参数启动已 stage 镜像）、
+`flash:raw <partition> <kernel> [ramdisk [second]]`、
+`flashall [directory]`、`update <zip>`、`continue`、`shutdown`。
 
 #### 明确不支持（报 `UNSUPPORTED_ARG`，错误带名称）
 
-- `flashall`、`update`（update.zip）、`flash:raw`
 - `devices`（用 `fastboot.listDevices()`）
-- boot 重打包：`-b`、`-c`、`--base`、`--cmdline`、`--dtb`、`--ramdisk`、
-  `--kernel-offset`、`--ramdisk-offset`、`--tags-offset`、`--page-size`
-- PC 专属：`-p`、`-i`、`-n`、`-u`、`-l`、`--unbuffered`、`--fs-options`、
-  `--wipe-and-use-fbe`
+- PC 专属：`-p`、`-i`、`-n`、`-u`、`-l`、`--unbuffered`、`--wipe-and-use-fbe`
 - 任何未知 option/command
 
 #### 刷写前检查（preflight）
@@ -1119,8 +1132,8 @@ if (result.exitCode !== 0) console.error(result.stderr);
 `flash` / `flashFile` 在发送 `download:` 前会先查询设备：
 
 - `getvar partition-type:<partition>` 与 `getvar partition-size:<partition>`：两者都失败时按分区不存在处理，报 `PARTITION_NOT_FOUND`。
-- 逻辑分区门控：`getvar is-logical:<partition>` 为 `yes` 但 `getvar is-userspace` 不是 `yes` 时，报 `FASTBOOTD_REQUIRED`，提示先执行 `fastboot reboot fastboot` 进入 fastbootd。
-- 大小检查：镜像展开大小（sparse 按 `total_blocks * block_size`，raw 按文件长度）大于 `partition-size` 且未传 `--force` 时，报 `IMAGE_TOO_LARGE`。
+- 逻辑分区门控：`getvar is-logical:<partition>` 为 `yes` 但 `getvar is-userspace` 不是 `yes` 且未传 `--force` 时，报 `FASTBOOTD_REQUIRED`，提示先执行 `fastboot reboot fastboot` 进入 fastbootd。
+- 大小检查：镜像展开大小（sparse 按 `total_blocks * block_size`，raw 按文件长度）大于 `partition-size` 且未传 `--force` 时，报 `IMAGE_TOO_LARGE`；逻辑分区由 fastbootd 调整大小，不做大小检查。
 - `partition-size` 按 AOSP `fb_fix_numeric_var()` 解析：无 `0x` 前缀时按十六进制处理（例如 `4000000` 表示 `0x4000000` = 64 MiB，而不是 4,000,000 字节）。
 - 设备未报告 `partition-size` 时跳过大小检查并输出 warning。
 
@@ -1139,6 +1152,56 @@ if (result.exitCode !== 0) console.error(result.stderr);
    `boot`/`boot_a`/`boot_b` 的内嵌 vbmeta。其它分区带这两个参数会忽略并按原文件
    刷写，并通过 `warnings`/`stderr` 说明未改写。
 6. 改写 flags 时只对低字节按位 OR，保留镜像中已有的其它 flags 位。
+
+#### boot 镜像重打包（`boot` / `flash:raw` / `bootFile`）
+
+`boot KERNEL [RAMDISK [SECOND]]` 与 `flash:raw PARTITION KERNEL [RAMDISK [SECOND]]`
+按 AOSP `LoadBootableImage()` 处理：
+
+- `KERNEL` 以 `ANDROID!` 开头时视为已是 boot 镜像：原样使用，`--cmdline`/`-c`
+  原地改写 header（v0-v2 偏移 64，v3+ 偏移 44）；同时给 ramdisk 会报
+  `BOOT_IMAGE_INVALID`。
+- 否则按 `mkbootimg` 语义生成 header v0-v4 的 boot 镜像，默认值与 AOSP fastboot 一致：
+  base `0x10000000`、kernel offset `0x8000`、ramdisk offset `0x01000000`、
+  second offset `0x00f00000`、tags offset `0x100`、dtb offset `0x01100000`、
+  page size 2048。
+- header v0-v2 按页对齐，`id[]` 保持全零（与 AOSP fastboot 的
+  `bootimg_utils.cpp` 一致）；v3/v4 固定 4096 页，不允许 second/dtb。
+- `--dtb` 仅 header v2 可用。
+- 生成的镜像写到缓存临时文件，刷写/启动后删除。`flash:raw` 忽略
+  `--disable-verity`/`--disable-verification` 并警告（AOSP 原样刷入）。
+
+#### 更新包（`flashall` / `update <zip>`）
+
+- `update <zip>` 打开 zip；`flashall <directory>` 读取本地目录（Android 没有
+  `ANDROID_PRODUCT_OUT`，必须显式给目录；`update` 也必须给 zip 路径）。
+- 必须有 `android-info.txt`，按 AOSP `CheckRequirements()` 规则校验
+  （`require`/`reject`、`require-for-product`、`product`/`board` 别名、`|` 多选、
+  末尾 `*` 前缀匹配、`partition-exists`）。不满足且未传 `--force` 报
+  `ANDROID_INFO_MISMATCH`；`partition-exists` 会强制对应镜像必选，并对未知分区名报错。
+- 镜像顺序遵循 AOSP `images` 表：先 boot-critical 分区，再在存在
+  `super_empty.img` 时执行 `update-super`，然后普通 OS 分区。`*_other.img`
+  在未传 `--skip-secondary` 时刷到副槽。`bootloader.img`、`cache.img`、
+  `radio.img`、`super.img`、`userdata.img`（`ImageType::Extra`）不参与
+  `flashall`/`update`。
+- 通过 `super_empty.img` 的 liblp metadata 判断动态分区。设备不在 fastbootd
+  时先重启进入 fastbootd 并等待重新连接，再刷动态分区（除非 `--force`）。
+  每个动态分区在首次刷写前先 resize 到 0（AOSP `AddResizeTasks`）。
+- 设备支持 A/B 时先 `set_active`；`snapshot-update-status` 非 `none` 时先取消快照。
+- `--skip-reboot` 抑制 `flashall`/`update` 后默认追加的 `reboot system`。
+- `--disable-fastboot-info`、`--disable-super-optimization` 仅接受，不解析
+  `fastboot-info.txt`，始终走普通路径。
+
+#### `format[:fs[:size]] <partition>`
+
+按 AOSP `fb_perform_format()`：
+
+- 查询 `partition-type:<partition>` 与 `partition-size:<partition>`，可覆盖
+  `fs` 与 `size`（与设备不一致时警告）。
+- 只支持 `ext4` 与 `f2fs`，其它类型报 `FORMAT_UNSUPPORTED`。
+- 从 `PATH` 查找 `mke2fs` / `make_f2fs`（参数与 AOSP `fs.cpp` 一致，包括
+  `erase-block-size` / `logical-block-size` 的 stride 计算）生成镜像后刷入。
+  App 不内置这两个程序；找不到时报 `FORMAT_UNSUPPORTED`，不会假装已格式化或降级为 erase。
 
 ### 10.3 参数化 flashFile / bootFile
 
@@ -1168,16 +1231,16 @@ if (result.exitCode !== 0) console.error(result.stderr);
 
 ```javascript
 {
-  base?: string,      // 不支持
-  cmdline?: string,   // 不支持
-  dtb?: string,       // 不支持
-  ramdisk?: string,   // 不支持
-  serial?: string     // 支持，用于选择设备
+  base?: string,
+  cmdline?: string,
+  dtb?: string,
+  ramdisk?: string,
+  serial?: string     // 选择设备
 }
 ```
 
-传入非空 `base`/`cmdline`/`dtb`/`ramdisk` 报 `UNSUPPORTED_ARG`；
-`getHostCapabilities().fastboot.bootOptions` 为 `false`。
+`base`/`cmdline`/`dtb`/`ramdisk` 使用与 `boot`/`flash:raw` 相同的 boot 镜像重打包逻辑；
+`getHostCapabilities().fastboot.bootOptions` 为 `true`。
 
 ### 10.4 取消
 
@@ -1226,13 +1289,16 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10036,
-  "appVersionName": "0.0.36",
+  "appVersionCode": 10037,
+  "appVersionName": "0.0.37",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true,
     "flashOptions": true,
-    "bootOptions": false,
+    "bootOptions": true,
+    "flashRaw": true,
+    "updatePackages": true,
+    "format": true,
     "listDevices": true,
     "selectDevice": true,
     "connectTcp": true,
@@ -1864,6 +1930,10 @@ dioxamine.onThemeChange(() => { const t = dioxamine.ui.getTheme(); /* 更新界�
 | `PARTITION_NOT_FOUND` | 目标分区不存在（`partition-type` 与 `partition-size` 均未返回） |
 | `IMAGE_TOO_LARGE` | 镜像展开大小超过分区大小，且未使用 `--force` |
 | `FASTBOOTD_REQUIRED` | 目标为逻辑分区，但当前不在 fastbootd（`is-userspace` 不是 `yes`） |
+| `ANDROID_INFO_MISMATCH` | `android-info.txt` 要求不满足，或 `partition-exists` 分区不可用/未知 |
+| `ZIP_INVALID` | update zip 无法打开或缺少 `android-info.txt` |
+| `BOOT_IMAGE_INVALID` | boot 镜像参数/格式无效（如 boot.img 同时给 ramdisk、v3+ 给 dtb） |
+| `FORMAT_UNSUPPORTED` | 文件系统类型不支持，或缺少 `mke2fs`/`make_f2fs` 生成器 |
 | `IO_ERROR` | 传输/文件/协议 IO 失败 |
 | `PAIR_CODE_REJECTED` | 配对码被设备拒绝（通常是配对码错误或已失效） |
 | `PORT_CLOSED` | 配对端口未监听，通常是系统配对弹窗已关闭 |
@@ -2072,9 +2142,13 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
   App 不保证在极端情况下系统日志完全不出现网络/系统事件。
 - 配对成功后的首次 ADB 连接可能仍需要目标机确认调试授权（是否弹出授权框
   取决于系统与已有授权状态）。
-- 不支持 `flashall`、`update.zip`、`flash:raw`、boot 镜像重打包；
-  `bootFile` 的 `base/cmdline/dtb/ramdisk` 报 `UNSUPPORTED_ARG`。
-- `format` 降级为 `erase` 并给警告；`--slot=other` 已支持（需设备返回 `current-slot` 与 `slot-count`）；`--force` 仅跳过刷前分区大小检查。
+- `flashall`/`update` 需要显式路径（Android 无 `ANDROID_PRODUCT_OUT` 和当前目录的
+  `update.zip`）；不解析 `fastboot-info.txt`，也不做 AOSP 的 optimized super 优化路径。
+- `format` 依赖宿主 `PATH` 中的 `mke2fs`/`make_f2fs`，App 未内置；缺失时报
+  `FORMAT_UNSUPPORTED`。
+- USB 传输：读失败按 AOSP 重试 2 次（间隔 100 ms）并尝试 `CLEAR_FEATURE(ENDPOINT_HALT)`；
+  Android 公共 USB API 没有 `USBDEVFS_RESET`，无法做端口复位。
+- `--slot=other` 需设备返回 `current-slot` 与 `slot-count`；`--force` 跳过分区大小检查与 fastbootd 门控。
 - Fastboot 同时只保持一个活动会话；切换设备会断开旧设备。
 - 取消不能回滚已写入设备的一个 USB chunk。
 - 不支持 7z、RAR、XZ、加密 ZIP。

@@ -65,12 +65,20 @@ class FastbootExecParserTest {
     }
 
     @Test
-    fun `formats degrade to erase`() {
-        val plan = FastbootArgvParser.parse("format:ext4 userdata")
-        val step = plan.steps.single() as FastbootStep.Erase
+    fun `format parses filesystem type and size override`() {
+        val plan = FastbootArgvParser.parse("format:ext4:0x4000000 userdata")
+        val step = plan.steps.single() as FastbootStep.Format
         assertEquals("userdata", step.partition)
-        assertTrue(step.format)
-        assertTrue(plan.warnings.any { it.contains("degrades to erase") })
+        assertEquals("ext4", step.fsType)
+        assertEquals("0x4000000", step.sizeOverride)
+    }
+
+    @Test
+    fun `bare format keeps both overrides null`() {
+        val step = FastbootArgvParser.parse("format userdata").steps.single() as FastbootStep.Format
+        assertEquals("userdata", step.partition)
+        assertNull(step.fsType)
+        assertNull(step.sizeOverride)
     }
 
     @Test
@@ -91,12 +99,24 @@ class FastbootExecParserTest {
     }
 
     @Test
-    fun `boot-only flags are rejected with explicit message`() {
+    fun `boot flags after the command are rejected`() {
         val error = assertThrows(FastbootExecException::class.java) {
             FastbootArgvParser.parse("boot -c 'androidboot.selinux=permissive' /tmp/boot.img")
         }
         assertEquals(FastbootExecCodes.UNSUPPORTED_ARG, error.code)
-        assertTrue(error.message!!.contains("repacking"))
+        assertTrue(error.message!!.contains("before the command"))
+    }
+
+    @Test
+    fun `boot flags are parsed before the command`() {
+        val plan =
+            FastbootArgvParser.parse(
+                "-c 'androidboot.selinux=permissive' --base 0x20000000 boot /tmp/kernel",
+            )
+        val step = plan.steps.single() as FastbootStep.Boot
+        assertEquals("/tmp/kernel", step.file)
+        assertEquals("androidboot.selinux=permissive", step.options.cmdline)
+        assertEquals(0x20000000L, step.options.base)
     }
 
     @Test
@@ -134,5 +154,68 @@ class FastbootExecParserTest {
     fun `generic reboot target is accepted`() {
         val plan = FastbootArgvParser.parse("reboot-edl")
         assertEquals("edl", (plan.steps.single() as FastbootStep.Reboot).target)
+    }
+
+    @Test
+    fun `flash without a filename reuses the staged image`() {
+        val plan = FastbootArgvParser.parse("stage /tmp/boot.img flash boot")
+        assertEquals(2, plan.steps.size)
+        assertEquals("/tmp/boot.img", (plan.steps[0] as FastbootStep.Stage).file)
+        val flash = plan.steps[1] as FastbootStep.Flash
+        assertEquals("boot", flash.partition)
+        assertNull(flash.file)
+    }
+
+    @Test
+    fun `bare boot boots the staged image`() {
+        val plan = FastbootArgvParser.parse("boot")
+        assertNull((plan.steps.single() as FastbootStep.Boot).file)
+        val withFile = FastbootArgvParser.parse("boot /tmp/boot.img")
+        assertEquals("/tmp/boot.img", (withFile.steps.single() as FastbootStep.Boot).file)
+    }
+
+    @Test
+    fun `fetch requires an output file like AOSP`() {
+        val plan = FastbootArgvParser.parse("fetch boot /tmp/out.img")
+        val step = plan.steps.single() as FastbootStep.Fetch
+        assertEquals("boot", step.partition)
+        assertEquals("/tmp/out.img", step.file)
+        val error = assertThrows(FastbootExecException::class.java) {
+            FastbootArgvParser.parse("fetch boot")
+        }
+        assertEquals(FastbootExecCodes.INVALID_ARGUMENT, error.code)
+    }
+
+    @Test
+    fun `flash raw parses kernel ramdisk second and boot options`() {
+        val plan =
+            FastbootArgvParser.parse(
+                "--cmdline 'console=ttyMSM0' flash:raw boot /tmp/kernel /tmp/ramdisk /tmp/second",
+            )
+        val step = plan.steps.single() as FastbootStep.FlashRaw
+        assertEquals("boot", step.partition)
+        assertEquals("/tmp/kernel", step.kernel)
+        assertEquals("/tmp/ramdisk", step.ramdisk)
+        assertEquals("/tmp/second", step.second)
+        assertEquals("console=ttyMSM0", step.options.cmdline)
+    }
+
+    @Test
+    fun `flashall and update attach their flags and implicit reboot`() {
+        val flashall =
+            FastbootArgvParser.parse("--skip-reboot --skip-secondary flashall /tmp/product_out")
+        assertEquals(1, flashall.steps.size)
+        val flashallStep = flashall.steps.single() as FastbootStep.FlashAll
+        assertEquals("/tmp/product_out", flashallStep.directory)
+        assertTrue(flashallStep.options.skipSecondary)
+        assertTrue(flashallStep.options.skipReboot)
+
+        val update = FastbootArgvParser.parse("-w update /tmp/update.zip")
+        assertEquals(5, update.steps.size)
+        assertEquals("userdata", (update.steps[0] as FastbootStep.Erase).partition)
+        val updateStep = update.steps[3] as FastbootStep.Update
+        assertEquals("/tmp/update.zip", updateStep.file)
+        assertTrue(updateStep.options.wipe)
+        assertTrue(update.steps[4] is FastbootStep.Reboot)
     }
 }

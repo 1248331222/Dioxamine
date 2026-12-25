@@ -1,0 +1,14 @@
+v0.0.37
+
+- Fastboot 补齐 AOSP 命令：
+  - 新增 flashall / update <zip>：android-info.txt 校验、AOSP images 表、主/副槽、super_empty.img 动态分区、update-super 与 resize、fastbootd 自动重连。
+  - boot 镜像重打包：flash:raw、boot KERNEL [RAMDISK [SECOND]]、bootFile 的 base/cmdline/dtb/ramdisk，header v0-v4。
+  - format[:fs[:size]]：按 AOSP fb_perform_format 校验并调用 mke2fs/make_f2fs；缺失时报 FORMAT_UNSUPPORTED，不再降级 erase。
+  - flash 省略文件名复用已 stage 镜像；裸 boot 启动已 stage 镜像；fetch 输出文件必填。
+  - 刷写前检查：--force 跳过 fastbootd 门控；逻辑分区不做 partition-size 比较。
+  - USB 读失败重试 2 次（100ms）并尝试 clear-halt；写失败也尝试 clear-halt；诊断含读重试统计。
+  - 新增错误码 ANDROID_INFO_MISMATCH / ZIP_INVALID / BOOT_IMAGE_INVALID / FORMAT_UNSUPPORTED。
+  - getHostCapabilities().fastboot 新增 flashRaw / updatePackages / format，bootOptions=true。
+- 文档：插件开发文档更新至 v0.0.37，重新生成 APK 内置 HTML/纯文本。
+- 兼容：固定 release 签名不变，v0.0.36 可直接覆盖升级。
+- 版本号 0.0.37/10037。

@@ -235,6 +235,16 @@ class FastbootClient(
         }
     }
 
+    /**
+     * Flashes the image already downloaded to the device (for example by [stage]),
+     * without sending another `download:`. Mirrors AOSP `fastboot flash PARTITION`
+     * after `stage`.
+     */
+    suspend fun flashStaged(
+        partition: String,
+        onInfo: ((String) -> Unit)? = null,
+    ): FastbootResult = connection.rawCommand(Commands.flash(partition), onInfo = onInfo)
+
     // Boot stages an image and boots it without flashing. Mirrors 'fastboot boot <image>'.
 
     /** Boots whatever image is currently staged on the device (no local image supplied). */

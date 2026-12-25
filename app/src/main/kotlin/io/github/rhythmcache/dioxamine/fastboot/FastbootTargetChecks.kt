@@ -59,15 +59,19 @@ object FastbootTargetChecks {
             )
         }
 
-        if (client.getIsLogical(partition) == true && client.getIsUserspace() != true) {
+        val logical = client.getIsLogical(partition) == true
+        if (logical && client.getIsUserspace() != true && !force) {
             throw FastbootExecException(
                 FastbootExecCodes.FASTBOOTD_REQUIRED,
                 "Partition '$partition' is a logical partition; flashing it requires fastbootd. " +
-                    "Run 'fastboot reboot fastboot' first",
+                    "Run 'fastboot reboot fastboot' first, or use --force to overwrite a fixed partition",
             )
         }
 
-        if (!force && partitionSize != null && imageSize != null && imageSize > partitionSize) {
+        // AOSP FlashTask does not compare partition-size for logical partitions:
+        // fastbootd resizes them as needed. The size check only applies to fixed
+        // partitions and is skipped by --force.
+        if (!force && !logical && partitionSize != null && imageSize != null && imageSize > partitionSize) {
             throw FastbootExecException(
                 FastbootExecCodes.IMAGE_TOO_LARGE,
                 "Image is $imageSize bytes but partition '$partition' is only $partitionSize bytes. " +

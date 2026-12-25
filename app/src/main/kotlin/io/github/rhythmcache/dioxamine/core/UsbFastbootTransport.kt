@@ -9,6 +9,14 @@ import io.github.rhythmcache.fastboot.FastbootException
 import io.github.rhythmcache.fastboot.FastbootTransport
 import java.nio.ByteBuffer
 
+/** AOSP `usb_linux.cpp`: retry a failed bulk read twice, sleeping 100 ms between tries. */
+internal object UsbReadRetryPolicy {
+    const val MAX_RETRIES = 2
+    const val RETRY_DELAY_MS = 100L
+
+    fun shouldRetry(failedAttempts: Int): Boolean = failedAttempts <= MAX_RETRIES
+}
+
 /**
  * Fastboot USB Interface Matcher (Class 0xFF, Subclass 0x42, Protocol 0x03)
  * and Android USB Transport implementation for fastboot-kt.
@@ -37,6 +45,12 @@ class AndroidUsbFastbootTransport(
 
     @Volatile
     private var readTimeoutMs = readTimeoutMs.coerceAtLeast(0)
+
+    @Volatile
+    private var readRetryCount = 0
+
+    @Volatile
+    private var readFailureCount = 0
 
     private val asyncQueue: UsbRequestBulkOutQueue? =
         runCatching { UsbRequestBulkOutQueue() }
@@ -163,17 +177,57 @@ class AndroidUsbFastbootTransport(
 
     override fun write(buffer: ByteArray, offset: Int, length: Int) {
         if (isClosed) throw FastbootException.Io("USB transport is closed")
-        writer.write(buffer, offset, length)
+        try {
+            writer.write(buffer, offset, length)
+        } catch (e: FastbootException) {
+            attemptClearHalt(outEndpoint)
+            throw e
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (isClosed) throw FastbootException.Io("USB transport is closed")
         val want = minOf(length, MAX_READ_CHUNK_SIZE)
-        val ret = connection.bulkTransfer(inEndpoint, buffer, offset, want, readTimeoutMs)
-        if (ret < 0) {
-            throw FastbootException.Io("USB bulk read failed ($ret) after waiting ${readTimeoutMs}ms")
+        var failedAttempts = 0
+        while (true) {
+            val ret = connection.bulkTransfer(inEndpoint, buffer, offset, want, readTimeoutMs)
+            if (ret >= 0) return ret
+            failedAttempts++
+            readFailureCount++
+            if (!UsbReadRetryPolicy.shouldRetry(failedAttempts) || isClosed) break
+            readRetryCount++
+            // A stalled endpoint needs CLEAR_FEATURE(ENDPOINT_HALT); Android's
+            // public API has no clearHalt(), so issue the standard control request.
+            attemptClearHalt(inEndpoint)
+            try {
+                Thread.sleep(UsbReadRetryPolicy.RETRY_DELAY_MS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw FastbootException.Io("USB bulk read interrupted", e)
+            }
         }
-        return ret
+        throw FastbootException.Io(
+            "USB bulk read failed after $failedAttempts attempts (timeout ${readTimeoutMs}ms)",
+        )
+    }
+
+    /**
+     * Best-effort `CLEAR_FEATURE(ENDPOINT_HALT)` (USB 2.0 §9.4.1). Android's
+     * public UsbDeviceConnection API exposes no clearHalt()/port reset, so this
+     * is the closest equivalent to AOSP's `USBDEVFS_CLEAR_HALT`.
+     */
+    private fun attemptClearHalt(endpoint: UsbEndpoint) {
+        runCatching {
+            connection.controlTransfer(
+                0x02, // USB_DIR_OUT | USB_TYPE_STANDARD | USB_RECIP_ENDPOINT
+                0x01, // CLEAR_FEATURE
+                0x0000, // ENDPOINT_HALT
+                endpoint.address,
+                null,
+                0,
+                1000,
+            )
+        }
     }
 
     override fun setReadTimeout(timeoutMs: Int) {
@@ -184,14 +238,25 @@ class AndroidUsbFastbootTransport(
         writer.resetForOperation()
     }
 
-    override fun takeDiagnostics(): String? =
-        writer.takeDiagnostics()?.let { summary ->
-            val backend = if (asyncQueue != null) "UsbRequest x2" else "sync fallback"
-            "USB transport ($backend): $summary"
+    override fun takeDiagnostics(): String? {
+        val parts = mutableListOf<String>()
+        writer.takeDiagnostics()?.let { parts += it }
+        val retries = readRetryCount
+        val failures = readFailureCount
+        readRetryCount = 0
+        readFailureCount = 0
+        if (retries > 0 || failures > 0) {
+            parts += "reads: $retries retries, $failures failed attempts"
         }
+        if (parts.isEmpty()) return null
+        val backend = if (asyncQueue != null) "UsbRequest x2" else "sync fallback"
+        return "USB transport ($backend): ${parts.joinToString("; ")}"
+    }
 
     override fun reset() {
-        // Reset USB interface if needed
+        // Android has no USBDEVFS_RESET equivalent; clear both endpoint halts.
+        attemptClearHalt(inEndpoint)
+        attemptClearHalt(outEndpoint)
     }
 
     override fun close() {

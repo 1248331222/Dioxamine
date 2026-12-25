@@ -391,25 +391,40 @@ Flags (must appear before the command, like AOSP fastboot):
 | `--set-active=a|b|other` / `-a` | Set active slot; with `-a` uses `--slot`; `other` is resolved on the device; runs before a reboot step |
 | `--disable-verity` | Rewrite vbmeta flags bit0 before flashing |
 | `--disable-verification` | Rewrite vbmeta flags bit1 before flashing |
-| `--force` | Skip the preflight partition-size check |
-| `--skip-reboot` | Accepted with a warning (flash and reboot are separate commands) |
+| `--force` | Skip the preflight partition-size check and the fastbootd gate for logical partitions |
+| `--skip-reboot` | Do not append the implicit `reboot system` after `flashall` / `update` |
+| `--skip-secondary` | Do not flash `*_other.img` images to the secondary slot |
+| `--exclude-dynamic-partitions` | Skip images whose partition is logical (from `super_empty.img`) |
+| `--disable-fastboot-info` | Accepted; `fastboot-info.txt` is not parsed anyway |
+| `--disable-super-optimization` | Accepted; the simple flash path is always used |
+| `--fs-options <opts>` | Accepted for compatibility; ignored because no host filesystem generator is bundled |
+| `-b <addr>`, `--base <addr>` | Boot image base address (hex) |
+| `-c <cmdline>`, `--cmdline <cmdline>` | Boot image command line |
+| `--kernel-offset`, `--ramdisk-offset`, `--second-offset`, `--tags-offset`, `--dtb-offset` | Boot image load offsets (hex) |
+| `--page-size <size>` | Boot image page size for header v0-v2 (default 2048) |
+| `--header-version <n>` | Boot image header version 0-4 |
+| `--os-version <ver>` | `MAJOR[.MINOR[.PATCH]]` |
+| `--os-patch-level <YYYY-MM-DD>` | Security patch level |
+| `--dtb <file>` | DTB image, header version 2 only |
+| `--ramdisk <file>` | Ramdisk image for repacking |
+| `--board <name>` | Boot image board name (legacy header) |
 
-Commands: `flash <partition> <file>`, `erase <partition>`,
-`format[:fs[:size]] <partition|userdata|cache|all>` (degrades to erase with a
-warning), `reboot [system|bootloader|recovery|fastboot]`,
+Commands: `flash <partition> [file]` (without a filename the image already
+downloaded by `stage` is flashed), `erase <partition>`,
+`format[:fs[:size]] <partition>`, `reboot [system|bootloader|recovery|fastboot]`,
 `reboot-bootloader`, `reboot-fastboot`, any `reboot-<target>` (e.g. `reboot-edl`), `set_active <slot>`, `getvar <name|all>`,
 `oem <args>`, `flashing <lock|unlock|lock_critical|unlock_critical|get_unlock_ability>`,
 `gsi <args>`, `delete-logical-partition <name>`,
 `create-logical-partition <name> <size>`,
 `resize-logical-partition <name> <size>`, `update-super <name>[:wipe]`,
 `snapshot-update <cancel|merge>`, `fetch <partition> <destPath>`,
-`stage <file>`, `boot <file>`, `continue`, `shutdown`.
+`stage <file>`, `boot [kernel [ramdisk [second]]]` (no file boots the staged
+image), `flash:raw <partition> <kernel> [ramdisk [second]]`,
+`flashall [directory]`, `update <zip>`, `continue`, `shutdown`.
 
 Explicitly unsupported (reject with `UNSUPPORTED_ARG`, never silently ignored):
-`flashall`, `update` (update.zip), `flash:raw`, `devices`, boot-repacking flags
-(`-b`, `-c`, `--base`, `--cmdline`, `--dtb`, `--ramdisk`, offset/page-size
-flags), host-only flags (`-p`, `-i`, `-n`, `-u`, `-l`, `--unbuffered`,
-`--fs-options`, `--wipe-and-use-fbe`), and any unknown option or command.
+`devices`, host-only flags (`-p`, `-i`, `-n`, `-u`, `-l`, `--unbuffered`,
+`--wipe-and-use-fbe`), and any unknown option or command.
 The error message names the unsupported token.
 
 ### Flash preflight
@@ -419,11 +434,12 @@ Before `download:`, `flash` / `flashFile` query the target partition:
 - `getvar partition-type:<partition>` and `getvar partition-size:<partition>`:
   if both fail, the partition is treated as missing (`PARTITION_NOT_FOUND`).
 - Logical partitions require userspace fastboot: `is-logical:<partition>` = `yes`
-  with `is-userspace` not `yes` rejects with `FASTBOOTD_REQUIRED`
-  (run `fastboot reboot fastboot` first).
+  with `is-userspace` not `yes` rejects with `FASTBOOTD_REQUIRED` unless
+  `--force` is passed (AOSP `FlashTask`).
 - Size check: expanded image size (sparse `total_blocks * block_size`, raw file
   length) larger than `partition-size` rejects with `IMAGE_TOO_LARGE` unless
-  `--force` is passed. `partition-size` follows AOSP `fb_fix_numeric_var()`:
+  `--force` is passed. Logical partitions are resized by fastbootd, so the
+  size check does not apply to them. `partition-size` follows AOSP `fb_fix_numeric_var()`:
   a value without `0x` is implicit hex (`"4000000"` = `0x4000000` = 64 MiB).
 - When the device does not report `partition-size`, the size check is skipped
   with a warning.
@@ -445,6 +461,64 @@ Only partition names ending in `vbmeta`, `vbmeta_a`, or `vbmeta_b` are rewritten
 matching AOSP's `EndsWith` rule; `vbmeta_system` is not matched. Requested flag
 bits are ORed into the low byte while all other existing flags are preserved.
 Non-vbmeta images are flashed unchanged with a warning in `stderr`/`warnings`.
+
+### Boot image repacking (`boot`, `flash:raw`, `bootFile`)
+
+`boot KERNEL [RAMDISK [SECOND]]` and `flash:raw PARTITION KERNEL [RAMDISK [SECOND]]`
+follow AOSP `LoadBootableImage()`:
+
+- If `KERNEL` starts with `ANDROID!` it is already a boot image: it is used
+  as-is, and `--cmdline` / `-c` patches the header in place (v0-v2 offset 64,
+  v3+ offset 44). Passing a ramdisk together with a boot image is rejected
+  (`BOOT_IMAGE_INVALID`).
+- Otherwise a boot image is built with `mkbootimg` semantics for header
+  versions 0-4, using the AOSP fastboot defaults: base `0x10000000`, kernel
+  offset `0x8000`, ramdisk offset `0x01000000`, second offset `0x00f00000`,
+  tags offset `0x100`, dtb offset `0x01100000`, page size 2048.
+- Header v0-v2 use page alignment and zero `id[]` (like AOSP fastboot's
+  `bootimg_utils.cpp`); v3/v4 use a fixed 4096-byte page and reject second/dtb.
+- `--dtb` requires header version 2.
+- The generated image is written to a temporary cache file, flashed/booted, then
+  deleted. `--disable-verity` / `--disable-verification` are ignored by
+  `flash:raw` (AOSP flashes the image unchanged).
+
+### Update packages (`flashall`, `update <zip>`)
+
+- `update <zip>` opens the zip; `flashall <directory>` reads a local directory
+  (Android has no `ANDROID_PRODUCT_OUT`, so the directory must be given).
+- `android-info.txt` is required and checked with AOSP `CheckRequirements()`
+  rules (`require`/`reject`, `require-for-product`, `product`/`board` alias,
+  `|` alternatives, trailing `*` prefix match, `partition-exists`). A mismatch
+  rejects with `ANDROID_INFO_MISMATCH` unless `--force` is passed.
+- Images follow the AOSP `images` table: boot-critical partitions first, then
+  `update-super` when `super_empty.img` is present, then normal OS partitions.
+  `*_other.img` images flash to the secondary slot unless `--skip-secondary`.
+  `bootloader.img`, `cache.img`, `radio.img`, `super.img`, `userdata.img`
+  (`ImageType::Extra`) are not flashed by `flashall`/`update`.
+- Dynamic partitions are detected from `super_empty.img` metadata (liblp). If
+  the device is not in fastbootd, the host reboots into fastbootd and waits for
+  reconnect before flashing them (unless `--force`). Each dynamic partition is
+  resized to 0 before its first flash (AOSP `AddResizeTasks`).
+- The active slot is set before flashing when the device supports A/B. A
+  non-`none` `snapshot-update-status` cancels the pending snapshot first.
+- `--skip-reboot` suppresses the implicit `reboot system` appended after
+  `flashall`/`update`.
+- `--disable-fastboot-info` and `--disable-super-optimization` are accepted;
+  `fastboot-info.txt` parsing and the optimized super path are not implemented,
+  the simple path is used.
+
+### `format[:fs[:size]] <partition>`
+
+Follows AOSP `fb_perform_format()`:
+
+- Queries `partition-type:<partition>` and `partition-size:<partition>`, with
+  optional `fs` and `size` overrides (warns when they differ from the device).
+- Supports `ext4` and `f2fs` only; other types reject with `FORMAT_UNSUPPORTED`.
+- Generates the filesystem image with `mke2fs` / `make_f2fs` from `PATH`
+  (AOSP's `fs.cpp` arguments, including `erase-block-size` / `logical-block-size`
+  stride calculation), then flashes it. The binaries are not bundled with the
+  app; when they are missing, `format` rejects with `FORMAT_UNSUPPORTED` rather
+  than silently degrading to erase.
 
 ### Example
 
@@ -495,13 +569,13 @@ await dioxamine.fastboot.flashFile("vbmeta", "/sdcard/Download/vbmeta.img",
 ### `dioxamine.fastboot.bootFile(path, onProgress, options?)`
 
 ```typescript
-options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string }
+options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string, serial?: string }
 ```
 
-This build does **not** repack boot images. Passing any non-empty `base`,
-`cmdline`, `dtb` or `ramdisk` rejects with `UNSUPPORTED_ARG`. Plain
+`base`, `cmdline`, `dtb` and `ramdisk` use the same boot image repacking as
+`boot`/`flash:raw` (see above). `serial` selects the fastboot device. Plain
 `bootFile(path, onProgress)` works as before. `getHostCapabilities()` reports
-`fastboot.bootOptions: false`.
+`fastboot.bootOptions: true`.
 
 ---
 
@@ -522,11 +596,12 @@ This build does **not** repack boot images. Passing any non-empty `base`,
 
 ```json
 {
-  "appVersionCode": 10010,
-  "appVersionName": "0.0.10",
+  "appVersionCode": 10037,
+  "appVersionName": "0.0.37",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
-    "exec": true, "flashOptions": true, "bootOptions": false,
+    "exec": true, "flashOptions": true, "bootOptions": true,
+    "flashRaw": true, "updatePackages": true, "format": true,
     "listDevices": true, "selectDevice": true, "connectTcp": true,
     "disconnect": true, "waitForDevice": true, "cancel": true,
     "stageFile": true, "fetch": true, "verityRewrite": true,
@@ -570,7 +645,9 @@ Errors are JS `Error` objects with `code` and a clean `message`:
 
 `NO_DEVICE`, `UNSUPPORTED_ARG`, `CANCELLED`, `TIMEOUT`, `PERMISSION_DENIED`,
 `FILE_NOT_FOUND`, `INVALID_ARGUMENT`, `DEVICE_FAIL`, `IO_ERROR`,
-`PARTITION_NOT_FOUND`, `IMAGE_TOO_LARGE`, `FASTBOOTD_REQUIRED`.
+`PARTITION_NOT_FOUND`, `IMAGE_TOO_LARGE`, `FASTBOOTD_REQUIRED`,
+`ANDROID_INFO_MISMATCH`, `ZIP_INVALID`, `BOOT_IMAGE_INVALID`,
+`FORMAT_UNSUPPORTED`.
 
 ---
 

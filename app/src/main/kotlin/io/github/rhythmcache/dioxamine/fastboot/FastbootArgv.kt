@@ -24,6 +24,10 @@ object FastbootExecCodes {
     const val PARTITION_NOT_FOUND = "PARTITION_NOT_FOUND"
     const val IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE"
     const val FASTBOOTD_REQUIRED = "FASTBOOTD_REQUIRED"
+    const val ANDROID_INFO_MISMATCH = "ANDROID_INFO_MISMATCH"
+    const val ZIP_INVALID = "ZIP_INVALID"
+    const val BOOT_IMAGE_INVALID = "BOOT_IMAGE_INVALID"
+    const val FORMAT_UNSUPPORTED = "FORMAT_UNSUPPORTED"
 }
 
 enum class FastbootStepCommand(val command: String) {
@@ -43,6 +47,10 @@ enum class FastbootStepCommand(val command: String) {
     FETCH("fetch"),
     STAGE("stage"),
     BOOT("boot"),
+    FLASH_RAW("flash:raw"),
+    FLASH_ALL("flashall"),
+    UPDATE("update"),
+    FORMAT("format"),
     CONTINUE("continue"),
     SHUTDOWN("shutdown"),
 }
@@ -53,7 +61,8 @@ sealed class FastbootStep {
 
     data class Flash(
         val partition: String,
-        val file: String,
+        /** Image path, or null to flash the image already staged on the device. */
+        val file: String?,
         val disableVerity: Boolean = false,
         val disableVerification: Boolean = false,
         val force: Boolean = false,
@@ -61,10 +70,8 @@ sealed class FastbootStep {
         override val command = FastbootStepCommand.FLASH
     }
 
-    /** [format] marks the compatibility fallback for the unsupported `format` command. */
     data class Erase(
         val partition: String,
-        val format: Boolean = false,
     ) : FastbootStep() {
         override val command = FastbootStepCommand.ERASE
     }
@@ -121,8 +128,70 @@ sealed class FastbootStep {
         override val command = FastbootStepCommand.STAGE
     }
 
-    data class Boot(val file: String) : FastbootStep() {
+    data class Boot(
+        /** Kernel/boot image path, or null to boot the image already staged on the device. */
+        val file: String?,
+        /** Optional ramdisk path (`boot KERNEL RAMDISK`). */
+        val ramdisk: String? = null,
+        /** Optional second-stage bootloader path (`boot KERNEL RAMDISK SECOND`). */
+        val second: String? = null,
+        /** Boot image repacking options (`--base`, `--cmdline`, ...). */
+        val options: BootImageOptions = BootImageOptions(),
+    ) : FastbootStep() {
         override val command = FastbootStepCommand.BOOT
+    }
+
+    /** `flash:raw PARTITION KERNEL [RAMDISK [SECOND]]`: build a boot image and flash it. */
+    data class FlashRaw(
+        val partition: String,
+        val kernel: String,
+        val ramdisk: String? = null,
+        val second: String? = null,
+        val options: BootImageOptions = BootImageOptions(),
+        val disableVerity: Boolean = false,
+        val disableVerification: Boolean = false,
+        val force: Boolean = false,
+    ) : FastbootStep() {
+        override val command = FastbootStepCommand.FLASH_RAW
+    }
+
+    /** Shared options for `flashall` / `update <zip>`. */
+    data class UpdateOptions(
+        val slot: String? = null,
+        val wipe: Boolean = false,
+        val skipSecondary: Boolean = false,
+        val skipReboot: Boolean = false,
+        val force: Boolean = false,
+        val disableVerity: Boolean = false,
+        val disableVerification: Boolean = false,
+        val excludeDynamicPartitions: Boolean = false,
+        val disableFastbootInfo: Boolean = false,
+        val disableSuperOptimization: Boolean = false,
+    )
+
+    /** `flashall [DIRECTORY]`: flash a directory of images (`ANDROID_PRODUCT_OUT`). */
+    data class FlashAll(
+        val directory: String?,
+        val options: UpdateOptions,
+    ) : FastbootStep() {
+        override val command = FastbootStepCommand.FLASH_ALL
+    }
+
+    /** `update [ZIP]`: flash an update.zip. */
+    data class Update(
+        val file: String?,
+        val options: UpdateOptions,
+    ) : FastbootStep() {
+        override val command = FastbootStepCommand.UPDATE
+    }
+
+    /** `format[:FS_TYPE[:SIZE]] PARTITION`. */
+    data class Format(
+        val partition: String,
+        val fsType: String? = null,
+        val sizeOverride: String? = null,
+    ) : FastbootStep() {
+        override val command = FastbootStepCommand.FORMAT
     }
 
     object Continue : FastbootStep() {
@@ -145,6 +214,12 @@ data class FastbootFlags(
     val force: Boolean = false,
     val setActive: Boolean = false,
     val setActiveValue: String? = null,
+    val skipReboot: Boolean = false,
+    val skipSecondary: Boolean = false,
+    val excludeDynamicPartitions: Boolean = false,
+    val disableFastbootInfo: Boolean = false,
+    val disableSuperOptimization: Boolean = false,
+    val bootOptions: BootImageOptions = BootImageOptions(),
     val warnings: List<String> = emptyList(),
 )
 
@@ -176,7 +251,28 @@ object FastbootArgvParser {
             "--disable-verification",
             "--force",
             "--skip-reboot",
+            "--skip-secondary",
+            "--exclude-dynamic-partitions",
+            "--disable-fastboot-info",
+            "--disable-super-optimization",
+            "--fs-options <opts>",
             "-a",
+            "-b <base>",
+            "-c <cmdline>",
+            "--base <addr>",
+            "--cmdline <cmdline>",
+            "--kernel-offset <addr>",
+            "--ramdisk-offset <addr>",
+            "--second-offset <addr>",
+            "--tags-offset <addr>",
+            "--dtb-offset <addr>",
+            "--page-size <size>",
+            "--header-version <n>",
+            "--os-version <ver>",
+            "--os-patch-level <YYYY-MM-DD>",
+            "--dtb <file>",
+            "--ramdisk <file>",
+            "--board <name>",
         )
 
     private val KNOWN_COMMAND_NAMES: Set<String> =
@@ -203,22 +299,8 @@ object FastbootArgvParser {
             "odm_dlkm",
         )
 
-    private val BOOT_ONLY_FLAGS =
-        setOf(
-            "-b",
-            "-c",
-            "--base",
-            "--cmdline",
-            "--dtb",
-            "--ramdisk",
-            "--kernel-offset",
-            "--ramdisk-offset",
-            "--tags-offset",
-            "--page-size",
-        )
-
     private val PC_ONLY_FLAGS =
-        setOf("-p", "-i", "-n", "-u", "-l", "--unbuffered", "--fs-options", "--wipe-and-use-fbe")
+        setOf("-p", "-i", "-n", "-u", "-l", "--unbuffered", "--wipe-and-use-fbe")
 
     fun tokenize(input: String): List<String> {
         val tokens = mutableListOf<String>()
@@ -303,8 +385,18 @@ object FastbootArgvParser {
         var force = false
         var setActive = false
         var setActiveValue: String? = null
+        var skipReboot = false
+        var skipSecondary = false
+        var excludeDynamicPartitions = false
+        var disableFastbootInfo = false
+        var disableSuperOptimization = false
+        var bootOptions = BootImageOptions()
         val warnings = mutableListOf<String>()
         var i = 0
+
+        fun updateBoot(block: (BootImageOptions) -> BootImageOptions) {
+            bootOptions = block(bootOptions)
+        }
 
         while (i < argv.size) {
             val token = argv[i]
@@ -339,12 +431,6 @@ object FastbootArgvParser {
                     val eq = token.indexOf('=')
                     val name = if (eq >= 0) token.substring(0, eq) else token
                     val inline = if (eq >= 0) token.substring(eq + 1) else null
-                    if (BOOT_ONLY_FLAGS.contains(name)) {
-                        throw FastbootExecException(
-                            FastbootExecCodes.UNSUPPORTED_ARG,
-                            "Unsupported fastboot option '$name': boot image repacking is not supported",
-                        )
-                    }
                     if (PC_ONLY_FLAGS.contains(name)) {
                         throw FastbootExecException(
                             FastbootExecCodes.UNSUPPORTED_ARG,
@@ -388,12 +474,55 @@ object FastbootArgvParser {
                         "--force" -> {
                             requireNoValue(name, inline)
                             force = true
-                            warnings += "--force is accepted and has no additional effect in this client"
+                            warnings += "--force skips the pre-flight partition-size and fastbootd checks"
                         }
                         "--skip-reboot" -> {
                             requireNoValue(name, inline)
-                            warnings += "--skip-reboot has no additional effect because flash and reboot are separate commands"
+                            skipReboot = true
                         }
+                        "--skip-secondary" -> {
+                            requireNoValue(name, inline)
+                            skipSecondary = true
+                        }
+                        "--exclude-dynamic-partitions" -> {
+                            requireNoValue(name, inline)
+                            excludeDynamicPartitions = true
+                        }
+                        "--disable-fastboot-info" -> {
+                            requireNoValue(name, inline)
+                            disableFastbootInfo = true
+                        }
+                        "--disable-super-optimization" -> {
+                            requireNoValue(name, inline)
+                            disableSuperOptimization = true
+                        }
+                        "--fs-options" -> {
+                            valueFor(name, inline)
+                            warnings += "--fs-options is accepted for compatibility but ignored: no host filesystem generator is bundled"
+                        }
+                        "--base" -> updateBoot { it.copy(base = parseHexValue(name, valueFor(name, inline))) }
+                        "--cmdline" -> updateBoot { it.copy(cmdline = valueFor(name, inline)) }
+                        "--kernel-offset" ->
+                            updateBoot { it.copy(kernelOffset = parseHexValue(name, valueFor(name, inline))) }
+                        "--ramdisk-offset" ->
+                            updateBoot { it.copy(ramdiskOffset = parseHexValue(name, valueFor(name, inline))) }
+                        "--second-offset" ->
+                            updateBoot { it.copy(secondOffset = parseHexValue(name, valueFor(name, inline))) }
+                        "--tags-offset" ->
+                            updateBoot { it.copy(tagsOffset = parseHexValue(name, valueFor(name, inline))) }
+                        "--dtb-offset" ->
+                            updateBoot { it.copy(dtbOffset = parseHexValue(name, valueFor(name, inline))) }
+                        "--page-size" ->
+                            updateBoot { it.copy(pageSize = parseIntValue(name, valueFor(name, inline))) }
+                        "--header-version" ->
+                            updateBoot { it.copy(headerVersion = parseIntValue(name, valueFor(name, inline))) }
+                        "--os-version" ->
+                            updateBoot { it.copy(osVersion = BootImagePacker.parseOsVersion(valueFor(name, inline))) }
+                        "--os-patch-level" ->
+                            updateBoot { it.copy(osPatchLevel = BootImagePacker.parseOsPatchLevel(valueFor(name, inline))) }
+                        "--dtb" -> updateBoot { it.copy(dtbPath = valueFor(name, inline)) }
+                        "--ramdisk" -> updateBoot { it.copy(ramdiskPath = valueFor(name, inline)) }
+                        "--board" -> updateBoot { it.copy(board = valueFor(name, inline)) }
                         else ->
                             throw FastbootExecException(
                                 FastbootExecCodes.UNSUPPORTED_ARG,
@@ -422,15 +551,17 @@ object FastbootArgvParser {
                     }
                     serial = value
                 }
+                token.startsWith("-b") -> {
+                    val inline = token.substring(2).ifEmpty { null }
+                    updateBoot { it.copy(base = parseHexValue("-b", valueFor("-b", inline))) }
+                }
+                token.startsWith("-c") -> {
+                    val inline = token.substring(2).ifEmpty { null }
+                    updateBoot { it.copy(cmdline = valueFor("-c", inline)) }
+                }
                 token == "-w" -> wipe = true
                 token == "-a" -> setActive = true
                 else -> {
-                    if (BOOT_ONLY_FLAGS.contains(token)) {
-                        throw FastbootExecException(
-                            FastbootExecCodes.UNSUPPORTED_ARG,
-                            "Unsupported fastboot option '$token': boot image repacking is not supported",
-                        )
-                    }
                     if (PC_ONLY_FLAGS.contains(token)) {
                         throw FastbootExecException(
                             FastbootExecCodes.UNSUPPORTED_ARG,
@@ -455,6 +586,12 @@ object FastbootArgvParser {
             force = force,
             setActive = setActive,
             setActiveValue = setActiveValue,
+            skipReboot = skipReboot,
+            skipSecondary = skipSecondary,
+            excludeDynamicPartitions = excludeDynamicPartitions,
+            disableFastbootInfo = disableFastbootInfo,
+            disableSuperOptimization = disableSuperOptimization,
+            bootOptions = bootOptions,
             warnings = warnings,
         ) to i
     }
@@ -478,14 +615,6 @@ object FastbootArgvParser {
             }
             val value = argv[i]
             if (value.startsWith("-") && value != "-") {
-                if (value in BOOT_ONLY_FLAGS || value.startsWith("--dtb") || value.startsWith("--ramdisk") ||
-                    value.startsWith("--base") || value.startsWith("--cmdline")
-                ) {
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported fastboot option '$value': boot image repacking is not supported",
-                    )
-                }
                 throw FastbootExecException(
                     FastbootExecCodes.UNSUPPORTED_ARG,
                     "Option '$value' must be placed before the command",
@@ -493,6 +622,16 @@ object FastbootArgvParser {
             }
             i++
             return value
+        }
+
+        fun optionalArg(): String? {
+            if (i >= argv.size) return null
+            val candidate = argv[i]
+            if (candidate.startsWith("-") && candidate != "-") return null
+            val lower = candidate.lowercase()
+            if (KNOWN_COMMAND_NAMES.contains(lower) || lower.startsWith("format")) return null
+            i++
+            return candidate
         }
 
         while (i < argv.size) {
@@ -507,18 +646,32 @@ object FastbootArgvParser {
             val baseCommand =
                 when {
                     command.startsWith("format") -> "format"
-                    command.startsWith("flash:") -> "flash:raw"
+                    command == "flash:raw" -> "flash:raw"
                     else -> command
                 }
             when {
-                baseCommand == "flash:raw" ->
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported command '$rawCommand': boot image generation is not supported",
+                baseCommand == "flash:raw" -> {
+                    val partition = nextArg(rawCommand)
+                    val kernel = nextArg("flash:raw")
+                    val ramdisk = optionalArg()
+                    val second = optionalArg()
+                    steps += FastbootStep.FlashRaw(
+                        partition = partition,
+                        kernel = kernel,
+                        ramdisk = ramdisk,
+                        second = second,
+                        options = flags.bootOptions,
+                        disableVerity = flags.disableVerity,
+                        disableVerification = flags.disableVerification,
+                        force = flags.force,
                     )
+                }
                 baseCommand == "flash" -> {
                     val partition = nextArg("flash")
-                    val file = nextArg("flash")
+                    // `flash PARTITION [FILENAME]`: without a filename the image
+                    // already downloaded to the device (for example by `stage`) is
+                    // flashed. Do not swallow the next command name as a filename.
+                    val file = optionalArg()
                     steps += FastbootStep.Flash(
                         partition = partition,
                         file = file,
@@ -532,16 +685,16 @@ object FastbootArgvParser {
                 }
                 baseCommand == "format" -> {
                     val partition = nextArg(rawCommand)
-                    if (rawCommand.contains(':')) {
-                        warnings += "format filesystem/size options in '$rawCommand' are ignored; format degrades to erase"
+                    val pieces = rawCommand.split(':')
+                    val fsType = pieces.getOrNull(1)?.takeIf { it.isNotEmpty() }
+                    val sizeOverride = pieces.getOrNull(2)?.takeIf { it.isNotEmpty() }
+                    if (pieces.size > 3) {
+                        throw FastbootExecException(
+                            FastbootExecCodes.INVALID_ARGUMENT,
+                            "Invalid format specifier '$rawCommand'; expected format[:FS_TYPE[:SIZE]]",
+                        )
                     }
-                    warnings += "format is not supported by this client; erasing partition instead"
-                    if (partition.equals("all", ignoreCase = true)) {
-                        steps += FastbootStep.Erase("userdata", format = true)
-                        steps += FastbootStep.Erase("cache", format = true)
-                    } else {
-                        steps += FastbootStep.Erase(partition, format = true)
-                    }
+                    steps += FastbootStep.Format(partition, fsType, sizeOverride)
                 }
                 command == "reboot" -> {
                     var target = "system"
@@ -638,25 +791,52 @@ object FastbootArgvParser {
                 }
                 command == "fetch" -> {
                     val partition = nextArg("fetch")
-                    var file: String? = null
-                    if (i < argv.size) {
-                        val candidate = argv[i]
-                        if (!candidate.startsWith("-") && !KNOWN_COMMAND_NAMES.contains(candidate.lowercase())) {
-                            file = candidate
-                            i++
-                        }
-                    }
+                    // AOSP's `fetch PARTITION OUT_FILE` requires an output file.
+                    val file = nextArg("fetch")
                     steps += FastbootStep.Fetch(partition, file)
                 }
                 command == "stage" -> steps += FastbootStep.Stage(nextArg("stage"))
-                command == "boot" -> steps += FastbootStep.Boot(nextArg("boot"))
+                command == "boot" -> {
+                    // `boot [KERNEL [RAMDISK [SECOND]]]`: with no file the image
+                    // already staged on the device is booted (protocol `boot`
+                    // without a preceding `download:`).
+                    val file = optionalArg()
+                    val ramdisk = if (file != null) optionalArg() else null
+                    val second = if (ramdisk != null) optionalArg() else null
+                    steps += FastbootStep.Boot(file, ramdisk, second, flags.bootOptions)
+                }
                 command == "continue" -> steps += FastbootStep.Continue
                 command == "shutdown" -> steps += FastbootStep.Shutdown
-                command == "flashall" || command == "update" ->
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported command '$rawCommand': update.zip / flashall handling is not supported",
-                    )
+                command == "flashall" || command == "update" -> {
+                    if (flags.slot == "all") {
+                        warnings += "--slot=all is not supported for ${rawCommand}; secondary slot images will not be flashed"
+                    }
+                    val options =
+                        FastbootStep.UpdateOptions(
+                            slot = flags.slot,
+                            wipe = flags.wipe,
+                            skipSecondary = flags.skipSecondary || flags.slot == "all",
+                            skipReboot = flags.skipReboot,
+                            force = flags.force,
+                            disableVerity = flags.disableVerity,
+                            disableVerification = flags.disableVerification,
+                            excludeDynamicPartitions = flags.excludeDynamicPartitions,
+                            disableFastbootInfo = flags.disableFastbootInfo,
+                            disableSuperOptimization = flags.disableSuperOptimization,
+                        )
+                    if (command == "flashall") {
+                        steps += FastbootStep.FlashAll(optionalArg(), options)
+                    } else {
+                        val file = optionalArg()
+                        if (file == null) {
+                            warnings += "update without a filename defaults to update.zip; an explicit path is required by the plugin bridge"
+                        }
+                        steps += FastbootStep.Update(file, options)
+                    }
+                    if (!flags.skipReboot) {
+                        steps += FastbootStep.Reboot("system")
+                    }
+                }
                 command == "devices" ->
                     throw FastbootExecException(
                         FastbootExecCodes.UNSUPPORTED_ARG,
@@ -691,9 +871,12 @@ object FastbootArgvParser {
                 throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Invalid --set-active suffix '$suffix'")
             }
             val setActiveStep = FastbootStep.SetActive(suffix)
-            val firstReboot = steps.indexOfFirst { it is FastbootStep.Reboot }
-            if (firstReboot >= 0) {
-                steps.add(firstReboot, setActiveStep)
+            val anchor =
+                steps.indexOfFirst {
+                    it is FastbootStep.Reboot || it is FastbootStep.FlashAll || it is FastbootStep.Update
+                }
+            if (anchor >= 0) {
+                steps.add(anchor, setActiveStep)
             } else {
                 steps.add(setActiveStep)
             }
@@ -739,6 +922,44 @@ object FastbootArgvParser {
             throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Size is too large: '$raw'")
         }
         return value * multiplier
+    }
+
+    /** AOSP `strtoul(..., 16)`: unprefixed values are hexadecimal. */
+    private fun parseHexValue(
+        option: String,
+        raw: String,
+    ): Long {
+        val text =
+            raw.trim().removePrefix("0x").removePrefix("0X")
+        val value = text.toLongOrNull(16)
+        if (value == null || value < 0) {
+            throw FastbootExecException(
+                FastbootExecCodes.INVALID_ARGUMENT,
+                "Invalid hexadecimal value for $option: '$raw'",
+            )
+        }
+        return value
+    }
+
+    /** AOSP `strtoul(..., 0)`: `0x` means hex, otherwise decimal. */
+    private fun parseIntValue(
+        option: String,
+        raw: String,
+    ): Int {
+        val text = raw.trim()
+        val value =
+            if (text.startsWith("0x", ignoreCase = true)) {
+                text.substring(2).toIntOrNull(16)
+            } else {
+                text.toIntOrNull()
+            }
+        if (value == null || value < 0) {
+            throw FastbootExecException(
+                FastbootExecCodes.INVALID_ARGUMENT,
+                "Invalid value for $option: '$raw'",
+            )
+        }
+        return value
     }
 
     fun isKnownCommand(token: String): Boolean = KNOWN_COMMAND_NAMES.contains(token.lowercase())

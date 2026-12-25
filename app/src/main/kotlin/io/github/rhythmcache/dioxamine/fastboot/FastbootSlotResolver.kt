@@ -140,7 +140,13 @@ object FastbootSlotResolver {
         when (step) {
             is FastbootStep.Flash ->
                 partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
+            is FastbootStep.FlashRaw ->
+                partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
+            is FastbootStep.Format ->
+                partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
             is FastbootStep.Erase ->
+                partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
+            is FastbootStep.Fetch ->
                 partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
             is FastbootStep.CreateLogicalPartition ->
                 partitionsFor(client, step.name, slot, cache).map { step.copy(name = it) }
@@ -165,7 +171,13 @@ object FastbootSlotResolver {
         return when (step) {
             is FastbootStep.Flash ->
                 FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
+            is FastbootStep.FlashRaw ->
+                FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
+            is FastbootStep.Format ->
+                FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
             is FastbootStep.Erase ->
+                FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
+            is FastbootStep.Fetch ->
                 FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
             is FastbootStep.CreateLogicalPartition ->
                 FastbootArgvParser.applySlot(step.name, slot).map { step.copy(name = it) }

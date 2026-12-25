@@ -514,6 +514,20 @@ class FastbootClientTest {
             transport.assertAllConsumed()
         }
 
+    @Test
+    fun `flashStaged sends flash without download`() =
+        runTest {
+            val transport = MockTransport()
+            transport.expectWrite("flash:boot")
+            transport.enqueueRead("OKAY")
+
+            val client = buildClient(transport)
+            val result = client.flashStaged("boot")
+
+            assertEquals("", result.response)
+            transport.assertAllConsumed()
+        }
+
     //
     //  rawCommand escape hatch
     //

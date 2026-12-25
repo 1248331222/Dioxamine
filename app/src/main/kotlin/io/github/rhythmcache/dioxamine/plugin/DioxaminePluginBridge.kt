@@ -27,6 +27,9 @@ import io.github.rhythmcache.dioxamine.dsh.DioxException
 import io.github.rhythmcache.dioxamine.dsh.DioxFlashOptions
 import io.github.rhythmcache.dioxamine.dsh.DioxOps
 import io.github.rhythmcache.adb.AdbStream
+import io.github.rhythmcache.dioxamine.fastboot.BootImageOptions
+import io.github.rhythmcache.dioxamine.fastboot.BootImagePacker
+import io.github.rhythmcache.dioxamine.fastboot.DirectoryUpdateSource
 import io.github.rhythmcache.dioxamine.fastboot.FastbootArgvParser
 import io.github.rhythmcache.dioxamine.fastboot.FastbootDevice
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecCodes
@@ -35,7 +38,12 @@ import io.github.rhythmcache.dioxamine.fastboot.FastbootPlan
 import io.github.rhythmcache.dioxamine.fastboot.FastbootSlotResolver
 import io.github.rhythmcache.dioxamine.fastboot.FastbootStep
 import io.github.rhythmcache.dioxamine.fastboot.FastbootTargetChecks
+import io.github.rhythmcache.dioxamine.fastboot.FastbootUpdatePlanner
+import io.github.rhythmcache.dioxamine.fastboot.UpdateDevice
+import io.github.rhythmcache.dioxamine.fastboot.UpdateImageSource
+import io.github.rhythmcache.dioxamine.fastboot.UpdateTask
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatcher
+import io.github.rhythmcache.dioxamine.fastboot.ZipUpdateSource
 import io.github.rhythmcache.fastboot.FastbootClient
 import io.github.rhythmcache.fastboot.FastbootException
 import io.github.rhythmcache.fastboot.FastbootResult
@@ -79,6 +87,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipFile
 
 @Serializable
 private data class DialogRequestPayload(
@@ -2678,9 +2687,9 @@ class DioxaminePluginBridge(
             is FastbootStep.Flash ->
                 buildString {
                     append(if (step.disableVerity || step.disableVerification) "[verity] " else "")
-                    append("flash ${step.partition} ${step.file}")
+                    append("flash ${step.partition} ${step.file ?: "(staged)"}")
                 }
-            is FastbootStep.Erase -> "${if (step.format) "erase(format-fallback)" else "erase"} ${step.partition}"
+            is FastbootStep.Erase -> "erase ${step.partition}"
             is FastbootStep.Reboot -> "reboot ${step.target}"
             is FastbootStep.SetActive -> "set_active ${step.slot}"
             is FastbootStep.GetVar -> "getvar ${step.name}"
@@ -2694,7 +2703,14 @@ class DioxaminePluginBridge(
             is FastbootStep.SnapshotUpdate -> "snapshot-update ${step.arg}"
             is FastbootStep.Fetch -> "fetch ${step.partition}${step.file?.let { " $it" } ?: ""}"
             is FastbootStep.Stage -> "stage ${step.file}"
-            is FastbootStep.Boot -> "boot ${step.file}"
+            is FastbootStep.Boot ->
+                "boot ${step.file ?: "(staged)"}${step.ramdisk?.let { " $it" } ?: ""}"
+            is FastbootStep.FlashRaw ->
+                "flash:raw ${step.partition} ${step.kernel}${step.ramdisk?.let { " $it" } ?: ""}"
+            is FastbootStep.FlashAll -> "flashall ${step.directory ?: "(ANDROID_PRODUCT_OUT)"}"
+            is FastbootStep.Update -> "update ${step.file ?: "update.zip"}"
+            is FastbootStep.Format ->
+                "format:${step.fsType ?: ""}${step.sizeOverride?.let { ":$it" } ?: ""} ${step.partition}"
             FastbootStep.Continue -> "continue"
             FastbootStep.Shutdown -> "shutdown"
         }
@@ -2862,6 +2878,566 @@ class DioxaminePluginBridge(
         }
     }
 
+    /** Builds a boot image from a kernel (or returns the kernel when it is already a boot image). */
+    private suspend fun buildBootImageBytes(
+        kernelPath: String,
+        ramdiskPath: String?,
+        secondPath: String?,
+        options: BootImageOptions,
+    ): ByteArray {
+        val kernelFile = resolveFlashFile(kernelPath)
+        val kernel = kernelFile.readBytes()
+        if (BootImagePacker.isBootImage(kernel)) {
+            if (!ramdiskPath.isNullOrBlank() || !options.ramdiskPath.isNullOrBlank()) {
+                throw FastbootExecException(
+                    FastbootExecCodes.BOOT_IMAGE_INVALID,
+                    "cannot boot a boot.img *and* ramdisk",
+                )
+            }
+            return if (options.cmdline.isNotEmpty()) {
+                BootImagePacker.patchCmdline(kernel, options.cmdline)
+            } else {
+                kernel
+            }
+        }
+        val effectiveRamdisk = ramdiskPath ?: options.ramdiskPath
+        val ramdisk = effectiveRamdisk?.let { resolveFlashFile(it).readBytes() } ?: ByteArray(0)
+        val second = secondPath?.let { resolveFlashFile(it).readBytes() } ?: ByteArray(0)
+        val dtb = options.dtbPath?.let { resolveFlashFile(it).readBytes() } ?: ByteArray(0)
+        if (dtb.isNotEmpty() && options.headerVersion != 2) {
+            throw FastbootExecException(
+                FastbootExecCodes.BOOT_IMAGE_INVALID,
+                "Argument dtb not supported for boot image header version ${options.headerVersion}",
+            )
+        }
+        return BootImagePacker.build(options, kernel, ramdisk, second, dtb)
+    }
+
+    private fun writeTempImage(
+        bytes: ByteArray,
+        prefix: String,
+    ): File {
+        val file = File(context.cacheDir, "plugin-fb-$prefix-${UUID.randomUUID()}.img")
+        file.writeBytes(bytes)
+        rememberTempFile(file)
+        return file
+    }
+
+    private fun deleteTempImage(file: File) {
+        runCatching { file.delete() }
+        synchronized(tempFilesCreated) { tempFilesCreated.remove(file) }
+    }
+
+    private suspend fun executeFlashRaw(
+        step: FastbootStep.FlashRaw,
+        client: FastbootClient,
+        opId: String,
+        stdout: StringBuilder,
+        stderr: StringBuilder,
+        chunkSize: Long?,
+    ): String {
+        val bytes = buildBootImageBytes(step.kernel, step.ramdisk, step.second, step.options)
+        if (step.disableVerity || step.disableVerification) {
+            stderr.appendLine(
+                "WARNING: --disable-verity/--disable-verification are ignored by flash:raw (AOSP flashes the image unchanged)",
+            )
+        }
+        val temp = writeTempImage(bytes, "flashraw")
+        try {
+            applyVerityPatch(
+                FastbootStep.Flash(
+                    partition = step.partition,
+                    file = temp.absolutePath,
+                    force = step.force,
+                ),
+                client,
+                temp,
+                opId,
+                chunkSize,
+                stdout,
+                stderr,
+            )
+        } finally {
+            deleteTempImage(temp)
+        }
+        return ""
+    }
+
+    private suspend fun executeBoot(
+        step: FastbootStep.Boot,
+        client: FastbootClient,
+        opId: String,
+    ): Pair<String, Long> {
+        val path = step.file
+        if (path == null) {
+            if (step.options != BootImageOptions()) {
+                throw FastbootExecException(
+                    FastbootExecCodes.INVALID_ARGUMENT,
+                    "Boot image options require a kernel file (boot KERNEL [RAMDISK [SECOND]])",
+                )
+            }
+            client.boot(onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+            return "OKAY boot (staged image)" to 0L
+        }
+        val kernelFile = resolveFlashFile(path)
+        val kernel = kernelFile.readBytes()
+        var lastInfo = ""
+        val info: (String) -> Unit = {
+            lastInfo = it
+            emitFastbootOutput(opId, "INFO $it\n")
+        }
+        if (BootImagePacker.isBootImage(kernel)) {
+            if (!step.ramdisk.isNullOrBlank() || !step.options.ramdiskPath.isNullOrBlank()) {
+                throw FastbootExecException(
+                    FastbootExecCodes.BOOT_IMAGE_INVALID,
+                    "cannot boot a boot.img *and* ramdisk",
+                )
+            }
+            if (step.options.cmdline.isEmpty()) {
+                client.boot(
+                    file = kernelFile,
+                    onInfo = info,
+                    onProgress = { progress ->
+                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
+                    },
+                )
+                return "OKAY boot ${kernelFile.absolutePath}" to kernelFile.length()
+            }
+            val patched = BootImagePacker.patchCmdline(kernel, step.options.cmdline)
+            val temp = writeTempImage(patched, "boot")
+            try {
+                client.boot(
+                    file = temp,
+                    onInfo = info,
+                    onProgress = { progress ->
+                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
+                    },
+                )
+            } finally {
+                deleteTempImage(temp)
+            }
+            return "OKAY boot ${kernelFile.absolutePath} (cmdline patched)" to patched.size.toLong()
+        }
+        val bytes = buildBootImageBytes(path, step.ramdisk, step.second, step.options)
+        val temp = writeTempImage(bytes, "boot")
+        try {
+            client.boot(
+                file = temp,
+                onInfo = info,
+                onProgress = { progress ->
+                    emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
+                },
+            )
+        } finally {
+            deleteTempImage(temp)
+        }
+        return "OKAY boot ${kernelFile.absolutePath} (repacked ${bytes.size} bytes)" to bytes.size.toLong()
+    }
+
+    private suspend fun isUserspaceFastboot(client: FastbootClient): Boolean =
+        try {
+            client.getIsUserspace() == true
+        } catch (_: FastbootException) {
+            false
+        }
+
+    /**
+     * AOSP `reboot_to_userspace_fastboot()`: reboot to fastbootd and wait for
+     * the device to come back. The Android UI reconnects when USB re-enumerates,
+     * so poll for a different, live client.
+     */
+    private suspend fun ensureUserspaceFastboot(
+        client: FastbootClient,
+        opId: String,
+    ): FastbootClient {
+        if (isUserspaceFastboot(client)) return client
+        emitFastbootOutput(opId, "INFO Rebooting to userspace fastboot (fastbootd)...\n")
+        val old = client
+        runCatching { old.reboot(FastbootClient.RebootTarget.FASTBOOT) }
+        val deadline = System.currentTimeMillis() + 120_000
+        while (System.currentTimeMillis() < deadline) {
+            delay(500)
+            val current = getActiveFastbootClient()
+            if (current != null && current !== old && !current.isClosed && isUserspaceFastboot(current)) {
+                emitFastbootOutput(opId, "INFO Device is now in userspace fastboot\n")
+                return current
+            }
+        }
+        throw FastbootExecException(
+            FastbootExecCodes.FASTBOOTD_REQUIRED,
+            "Failed to reboot into userspace fastboot (fastbootd). Run 'fastboot reboot fastboot' manually and retry.",
+        )
+    }
+
+    private suspend fun executeUpdatePackage(
+        step: FastbootStep,
+        client: FastbootClient,
+        opId: String,
+        stdout: StringBuilder,
+        stderr: StringBuilder,
+        chunkSize: Long?,
+    ): String {
+        val options =
+            when (step) {
+                is FastbootStep.Update -> step.options
+                is FastbootStep.FlashAll -> step.options
+                else -> throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Not an update package step")
+            }
+        val tempDir = File(context.cacheDir, "plugin-fb-update-${UUID.randomUUID()}")
+        tempDir.mkdirs()
+        var source: UpdateImageSource? = null
+        try {
+            source =
+                when (step) {
+                    is FastbootStep.Update -> {
+                        val raw =
+                            step.file
+                                ?: throw FastbootExecException(
+                                    FastbootExecCodes.INVALID_ARGUMENT,
+                                    "update requires an explicit zip path on Android (there is no working directory for update.zip)",
+                                )
+                        val zip =
+                            runCatching { PluginStorage.resolve(context, raw) }.getOrElse {
+                                throw FastbootExecException(
+                                    FastbootExecCodes.FILE_NOT_FOUND,
+                                    it.message ?: "Invalid update zip path: $raw",
+                                )
+                            }
+                        if (!storageAllowed(raw)) {
+                            throw FastbootExecException(FastbootExecCodes.PERMISSION_DENIED, "Permission denied: storage")
+                        }
+                        if (!zip.isFile || zip.length() <= 0L) {
+                            throw FastbootExecException(
+                                FastbootExecCodes.FILE_NOT_FOUND,
+                                "Cannot use an empty or missing update zip: ${zip.absolutePath}",
+                            )
+                        }
+                        try {
+                            ZipUpdateSource(ZipFile(zip))
+                        } catch (e: IOException) {
+                            throw FastbootExecException(
+                                FastbootExecCodes.ZIP_INVALID,
+                                "Failed to open update zip '${zip.absolutePath}': ${e.message}",
+                            )
+                        }
+                    }
+                    is FastbootStep.FlashAll -> {
+                        val raw =
+                            step.directory
+                                ?: throw FastbootExecException(
+                                    FastbootExecCodes.INVALID_ARGUMENT,
+                                    "flashall requires a directory of images; ANDROID_PRODUCT_OUT is not available on Android",
+                                )
+                        val dir =
+                            runCatching { PluginStorage.resolve(context, raw) }.getOrElse {
+                                throw FastbootExecException(
+                                    FastbootExecCodes.FILE_NOT_FOUND,
+                                    it.message ?: "Invalid flashall directory: $raw",
+                                )
+                            }
+                        if (!storageAllowed(raw)) {
+                            throw FastbootExecException(FastbootExecCodes.PERMISSION_DENIED, "Permission denied: storage")
+                        }
+                        if (!dir.isDirectory) {
+                            throw FastbootExecException(
+                                FastbootExecCodes.INVALID_ARGUMENT,
+                                "flashall source is not a directory: ${dir.absolutePath}",
+                            )
+                        }
+                        DirectoryUpdateSource(dir)
+                    }
+                    else -> throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Not an update package step")
+                }
+
+            var currentClient = client
+            val device =
+                object : UpdateDevice {
+                    override suspend fun getVar(name: String): String? =
+                        try {
+                            currentClient.getVar(name)
+                        } catch (_: FastbootException.DeviceFail) {
+                            null
+                        }
+                }
+            val onInfo: (String) -> Unit = { message ->
+                stdout.appendLine(message)
+                emitFastbootOutput(opId, "$message\n")
+            }
+            val src = source ?: throw FastbootExecException(FastbootExecCodes.ZIP_INVALID, "No update source")
+            val plan = FastbootUpdatePlanner.plan(src, options, device, onInfo)
+            plan.warnings.forEach { warning ->
+                stderr.appendLine("WARNING: $warning")
+                emitFastbootOutput(opId, "WARNING: $warning\n")
+            }
+            if (plan.setActiveSlot != null) {
+                currentClient.setActive(plan.setActiveSlot, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+                stdout.appendLine("OKAY set_active ${plan.setActiveSlot}")
+            }
+            var slotCache = FastbootSlotResolver.SlotCache()
+            var userspace = isUserspaceFastboot(currentClient)
+            for (task in plan.tasks) {
+                when (task) {
+                    UpdateTask.CancelSnapshot -> {
+                        currentClient.snapshotUpdate(
+                            FastbootClient.SnapshotCommand.Cancel,
+                            onInfo = { emitFastbootOutput(opId, "INFO $it\n") },
+                        )
+                        stdout.appendLine("OKAY snapshot-update cancel")
+                    }
+                    is UpdateTask.UpdateSuper -> {
+                        val file =
+                            src.materialize(task.imageName, tempDir)
+                                ?: throw FastbootExecException(
+                                    FastbootExecCodes.ZIP_INVALID,
+                                    "could not extract '${task.imageName}' from ${src.description}",
+                                )
+                        if (!userspace) {
+                            currentClient = ensureUserspaceFastboot(currentClient, opId)
+                            userspace = true
+                            slotCache = FastbootSlotResolver.SlotCache()
+                        }
+                        currentClient.stage(file = file)
+                        currentClient.updateSuper(
+                            task.superName,
+                            wipe = task.wipe,
+                            onInfo = { emitFastbootOutput(opId, "INFO $it\n") },
+                        )
+                        stdout.appendLine("OKAY update-super ${task.superName}${if (task.wipe) ":wipe" else ""}")
+                    }
+                    is UpdateTask.Resize -> {
+                        val targets =
+                            FastbootSlotResolver.partitionsFor(currentClient, task.partition, task.slot, slotCache)
+                        for (target in targets) {
+                            val logical =
+                                try {
+                                    currentClient.getVar("is-logical:$target").trim().equals("yes", ignoreCase = true)
+                                } catch (_: FastbootException.DeviceFail) {
+                                    false
+                                }
+                            if (logical) {
+                                currentClient.resizeLogicalPartition(target, 0)
+                                stdout.appendLine("OKAY resize-logical-partition $target 0")
+                            }
+                        }
+                    }
+                    is UpdateTask.Flash -> {
+                        val file =
+                            src.materialize(task.imageName, tempDir)
+                                ?: throw FastbootExecException(
+                                    FastbootExecCodes.FILE_NOT_FOUND,
+                                    "could not load '${task.imageName}' from ${src.description}",
+                                )
+                        val targets =
+                            FastbootSlotResolver.partitionsFor(currentClient, task.partition, task.slot, slotCache)
+                        for (target in targets) {
+                            if (task.dynamic && !userspace && !options.force) {
+                                throw FastbootExecException(
+                                    FastbootExecCodes.FASTBOOTD_REQUIRED,
+                                    "The partition '$target' is dynamic and should be flashed via fastbootd. " +
+                                        "Run 'fastboot reboot fastboot' and retry, or use --force.",
+                                )
+                            }
+                            applyVerityPatch(
+                                FastbootStep.Flash(
+                                    partition = target,
+                                    file = file.absolutePath,
+                                    disableVerity = options.disableVerity,
+                                    disableVerification = options.disableVerification,
+                                    force = options.force,
+                                ),
+                                currentClient,
+                                file,
+                                opId,
+                                chunkSize,
+                                stdout,
+                                stderr,
+                            )
+                        }
+                    }
+                }
+            }
+            return "OKAY ${if (step is FastbootStep.Update) "update" else "flashall"} (${plan.tasks.size} tasks)"
+        } finally {
+            runCatching { source?.close() }
+            runCatching { tempDir.deleteRecursively() }
+        }
+    }
+
+    private suspend fun getFlashBlockSize(
+        client: FastbootClient,
+        name: String,
+    ): Int {
+        val raw =
+            try {
+                client.getVar(name).trim()
+            } catch (_: FastbootException.DeviceFail) {
+                return 0
+            }
+        if (raw.isEmpty()) return 0
+        val value = raw.removePrefix("0x").removePrefix("0X").toLongOrNull(16) ?: return 0
+        if (value <= 0 || value > Int.MAX_VALUE || (value and (value - 1)) != 0L) return 0
+        return value.toInt()
+    }
+
+    /**
+     * Generates an ext4/f2fs image with the host generators AOSP fastboot uses
+     * (`mke2fs` / `make_f2fs`). The binaries are not bundled with the app; when
+     * they are missing we fail with FORMAT_UNSUPPORTED rather than pretending
+     * the partition was formatted.
+     */
+    private fun generateFilesystemImage(
+        fsType: String,
+        size: Long,
+        eraseBlockSize: Int,
+        logicalBlockSize: Int,
+        output: File,
+        onInfo: (String) -> Unit,
+    ) {
+        val executable =
+            System.getenv("PATH")
+                .orEmpty()
+                .split(File.pathSeparator)
+                .map { File(it, if (fsType == "ext4") "mke2fs" else "make_f2fs") }
+                .firstOrNull { it.isFile && it.canExecute() }
+                ?: throw FastbootExecException(
+                    FastbootExecCodes.FORMAT_UNSUPPORTED,
+                    "Formatting is not supported for file system type '$fsType': no ${
+                        if (fsType == "ext4") "mke2fs" else "make_f2fs"
+                    } generator is bundled. Use 'fastboot erase' instead.",
+                )
+        val command = mutableListOf<String>()
+        command += executable.absolutePath
+        if (fsType == "ext4") {
+            val blockSize = 4096
+            var extAttr = "android_sparse"
+            if (eraseBlockSize != 0 && logicalBlockSize != 0) {
+                var raidStride = logicalBlockSize / blockSize
+                if (logicalBlockSize < 8192) raidStride = 8192 / blockSize
+                var raidStripeWidth = eraseBlockSize / blockSize
+                if (raidStripeWidth < raidStride) raidStripeWidth = raidStride
+                extAttr += ",stride=$raidStride,stripe-width=$raidStripeWidth"
+            }
+            command += listOf("-t", "ext4", "-b", blockSize.toString(), "-E", extAttr, "-O", "uninit_bg")
+            command += output.absolutePath
+            command += (size / blockSize).toString()
+        } else {
+            command += listOf("-S", size.toString(), "-g", "android", output.absolutePath)
+        }
+        onInfo("Generating $fsType filesystem image (${size} bytes) with ${executable.absolutePath}")
+        val builder = ProcessBuilder(command).redirectErrorStream(true)
+        val config = File(executable.parentFile, "mke2fs.conf")
+        if (fsType == "ext4" && config.isFile) {
+            builder.environment()["MKE2FS_CONFIG"] = config.absolutePath
+        }
+        val process =
+            try {
+                builder.start()
+            } catch (e: IOException) {
+                throw FastbootExecException(
+                    FastbootExecCodes.FORMAT_UNSUPPORTED,
+                    "Failed to start ${executable.absolutePath}: ${e.message}",
+                )
+            }
+        val outputText = process.inputStream.bufferedReader().use { it.readText() }
+        val code = process.waitFor()
+        if (code != 0) {
+            throw FastbootExecException(
+                FastbootExecCodes.FORMAT_UNSUPPORTED,
+                "Cannot generate $fsType image: ${outputText.trim().ifEmpty { "exit code $code" }}",
+            )
+        }
+        if (!output.isFile || output.length() <= 0) {
+            throw FastbootExecException(
+                FastbootExecCodes.FORMAT_UNSUPPORTED,
+                "Cannot generate $fsType image: generator produced no output",
+            )
+        }
+    }
+
+    private suspend fun executeFormat(
+        step: FastbootStep.Format,
+        client: FastbootClient,
+        opId: String,
+        stdout: StringBuilder,
+        stderr: StringBuilder,
+        chunkSize: Long?,
+    ): String {
+        val partition = step.partition
+        val partitionType =
+            try {
+                client.getVar("partition-type:$partition").trim().takeIf { it.isNotEmpty() }
+            } catch (_: FastbootException.DeviceFail) {
+                null
+            } ?: throw FastbootExecException(
+                FastbootExecCodes.FORMAT_UNSUPPORTED,
+                "Can't determine partition type for '$partition'.",
+            )
+        var type = partitionType
+        if (!step.fsType.isNullOrEmpty()) {
+            if (!partitionType.equals(step.fsType, ignoreCase = true)) {
+                stderr.appendLine(
+                    "Warning: $partition type is $partitionType, but ${step.fsType} was requested for formatting.",
+                )
+            }
+            type = step.fsType
+        }
+        if (!type.equals("ext4", ignoreCase = true) && !type.equals("f2fs", ignoreCase = true)) {
+            throw FastbootExecException(
+                FastbootExecCodes.FORMAT_UNSUPPORTED,
+                "Formatting is not supported for file system with type '$type'.",
+            )
+        }
+        val partitionSize =
+            try {
+                client.getVar("partition-size:$partition").trim().takeIf { it.isNotEmpty() }
+            } catch (_: FastbootException.DeviceFail) {
+                null
+            } ?: throw FastbootExecException(
+                FastbootExecCodes.FORMAT_UNSUPPORTED,
+                "Unable to get partition size for '$partition'.",
+            )
+        var sizeText = partitionSize
+        if (!step.sizeOverride.isNullOrEmpty()) {
+            if (partitionSize != step.sizeOverride) {
+                stderr.appendLine(
+                    "Warning: $partition size is $partitionSize, but ${step.sizeOverride} was requested for formatting.",
+                )
+            }
+            sizeText = step.sizeOverride
+        }
+        val size =
+            sizeText.removePrefix("0x").removePrefix("0X").toLongOrNull(16)
+                ?: throw FastbootExecException(
+                    FastbootExecCodes.FORMAT_UNSUPPORTED,
+                    "Couldn't parse partition size '$sizeText'.",
+                )
+        val eraseBlockSize = getFlashBlockSize(client, "erase-block-size")
+        val logicalBlockSize = getFlashBlockSize(client, "logical-block-size")
+        val temp = File(context.cacheDir, "plugin-fb-format-${UUID.randomUUID()}.img")
+        try {
+            generateFilesystemImage(type.lowercase(), size, eraseBlockSize, logicalBlockSize, temp) { info ->
+                stderr.appendLine("INFO: $info")
+                emitFastbootOutput(opId, "INFO $info\n")
+            }
+            rememberTempFile(temp)
+            applyVerityPatch(
+                FastbootStep.Flash(
+                    partition = partition,
+                    file = temp.absolutePath,
+                ),
+                client,
+                temp,
+                opId,
+                chunkSize,
+                stdout,
+                stderr,
+            )
+        } finally {
+            deleteTempImage(temp)
+        }
+        return ""
+    }
+
     private suspend fun executeStep(
         step: FastbootStep,
         opId: String,
@@ -2877,13 +3453,25 @@ class DioxaminePluginBridge(
 
         return when (step) {
             is FastbootStep.Flash -> {
-                val file = resolveFlashFile(step.file)
-                applyVerityPatch(step, client, file, opId, chunkSize, stdout, stderr)
-                ""
+                val path = step.file
+                if (path == null) {
+                    // AOSP: `flash PARTITION` with no filename flashes the image that
+                    // was already downloaded to the device (for example by `stage`).
+                    if (step.disableVerity || step.disableVerification) {
+                        stderr.appendLine(
+                            "WARNING: --disable-verity/--disable-verification ignored when flashing a staged image",
+                        )
+                    }
+                    client.flashStaged(step.partition, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+                    "OKAY flash ${step.partition} (staged)"
+                } else {
+                    val file = resolveFlashFile(path)
+                    applyVerityPatch(step, client, file, opId, chunkSize, stdout, stderr)
+                    ""
+                }
             }
             is FastbootStep.Erase -> {
                 client.erase(step.partition, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
-                if (step.format) stderr.appendLine("WARNING: format degraded to erase ${step.partition}")
                 "OKAY erase ${step.partition}"
             }
             is FastbootStep.Reboot -> {
@@ -3022,21 +3610,12 @@ class DioxaminePluginBridge(
                 )
                 "OKAY stage ${file.absolutePath}"
             }
-            is FastbootStep.Boot -> {
-                val file = resolveFlashFile(step.file)
-                var lastInfo = ""
-                client.boot(
-                    file = file,
-                    onInfo = { info ->
-                        lastInfo = info
-                        emitFastbootOutput(opId, "INFO $info\n")
-                    },
-                    onProgress = { progress ->
-                        emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
-                    },
-                )
-                "OKAY boot ${file.absolutePath}"
-            }
+            is FastbootStep.Boot -> executeBoot(step, client, opId).first
+            is FastbootStep.FlashRaw ->
+                executeFlashRaw(step, client, opId, stdout, stderr, chunkSize)
+            is FastbootStep.Update -> executeUpdatePackage(step, client, opId, stdout, stderr, chunkSize)
+            is FastbootStep.FlashAll -> executeUpdatePackage(step, client, opId, stdout, stderr, chunkSize)
+            is FastbootStep.Format -> executeFormat(step, client, opId, stdout, stderr, chunkSize)
             FastbootStep.Continue -> {
                 client.continueBoot(onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
                 "OKAY continue"
@@ -3312,7 +3891,10 @@ class DioxaminePluginBridge(
                             buildJsonObject {
                                 put("exec", true)
                                 put("flashOptions", true)
-                                put("bootOptions", false)
+                                put("bootOptions", true)
+                                put("flashRaw", true)
+                                put("updatePackages", true)
+                                put("format", true)
                                 put("listDevices", deviceControls.hasFastbootControls)
                                 put("selectDevice", deviceControls.hasFastbootControls)
                                 put("connectTcp", deviceControls.hasFastbootControls)
@@ -4952,13 +5534,24 @@ class DioxaminePluginBridge(
                         "Unsupported bootFile option(s): ${unknownBootKeys.joinToString(", ")}",
                     )
                 }
-                val unsupported = listOf("base", "cmdline", "dtb", "ramdisk")
-                    .filter { options.has(it) && !options.isNull(it) && options.optString(it).isNotBlank() }
-                if (unsupported.isNotEmpty()) {
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported bootFile option(s): ${unsupported.joinToString(", ")}; boot image repacking is not supported",
-                    )
+                var bootOptions = BootImageOptions()
+                if (options.has("base") && options.optString("base").isNotBlank()) {
+                    val raw = options.optString("base").trim().removePrefix("0x").removePrefix("0X")
+                    val value = raw.toLongOrNull(16)
+                        ?: throw FastbootExecException(
+                            FastbootExecCodes.INVALID_ARGUMENT,
+                            "Invalid bootFile base value '${options.optString("base")}'",
+                        )
+                    bootOptions = bootOptions.copy(base = value)
+                }
+                if (options.has("cmdline") && options.optString("cmdline").isNotBlank()) {
+                    bootOptions = bootOptions.copy(cmdline = options.optString("cmdline"))
+                }
+                if (options.has("dtb") && options.optString("dtb").isNotBlank()) {
+                    bootOptions = bootOptions.copy(dtbPath = options.optString("dtb"))
+                }
+                if (options.has("ramdisk") && options.optString("ramdisk").isNotBlank()) {
+                    bootOptions = bootOptions.copy(ramdiskPath = options.optString("ramdisk"))
                 }
                 val serial = options.optString("serial", "").trim()
                 if (serial.isNotEmpty()) {
@@ -4983,25 +5576,16 @@ class DioxaminePluginBridge(
                         "No active fastboot device",
                     )
                 val file = resolveFlashFile(path)
-                var lastInfo = ""
-                fastbootOperationMutex.withLock {
-                    fastbootCancelRequested = false
-                    client.boot(
-                        file = file,
-                        onInfo = { info ->
-                            lastInfo = info
-                            emitFastbootOutput(opId, "INFO $info\n")
-                        },
-                        onProgress = { progress ->
-                            emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
-                        },
-                    )
-                }
+                val bytesTransferred =
+                    fastbootOperationMutex.withLock {
+                        fastbootCancelRequested = false
+                        executeBoot(FastbootStep.Boot(file.absolutePath, options = bootOptions), client, opId).second
+                    }
                 resolve(
                     callbackId,
                     buildJsonObject {
                         put("success", true)
-                        put("bytesTransferred", file.length())
+                        put("bytesTransferred", bytesTransferred)
                     },
                 )
             } catch (e: FastbootExecException) {

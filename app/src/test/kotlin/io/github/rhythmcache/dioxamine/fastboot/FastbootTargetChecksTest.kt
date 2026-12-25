@@ -81,6 +81,37 @@ class FastbootTargetChecksTest {
         }
 
     @Test
+    fun `force bypasses the fastbootd gate for logical partitions`() =
+        runBlocking {
+            val client =
+                client(
+                    mapOf(
+                        "partition-size:system" to "0x1000",
+                        "partition-type:system" to "raw",
+                        "is-logical:system" to "yes",
+                        "is-userspace" to "no",
+                    ),
+                )
+            FastbootTargetChecks.validateFlash(client, "system", 0x10, force = true)
+        }
+
+    @Test
+    fun `logical partition in fastbootd skips the size check`() =
+        runBlocking {
+            val client =
+                client(
+                    mapOf(
+                        "partition-size:system" to "0x10",
+                        "partition-type:system" to "raw",
+                        "is-logical:system" to "yes",
+                        "is-userspace" to "yes",
+                    ),
+                )
+            // fastbootd resizes logical partitions, so a larger image is allowed.
+            FastbootTargetChecks.validateFlash(client, "system", 0x1000, force = false)
+        }
+
+    @Test
     fun `missing partition is rejected`() =
         runBlocking {
             val client = client(emptyMap())

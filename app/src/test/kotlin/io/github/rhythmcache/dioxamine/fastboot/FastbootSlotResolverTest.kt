@@ -62,4 +62,14 @@ class FastbootSlotResolverTest {
             val client = client(emptyMap())
             assertEquals(listOf("boot"), FastbootSlotResolver.partitionsFor(client, "boot", "a"))
         }
+
+    @Test
+    fun `fetch step follows the slot override`() =
+        runBlocking {
+            val client = client(mapOf("has-slot:boot" to "yes", "current-slot" to "a", "slot-count" to "2"))
+            val expanded = FastbootSlotResolver.expandStep(client, FastbootStep.Fetch("boot", "/tmp/b.img"), "other")
+            val step = expanded.single() as FastbootStep.Fetch
+            assertEquals("boot_b", step.partition)
+            assertEquals("/tmp/b.img", step.file)
+        }
 }
