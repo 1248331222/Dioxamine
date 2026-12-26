@@ -124,3 +124,48 @@ AOSP `WipeTask::Run()` 在 `Erase` 之后还有一步 `fb_perform_format(..., sk
 4. 补齐 AOSP `sparse.cpp`/`sparse_read.cpp` 与 `SparsePlanner` 的 resparse 边界对照。
 5. 补齐 USB/TCP transport、写入重试、错误码映射与 `fetch` 分块对照。
 6. 对需要设备侧结论的项（如 OEM 是否接受 `boot_ab`）做独立设备实测，并标明“设备行为，不是 AOSP 规范”。
+
+---
+
+## 5. 二期阶段 0：基准扩展与 Probe 框架
+
+### 5.1 扩展的 AOSP 文件清单
+
+在原有 `fastboot.cpp` 等文件之外，已把 AOSP 官方测试和辅助实现纳入固定基准：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `fastboot/fastboot_test.cpp` | `c5f0dd423f5fb6381f782b5c034499ec67a3b93eced1ddc3e9767b812f2834af` |
+| `fastboot/fastboot_driver_test.cpp` | `887b507a729837b0968a9c6a3adbded20605a00433da7ba0bdf11ba2ce2b2d13` |
+| `fastboot/task_test.cpp` | `fdac8c98eea3b655168f5e92b70594c061b7f96b818ce68618629483f26a92a2` |
+| `fastboot/super_flash_helper.cpp` | `cf7db7deb7a0546992430e4bb4e5672abfb212e4cfce54ceb550ecacad964ded` |
+| `fastboot/super_flash_helper_test.cpp` | `70e5bce2a355e2ccef22089ec9ce1d2f28125aca8b046bdd99b5121dda099911` |
+
+基准 commit 仍为 `a3b721a32242006b59cb12bd62c9133632af3a2d`。
+
+### 5.2 Probe 测试框架
+
+新增测试文件：
+
+`/data/user/0/cc.codroid/files/home/workspace/新项目/app/src/test/kotlin/io/github/rhythmcache/dioxamine/fastboot/FastbootAospProbeTest.kt`
+
+使用可记录/脚本化的 `RecordingTransport` 模拟 bootloader，记录实际发出的 wire 命令。当前已覆盖：
+
+- `partition_ab`：不查询 `has-slot:boot`，不展开后缀；
+- `--slot=all` 且 `has-slot` 查询 FAIL：抛错；
+- `slot-count=3`：`all` 展开为 a/b/c，显式 `c` 校验通过；
+- `DioxOps.flashFile(boot_ab)`：`partition-type` 查询失败时仍发送 `download:` + `flash:boot_ab`，不提前拒绝；
+- `-w`：生成三个 AOSP wipe 步骤，携带 `--force`；
+- `--fs-options`：解析为位掩码并传入 Format 步骤，非法值报 `INVALID_ARGUMENT`；
+- `flash` 无文件名 / `boot` 无 kernel：按 AOSP 报错；
+- `android-info.txt` 语法错误：输出 warning。
+
+执行结果：`FastbootAospProbeTest` 全部通过。
+
+### 5.3 后续已实施/已决策
+
+- `fastboot-info.txt`：`FlashAllTool` 语义的 `version`、`if-wipe`、`flash [--apply-vbmeta] [--slot-other]`、`update-super`、`erase`、`reboot` 已接入 `FastbootUpdatePlanner`；`--disable-fastboot-info` 回退 images 表。
+- `update.zip` / `ANDROID_PRODUCT_OUT`：已按 AOSP 查找规则实现（应用 cwd `update.zip` / 环境变量）；无环境时按 AOSP 报错，不创建 `/sdcard` 隐式回退。
+- `-l` / `devices`：在 `fastboot.exec` 映射到 `deviceControls.listFastbootDevices()`；`-h`/`help` 返回帮助，`-v` 接受为 verbose 兼容。
+- USB clear-halt：用户确认选 B，保留为 Android 公共 USB API 下的平台替代，不作为 AOSP 原生语义。
+- 仍未关闭：optimized super 实现、`--set-active` 与任务顺序逐项对齐、response 超时/分包边界 probe、sparse/resparse 向量、boot header 边界 probe。

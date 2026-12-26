@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: 6522368954adc16ca0a934bb42874f091f373c842381a4bab448d5c17cb6de91 -->
+<!-- source-sha256: 8faa1edc7b69e9f8020da2f9eaac5859020e1576f8c2963324c1069611fc417e -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0039">Dioxamine 增强版插件开发文档（v0.0.39 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.39</strong></p>
+<h1 id="dioxamine-v0040">Dioxamine 增强版插件开发文档（v0.0.40 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.40</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.39</code></td>
+<td><code>0.0.40</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10039</code></td>
+<td><code>10040</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -106,7 +106,7 @@ verity 处理；v0.0.17 新增 payload/super，v0.0.18 新增 <code>zipPack</cod
 v0.0.19–0.21 增加 payload/zip 并行；v0.0.22–0.31 涉及插件后台/返回键、界面主题与
 <code>dioxamine.ui</code>、九头蛇工坊仓库；v0.0.32–0.36 将 Fastboot 协议对齐 AOSP；
 v0.0.37 补齐 <code>flashall</code>/<code>update</code>、boot 重打包、<code>format</code> 与 USB 读重试；
-v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot：移除宿主刷写预检、<code>-w</code> 按 <code>WipeTask</code> 擦除后尝试格式化、支持多槽位与 <code>--fs-options</code>、要求 <code>flash</code>/<code>boot</code> 参数与 AOSP 一致。
+v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot（移除宿主刷写预检、<code>-w</code> 对齐 WipeTask、多槽位/<code>--fs-options</code>、命令参数要求）；v0.0.40 增加 <code>fastboot-info.txt</code> 任务解析、<code>devices</code>/<code>-l</code>/<code>-h</code>/<code>-v</code> CLI、<code>update.zip</code>/<code>ANDROID_PRODUCT_OUT</code> AOSP 默认查找，并补充 AOSP probe 测试。
 v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 <code>flashFile</code>/<code>bootFile</code>、设备连接管理、
 取消/暂存/读取、能力清单、结构化错误全部保留。历史细节见 GitHub Releases。</p>
 <blockquote>
@@ -150,7 +150,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.39</th>
+<th>增强版 v0.0.40</th>
 </tr>
 </thead>
 <tbody>
@@ -162,12 +162,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.39</td>
+<td>0.0.40</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10039</td>
+<td>10040</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -1123,7 +1123,7 @@ console.log(result.path, result.bytes, result.sha256);
 </tr>
 <tr>
 <td><code>--disable-fastboot-info</code> / <code>--disable-super-optimization</code></td>
-<td>接受；不解析 <code>fastboot-info.txt</code>，始终走普通刷写路径</td>
+<td><code>flashall</code>/<code>update</code> 默认优先解析 <code>fastboot-info.txt</code>，<code>--disable-fastboot-info</code> 回退 images 表；<code>--disable-super-optimization</code> 接受，当前仍走普通刷写路径（optimized super 未实现）</td>
 </tr>
 <tr>
 <td><code>--fs-options &lt;opts&gt;</code></td>
@@ -1171,11 +1171,12 @@ console.log(result.path, result.bytes, result.sha256);
 <code>snapshot-update &lt;cancel|merge&gt;</code>、<code>fetch &lt;partition&gt; &lt;destPath&gt;</code>、
 <code>stage &lt;file&gt;</code>、<code>boot &lt;kernel&gt; [ramdisk [second]]</code>（AOSP 语义：kernel 必填）、
 <code>flash:raw &lt;partition&gt; &lt;kernel&gt; [ramdisk [second]]</code>、
-<code>flashall [directory]</code>、<code>update &lt;zip&gt;</code>、<code>continue</code>、<code>shutdown</code>。</p>
+<code>flashall [directory]</code>（省略时读 <code>ANDROID_PRODUCT_OUT</code>）、<code>update [zip]</code>（省略时使用当前目录 <code>update.zip</code>）、<code>continue</code>、<code>shutdown</code>。</p>
 <h4 id="unsupported_arg">明确不支持（报 <code>UNSUPPORTED_ARG</code>，错误带名称）</h4>
 <ul>
 <li><code>devices</code>（用 <code>fastboot.listDevices()</code>）</li>
-<li>PC 专属：<code>-p</code>、<code>-i</code>、<code>-n</code>、<code>-u</code>、<code>-l</code>、<code>--unbuffered</code>、<code>--wipe-and-use-fbe</code></li>
+<li>PC 专属：<code>-p</code>、<code>-i</code>、<code>-n</code>、<code>-u</code>、<code>--unbuffered</code>、<code>--wipe-and-use-fbe</code></li>
+<li><code>-l devices</code> / <code>devices</code> 已映射到宿主设备列表；<code>-h</code> / <code>help</code> 返回帮助，<code>-v</code> 接受为 verbose 兼容</li>
 <li>任何未知 option/command</li>
 </ul>
 <h4 id="preflightaosp">刷写前检查（preflight，AOSP 对齐）</h4>
@@ -1282,7 +1283,7 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10039, "appVersionName": "0.0.39",
+  "appVersionCode": 10040, "appVersionName": "0.0.40",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,

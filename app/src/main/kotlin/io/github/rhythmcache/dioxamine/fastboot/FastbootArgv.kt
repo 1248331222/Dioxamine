@@ -49,6 +49,8 @@ enum class FastbootStepCommand(val command: String) {
     FLASH_ALL("flashall"),
     UPDATE("update"),
     FORMAT("format"),
+    DEVICES("devices"),
+    HELP("help"),
     CONTINUE("continue"),
     SHUTDOWN("shutdown"),
 }
@@ -195,6 +197,14 @@ sealed class FastbootStep {
         override val command = FastbootStepCommand.FORMAT
     }
 
+    object Help : FastbootStep() {
+        override val command = FastbootStepCommand.HELP
+    }
+
+    data class Devices(val longListing: Boolean = false) : FastbootStep() {
+        override val command = FastbootStepCommand.DEVICES
+    }
+
     object Continue : FastbootStep() {
         override val command = FastbootStepCommand.CONTINUE
     }
@@ -221,6 +231,8 @@ data class FastbootFlags(
     val disableFastbootInfo: Boolean = false,
     val disableSuperOptimization: Boolean = false,
     val fsOptions: Int = 0,
+    val longListing: Boolean = false,
+    val helpRequested: Boolean = false,
     val bootOptions: BootImageOptions = BootImageOptions(),
     val warnings: List<String> = emptyList(),
 )
@@ -302,7 +314,7 @@ object FastbootArgvParser {
         )
 
     private val PC_ONLY_FLAGS =
-        setOf("-p", "-i", "-n", "-u", "-l", "--unbuffered", "--wipe-and-use-fbe")
+        setOf("-p", "-i", "-n", "-u", "--unbuffered", "--wipe-and-use-fbe")
 
     fun tokenize(input: String): List<String> {
         val tokens = mutableListOf<String>()
@@ -393,6 +405,8 @@ object FastbootArgvParser {
         var disableFastbootInfo = false
         var disableSuperOptimization = false
         var fsOptions = 0
+        var longListing = false
+        var helpRequested = false
         var bootOptions = BootImageOptions()
         val warnings = mutableListOf<String>()
         var i = 0
@@ -441,6 +455,13 @@ object FastbootArgvParser {
                         )
                     }
                     when (name) {
+                        "--verbose" -> {
+                            requireNoValue(name, inline)
+                        }
+                        "--help" -> {
+                            requireNoValue(name, inline)
+                            helpRequested = true
+                        }
                         "--slot" -> {
                             val value = valueFor(name, inline).lowercase()
                             if (value != "all" && value != "other" &&
@@ -566,6 +587,11 @@ object FastbootArgvParser {
                 }
                 token == "-w" -> wipe = true
                 token == "-a" -> setActive = true
+                token == "-l" -> longListing = true
+                token == "-v" -> {
+                    // AOSP verbose mode; accepted, protocol output is already emitted via onOutput.
+                }
+                token == "-h" -> helpRequested = true
                 else -> {
                     if (PC_ONLY_FLAGS.contains(token)) {
                         throw FastbootExecException(
@@ -597,6 +623,8 @@ object FastbootArgvParser {
             disableFastbootInfo = disableFastbootInfo,
             disableSuperOptimization = disableSuperOptimization,
             fsOptions = fsOptions,
+            longListing = longListing,
+            helpRequested = helpRequested,
             bootOptions = bootOptions,
             warnings = warnings,
         ) to i
@@ -610,6 +638,9 @@ object FastbootArgvParser {
         val (flags, startIndex) = parseLeadingFlags(argv)
         val steps = mutableListOf<FastbootStep>()
         val warnings = flags.warnings.toMutableList()
+        if (flags.helpRequested) {
+            return FastbootPlan(steps = listOf(FastbootStep.Help))
+        }
         var i = startIndex
 
         fun nextArg(command: String): String {
@@ -828,21 +859,14 @@ object FastbootArgvParser {
                     if (command == "flashall") {
                         steps += FastbootStep.FlashAll(optionalArg(), options)
                     } else {
-                        val file = optionalArg()
-                        if (file == null) {
-                            warnings += "update without a filename defaults to update.zip; an explicit path is required by the plugin bridge"
-                        }
-                        steps += FastbootStep.Update(file, options)
+                        steps += FastbootStep.Update(optionalArg(), options)
                     }
                     if (!flags.skipReboot) {
                         steps += FastbootStep.Reboot("system")
                     }
                 }
-                command == "devices" ->
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported command 'devices': use dioxamine.fastboot.listDevices()",
-                    )
+                command == "devices" -> steps += FastbootStep.Devices(flags.longListing)
+                command == "help" -> steps += FastbootStep.Help
                 else ->
                     throw FastbootExecException(
                         FastbootExecCodes.UNSUPPORTED_ARG,

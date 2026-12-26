@@ -2439,6 +2439,8 @@ class DioxaminePluginBridge(
             is FastbootStep.Format ->
                 if (step.wipe) "wipe ${step.partition}"
                 else "format:${step.fsType ?: ""}${step.sizeOverride?.let { ":$it" } ?: ""} ${step.partition}"
+            FastbootStep.Help -> "help"
+            is FastbootStep.Devices -> if (step.longListing) "devices -l" else "devices"
             FastbootStep.Continue -> "continue"
             FastbootStep.Shutdown -> "shutdown"
         }
@@ -2809,20 +2811,29 @@ class DioxaminePluginBridge(
             source =
                 when (step) {
                     is FastbootStep.Update -> {
-                        val raw =
-                            step.file
-                                ?: throw FastbootExecException(
-                                    FastbootExecCodes.INVALID_ARGUMENT,
-                                    "update requires an explicit zip path on Android (there is no working directory for update.zip)",
-                                )
+                        // AOSP: `update` without a filename opens "update.zip" in the current directory.
+                        val raw = step.file ?: "update.zip"
+                        val zipPath =
+                            if (step.file == null) {
+                                val candidate = File(raw).absoluteFile
+                                if (!candidate.isFile) {
+                                    throw FastbootExecException(
+                                        FastbootExecCodes.ZIP_INVALID,
+                                        "failed to open zip file 'update.zip'",
+                                    )
+                                }
+                                candidate.absolutePath
+                            } else {
+                                raw
+                            }
                         val zip =
-                            runCatching { PluginStorage.resolve(context, raw) }.getOrElse {
+                            runCatching { PluginStorage.resolve(context, zipPath) }.getOrElse {
                                 throw FastbootExecException(
                                     FastbootExecCodes.FILE_NOT_FOUND,
                                     it.message ?: "Invalid update zip path: $raw",
                                 )
                             }
-                        if (!storageAllowed(raw)) {
+                        if (!storageAllowed(zipPath)) {
                             throw FastbootExecException(FastbootExecCodes.PERMISSION_DENIED, "Permission denied: storage")
                         }
                         if (!zip.isFile || zip.length() <= 0L) {
@@ -2841,11 +2852,13 @@ class DioxaminePluginBridge(
                         }
                     }
                     is FastbootStep.FlashAll -> {
+                        // AOSP: `flashall` uses ANDROID_PRODUCT_OUT when no directory is given.
                         val raw =
                             step.directory
+                                ?: System.getenv("ANDROID_PRODUCT_OUT")?.takeIf { it.isNotBlank() }
                                 ?: throw FastbootExecException(
                                     FastbootExecCodes.INVALID_ARGUMENT,
-                                    "flashall requires a directory of images; ANDROID_PRODUCT_OUT is not available on Android",
+                                    "ANDROID_PRODUCT_OUT not set",
                                 )
                         val dir =
                             runCatching { PluginStorage.resolve(context, raw) }.getOrElse {
@@ -2901,6 +2914,32 @@ class DioxaminePluginBridge(
                             onInfo = { emitFastbootOutput(opId, "INFO $it\n") },
                         )
                         stdout.appendLine("OKAY snapshot-update cancel")
+                    }
+                    is UpdateTask.Erase -> {
+                        currentClient.erase(
+                            task.partition,
+                            onInfo = { emitFastbootOutput(opId, "INFO $it\n") },
+                        )
+                        stdout.appendLine("OKAY erase ${task.partition}")
+                    }
+                    is UpdateTask.Reboot -> {
+                        val target = task.target.lowercase()
+                        val rebootTarget =
+                            when (target) {
+                                "", "system" -> FastbootClient.RebootTarget.SYSTEM
+                                "bootloader" -> FastbootClient.RebootTarget.BOOTLOADER
+                                "recovery" -> FastbootClient.RebootTarget.RECOVERY
+                                "fastboot" -> FastbootClient.RebootTarget.FASTBOOT
+                                else -> null
+                            }
+                        if (rebootTarget != null) {
+                            currentClient.reboot(rebootTarget, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+                        } else if (target.isNotEmpty()) {
+                            currentClient.reboot(target, onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+                        } else {
+                            currentClient.reboot(onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
+                        }
+                        stdout.appendLine("OKAY reboot ${task.target.ifEmpty { "" }}".trim())
                     }
                     is UpdateTask.UpdateSuper -> {
                         val file =
@@ -3294,6 +3333,20 @@ class DioxaminePluginBridge(
         return ""
     }
 
+    private fun maybeHelpText(): String =
+        "usage: fastboot [OPTION...] COMMAND [ARGS...]\n" +
+            "  flash PARTITION FILE    flash a partition image\n" +
+            "  flashall [DIRECTORY]   flash images from ANDROID_PRODUCT_OUT or DIRECTORY\n" +
+            "  update [ZIP]           flash an update package (default: update.zip)\n" +
+            "  erase PARTITION        erase a partition\n" +
+            "  format[:FS[:SIZE]] PARTITION\n" +
+            "  boot KERNEL [RAMDISK [SECOND]]\n" +
+            "  reboot [system|bootloader|recovery|fastboot]\n" +
+            "  devices [-l]           list fastboot devices\n" +
+            "  getvar NAME            read a device variable\n" +
+            "  --slot=SLOT|all|other  select slot\n" +
+            "  --force                skip safety checks (AOSP semantics)"
+
     private suspend fun executeStep(
         step: FastbootStep,
         opId: String,
@@ -3472,6 +3525,18 @@ class DioxaminePluginBridge(
             is FastbootStep.Update -> executeUpdatePackage(step, client, opId, stdout, stderr, chunkSize)
             is FastbootStep.FlashAll -> executeUpdatePackage(step, client, opId, stdout, stderr, chunkSize)
             is FastbootStep.Format -> executeFormat(step, client, opId, stdout, stderr, chunkSize)
+            FastbootStep.Help -> maybeHelpText()
+            is FastbootStep.Devices -> {
+                val devices = deviceControls.listFastbootDevices()
+                devices.joinToString("\n") { device ->
+                    if (step.longListing) {
+                        "${device.id}\t${device.deviceName}\t${device.transport}\t" +
+                            "${if (device.connected) "fastboot" else "offline"}\t${device.maxDownloadSize ?: "-"}"
+                    } else {
+                        "${device.id}\t${if (device.connected) "fastboot" else "offline"}"
+                    }
+                }
+            }
             FastbootStep.Continue -> {
                 client.continueBoot(onInfo = { emitFastbootOutput(opId, "INFO $it\n") })
                 "OKAY continue"

@@ -395,8 +395,8 @@ Flags (must appear before the command, like AOSP fastboot):
 | `--skip-reboot` | Do not append the implicit `reboot system` after `flashall` / `update` |
 | `--skip-secondary` | Do not flash `*_other.img` images to the secondary slot |
 | `--exclude-dynamic-partitions` | Skip images whose partition is logical (from `super_empty.img`) |
-| `--disable-fastboot-info` | Accepted; `fastboot-info.txt` is not parsed anyway |
-| `--disable-super-optimization` | Accepted; the simple flash path is always used |
+| `--disable-fastboot-info` | Force the AOSP images table; by default `flashall`/`update` parse `fastboot-info.txt` when present |
+| `--disable-super-optimization` | Accepted; the simple flash path is currently always used |
 | `--fs-options <opts>` | Parses `casefold`, `projid`, `compress` and passes them to `mke2fs` / `make_f2fs` (AOSP `ParseFsOption`); reports `FORMAT_UNSUPPORTED` when no generator is available |
 | `-b <addr>`, `--base <addr>` | Boot image base address (hex) |
 | `-c <cmdline>`, `--cmdline <cmdline>` | Boot image command line |
@@ -418,11 +418,11 @@ Commands: `flash <partition> <file>` (the filename is required, matching AOSP), 
 `resize-logical-partition <name> <size>`, `update-super <name>[:wipe]`,
 `snapshot-update <cancel|merge>`, `fetch <partition> <destPath>`,
 `stage <file>`, `boot <kernel> [ramdisk [second]]` (kernel is required, matching AOSP), `flash:raw <partition> <kernel> [ramdisk [second]]`,
-`flashall [directory]`, `update <zip>`, `continue`, `shutdown`.
+`flashall [directory]` (defaults to `ANDROID_PRODUCT_OUT`), `update [zip]` (defaults to `update.zip` in the current directory), `continue`, `shutdown`.
 
 Explicitly unsupported (reject with `UNSUPPORTED_ARG`, never silently ignored):
-`devices`, host-only flags (`-p`, `-i`, `-n`, `-u`, `-l`, `--unbuffered`,
-`--wipe-and-use-fbe`), and any unknown option or command.
+host-only flags (`-p`, `-i`, `-n`, `-u`, `--unbuffered`,
+`--wipe-and-use-fbe`), host-side `connect`/`disconnect`, and any unknown option or command. (`devices`/`-l`, `-h`/`help`, `-v` are accepted.)
 The error message names the unsupported token.
 
 ### Flash preflight (AOSP aligned)
@@ -596,8 +596,8 @@ options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string, ser
 
 ```json
 {
-  "appVersionCode": 10039,
-  "appVersionName": "0.0.39",
+  "appVersionCode": 10040,
+  "appVersionName": "0.0.40",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,

@@ -1,11 +1,11 @@
-Dioxamine 增强版插件开发文档（v0.0.39 完整版）
+Dioxamine 增强版插件开发文档（v0.0.40 完整版）
 
-适用版本：Dioxamine 增强版 v0.0.39
+适用版本：Dioxamine 增强版 v0.0.40
 
 项目 | 值
 包名 | io.github.rhythmcache.dioxamine.enhanced
-versionName | 0.0.39
-versionCode | 10039
+versionName | 0.0.40
+versionCode | 10040
 签名 | 固定 release（与官方版签名不同，不能互相覆盖）
 权限声明 | 分组仍为 adb / common / fastboot；common: ["wireless"] 自 v0.0.8 起可用
 
@@ -19,7 +19,7 @@ verity 处理；v0.0.17 新增 payload/super，v0.0.18 新增 zipPack 与「创�
 v0.0.19–0.21 增加 payload/zip 并行；v0.0.22–0.31 涉及插件后台/返回键、界面主题与
 dioxamine.ui、九头蛇工坊仓库；v0.0.32–0.36 将 Fastboot 协议对齐 AOSP；
 v0.0.37 补齐 flashall/update、boot 重打包、format 与 USB 读重试；
-v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot：移除宿主刷写预检、-w 按 WipeTask 擦除后尝试格式化、支持多槽位与 --fs-options、要求 flash/boot 参数与 AOSP 一致。
+v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot（移除宿主刷写预检、-w 对齐 WipeTask、多槽位/--fs-options、命令参数要求）；v0.0.40 增加 fastboot-info.txt 任务解析、devices/-l/-h/-v CLI、update.zip/ANDROID_PRODUCT_OUT AOSP 默认查找，并补充 AOSP probe 测试。
 v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 flashFile/bootFile、设备连接管理、
 取消/暂存/读取、能力清单、结构化错误全部保留。历史细节见 GitHub Releases。
 
@@ -62,10 +62,10 @@ const caps = await dioxamine.getHostCapabilities();
 
 1.1 与官方版的差异
 
-项目 | 官方版 | 增强版 v0.0.39
+项目 | 官方版 | 增强版 v0.0.40
 包名 | io.github.rhythmcache.dioxamine | io.github.rhythmcache.dioxamine.enhanced
-versionName | 0.0.6 | 0.0.39
-versionCode | 10006 | 10039
+versionName | 0.0.6 | 0.0.40
+versionCode | 10006 | 10040
 签名 | release | release（不同 keystore）
 插件数据 | 独立 | 独立，不迁移
 
@@ -599,7 +599,7 @@ Flag | 行为
 --skip-reboot | 不追加 flashall / update 之后默认的 reboot system
 --skip-secondary | 不刷 *_other.img 到副槽
 --exclude-dynamic-partitions | 跳过 super_empty.img 中的动态（逻辑）分区镜像
---disable-fastboot-info / --disable-super-optimization | 接受；不解析 fastboot-info.txt，始终走普通刷写路径
+--disable-fastboot-info / --disable-super-optimization | flashall/update 默认优先解析 fastboot-info.txt，--disable-fastboot-info 回退 images 表；--disable-super-optimization 接受，当前仍走普通刷写路径（optimized super 未实现）
 --fs-options <opts> | 解析 casefold、projid、compress 并传给 mke2fs / make_f2fs（AOSP ParseFsOption）；无生成器时按 FORMAT_UNSUPPORTED
 -b <addr> / --base <addr> | boot 镜像基址（十六进制）
 -c <cmdline> / --cmdline <cmdline> | boot 镜像命令行
@@ -623,12 +623,13 @@ resize-logical-partition <name> <size>、update-super <name>[:wipe]、
 snapshot-update <cancel|merge>、fetch <partition> <destPath>、
 stage <file>、boot <kernel> [ramdisk [second]]（AOSP 语义：kernel 必填）、
 flash:raw <partition> <kernel> [ramdisk [second]]、
-flashall [directory]、update <zip>、continue、shutdown。
+flashall [directory]（省略时读 ANDROID_PRODUCT_OUT）、update [zip]（省略时使用当前目录 update.zip）、continue、shutdown。
 
 明确不支持（报 UNSUPPORTED_ARG，错误带名称）
 
 • devices（用 fastboot.listDevices()）
-• PC 专属：-p、-i、-n、-u、-l、--unbuffered、--wipe-and-use-fbe
+• PC 专属：-p、-i、-n、-u、--unbuffered、--wipe-and-use-fbe
+• -l devices / devices 已映射到宿主设备列表；-h / help 返回帮助，-v 接受为 verbose 兼容
 • 任何未知 option/command
 
 刷写前检查（preflight，AOSP 对齐）
@@ -717,7 +718,7 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 await dioxamine.getHostCapabilities()：
 
 {
-  "appVersionCode": 10039, "appVersionName": "0.0.39",
+  "appVersionCode": 10040, "appVersionName": "0.0.40",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,

@@ -172,6 +172,7 @@ sealed class UpdateTask {
         val imageName: String,
         val slot: String?,
         val dynamic: Boolean,
+        val applyVbmeta: Boolean = false,
     ) : UpdateTask()
 
     data class Resize(
@@ -184,6 +185,10 @@ sealed class UpdateTask {
         val imageName: String,
         val wipe: Boolean,
     ) : UpdateTask()
+
+    data class Erase(val partition: String) : UpdateTask()
+
+    data class Reboot(val target: String = "") : UpdateTask()
 
     object CancelSnapshot : UpdateTask()
 }
@@ -314,55 +319,161 @@ object FastbootUpdatePlanner {
             }
         }
 
-        val bootTasks = mutableListOf<UpdateTask.Flash>()
-        val osTasks = mutableListOf<UpdateTask.Flash>()
-        for (image in AospImageTable.images) {
-            if (image.extra) continue
-            var slot = slotOverride
-            if (image.secondary) {
-                if (skipSecondary) continue
-                slot = secondarySlot
+        val ordered = tasks.toMutableList()
+        val fastbootInfoText =
+            if (!options.disableFastbootInfo) source.readText("fastboot-info.txt") else null
+        if (fastbootInfoText != null) {
+            fun addResizesForFastbootInfo(tasks: MutableList<UpdateTask>) {
+                val resizeTasks =
+                    tasks.filterIsInstance<UpdateTask.Flash>()
+                        .filter { it.dynamic }
+                        .map { UpdateTask.Resize(it.partition, it.slot) }
+                if (resizeTasks.isNotEmpty()) {
+                    val index = tasks.indexOfFirst { it is UpdateTask.Flash && it.dynamic }
+                    if (index >= 0) tasks.addAll(index, resizeTasks)
+                }
             }
-            if (!source.has(image.imgName)) {
-                val forced =
-                    !image.secondary && image.partName in requiredImages
-                if (image.optionalIfNoImage && !forced) continue
-                throw FastbootExecException(
-                    FastbootExecCodes.FILE_NOT_FOUND,
-                    "could not load '${image.imgName}' from $source",
-                )
+
+            var invalid = false
+            for (raw in fastbootInfoText.lines()) {
+                var parts = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (parts.isEmpty() || parts[0].startsWith("#")) continue
+                if (parts[0] == "if-wipe") {
+                    if (!options.wipe) continue
+                    parts = parts.drop(1)
+                    if (parts.isEmpty()) continue
+                }
+                when (parts[0]) {
+                    "version" -> {
+                        val version = parts.getOrNull(1)?.toIntOrNull()
+                        if (parts.size != 2 || version == null || version > 1) {
+                            onInfo("unknown command parsing fastboot-info.txt line: ${raw.trim()}")
+                            invalid = true
+                        }
+                    }
+                    "flash" -> {
+                        var applyVbmeta = false
+                        var useOtherSlot = false
+                        var partition: String? = null
+                        var imageName: String? = null
+                        var bad = false
+                        for (part in parts.drop(1)) {
+                            when {
+                                part == "--apply-vbmeta" -> applyVbmeta = true
+                                part == "--slot-other" -> useOtherSlot = true
+                                partition == null -> partition = part
+                                imageName == null -> imageName = part
+                                else -> bad = true
+                            }
+                        }
+                        if (bad || partition == null) {
+                            onInfo("unknown command parsing fastboot-info.txt line: ${raw.trim()}")
+                            invalid = true
+                        } else {
+                            val image = imageName ?: "${partition}.img"
+                            if (!source.has(image)) {
+                                throw FastbootExecException(
+                                    FastbootExecCodes.FILE_NOT_FOUND,
+                                    "could not load '$image' from $source",
+                                )
+                            }
+                            val slot = if (useOtherSlot) secondarySlot else slotOverride
+                            ordered += UpdateTask.Flash(
+                                partition = partition,
+                                imageName = image,
+                                slot = slot,
+                                dynamic = isDynamic(partition, slot),
+                                applyVbmeta = applyVbmeta,
+                            )
+                        }
+                    }
+                    "reboot" -> {
+                        if (parts.size > 2) {
+                            onInfo("unknown command parsing fastboot-info.txt line: ${raw.trim()}")
+                            invalid = true
+                        } else {
+                            ordered += UpdateTask.Reboot(parts.getOrNull(1) ?: "")
+                        }
+                    }
+                    "update-super" -> {
+                        if (parts.size != 1) {
+                            onInfo("unknown command parsing fastboot-info.txt line: ${raw.trim()}")
+                            invalid = true
+                        } else if (source.has("super_empty.img")) {
+                            val superName =
+                                device.getVar("super-partition-name")?.trim()?.takeIf { it.isNotEmpty() }
+                                    ?: "super"
+                            ordered += UpdateTask.UpdateSuper(superName, "super_empty.img", options.wipe)
+                        }
+                    }
+                    "erase" -> {
+                        if (parts.size != 2) {
+                            onInfo("unknown command parsing fastboot-info.txt line: ${raw.trim()}")
+                            invalid = true
+                        } else {
+                            ordered += UpdateTask.Erase(parts[1])
+                        }
+                    }
+                    else -> {
+                        onInfo("unknown command parsing fastboot-info.txt line: ${raw.trim()}")
+                        invalid = true
+                    }
+                }
+                if (invalid) break
             }
-            val task =
-                UpdateTask.Flash(
-                    partition = image.partName,
-                    imageName = image.imgName,
-                    slot = slot,
-                    dynamic = isDynamic(image.partName, slot),
-                )
-            if (image.bootCritical) bootTasks += task else osTasks += task
-        }
-
-        fun keep(task: UpdateTask.Flash): Boolean =
-            !(options.excludeDynamicPartitions && task.dynamic)
-
-        val ordered = mutableListOf<UpdateTask>()
-        ordered += bootTasks.filter(::keep)
-        if (source.has("super_empty.img")) {
-            val superName = device.getVar("super-partition-name")?.trim()?.takeIf { it.isNotEmpty() } ?: "super"
-            ordered += UpdateTask.UpdateSuper(superName, "super_empty.img", options.wipe)
-        }
-        ordered += osTasks.filter(::keep)
-
-        // AOSP AddResizeTasks(): resize every dynamic partition to 0 right
-        // before the first dynamic flash task.
-        val resizeTasks =
-            ordered
-                .filterIsInstance<UpdateTask.Flash>()
-                .filter { it.dynamic }
-                .map { UpdateTask.Resize(it.partition, it.slot) }
-        if (resizeTasks.isNotEmpty()) {
-            val index = ordered.indexOfFirst { it is UpdateTask.Flash && it.dynamic }
-            if (index >= 0) ordered.addAll(index, resizeTasks)
+            if (invalid) {
+                ordered.clear()
+                ordered += tasks
+            } else {
+                if (options.excludeDynamicPartitions) {
+                    ordered.removeAll { it is UpdateTask.Flash && it.dynamic }
+                }
+                addResizesForFastbootInfo(ordered)
+            }
+        } else {
+            val bootTasks = mutableListOf<UpdateTask.Flash>()
+            val osTasks = mutableListOf<UpdateTask.Flash>()
+            for (image in AospImageTable.images) {
+                if (image.extra) continue
+                var slot = slotOverride
+                if (image.secondary) {
+                    if (skipSecondary) continue
+                    slot = secondarySlot
+                }
+                if (!source.has(image.imgName)) {
+                    val forced = !image.secondary && image.partName in requiredImages
+                    if (image.optionalIfNoImage && !forced) continue
+                    throw FastbootExecException(
+                        FastbootExecCodes.FILE_NOT_FOUND,
+                        "could not load '${image.imgName}' from $source",
+                    )
+                }
+                val task =
+                    UpdateTask.Flash(
+                        partition = image.partName,
+                        imageName = image.imgName,
+                        slot = slot,
+                        dynamic = isDynamic(image.partName, slot),
+                    )
+                if (image.bootCritical) bootTasks += task else osTasks += task
+            }
+            fun keep(task: UpdateTask.Flash): Boolean =
+                !(options.excludeDynamicPartitions && task.dynamic)
+            ordered += bootTasks.filter(::keep)
+            if (source.has("super_empty.img")) {
+                val superName =
+                    device.getVar("super-partition-name")?.trim()?.takeIf { it.isNotEmpty() } ?: "super"
+                ordered += UpdateTask.UpdateSuper(superName, "super_empty.img", options.wipe)
+            }
+            ordered += osTasks.filter(::keep)
+            val resizeTasks =
+                ordered.filterIsInstance<UpdateTask.Flash>()
+                    .filter { it.dynamic }
+                    .map { UpdateTask.Resize(it.partition, it.slot) }
+            if (resizeTasks.isNotEmpty()) {
+                val index = ordered.indexOfFirst { it is UpdateTask.Flash && it.dynamic }
+                if (index >= 0) ordered.addAll(index, resizeTasks)
+            }
         }
 
         return UpdatePlan(

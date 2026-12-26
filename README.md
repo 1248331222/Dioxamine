@@ -5,7 +5,7 @@
 > 本仓库由 [1248331222](https://github.com/1248331222) 维护，基于官方 v0.0.6 二次开发；
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权和许可证保留不变。
 
-当前版本：**v0.0.39**（`versionCode 10039`）
+当前版本：**v0.0.40**（`versionCode 10040`）
 包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
 中文名：**九头蛇**（英文/项目名仍保留 Dioxamine）。
 
@@ -22,17 +22,17 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.39）。
+1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.40）。
 2. 允许“安装未知应用”后安装。
 3. 官方版与增强版包名不同，可并存；增强版之间的覆盖升级必须使用同一签名。
 
 ## 文档
 
 - [增强版文档索引](docs/enhanced/README.md)
-- [创意工坊开发文档 v0.0.39 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.39-完整版.md)
+- [创意工坊开发文档 v0.0.40 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.40-完整版.md)
 - [插件自更新 API](docs/src/plugins/api/plugin-update.md)
 - [Manifest 规范](docs/src/plugins/manifest.md)
-- [v0.0.39 发布说明](docs/enhanced/README-v0.0.39.md)
+- [v0.0.40 发布说明](docs/enhanced/README-v0.0.40.md)
 - [历史版本与发布记录](https://github.com/1248331222/Dioxamine/releases)
 - [上游官方仓库](https://github.com/rhythmcache/Dioxamine)
 
@@ -40,7 +40,7 @@
 
 设置 → 关于 → 检查更新 会查询本仓库的 GitHub Releases 最新版本，并打开 APK 下载链接。
 发布 Release 时需使用固定 release keystore 签名；同一签名才能覆盖升级。
-v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.38 可直接升级到 v0.0.39。
+v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.39 可直接升级到 v0.0.40。
 
 ## 构建
 

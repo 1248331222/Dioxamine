@@ -1,0 +1,8 @@
+v0.0.40
+
+- Fastboot 继续对齐 AOSP：
+  - flashall/update 默认解析 fastboot-info.txt（version/if-wipe/flash/update-super/erase/reboot），--disable-fastboot-info 回退 images 表。
+  - update 省略路径时读取当前目录 update.zip；flashall 省略目录时读取 ANDROID_PRODUCT_OUT；无环境时按 AOSP 报错。
+  - CLI 支持 devices/-l 映射设备列表、-h/help、-v；devices 不再是 unsupported。
+  - 新增 FastbootAospProbeTest，记录 _ab/slot-count=3/--slot=all/DioxOps flash/wipe/--fs-options/CLI/android-info 语法警告等 wire 行为。
+- 版本号 0.0.40/10040；固定 release 签名不变，v0.0.39 可直接覆盖升级。

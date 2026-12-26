@@ -229,4 +229,50 @@ class FastbootUpdatePlannerTest {
         }
         return bytes
     }
+
+    @Test
+    fun `fastboot-info txt drives task list and disable flag falls back`() = runBlocking {
+        val dir =
+            directory(
+                mapOf(
+                    "boot.img" to ByteArray(8) { 1 },
+                    "system.img" to ByteArray(8) { 2 },
+                    "vendor.img" to ByteArray(8) { 3 },
+                ),
+            )
+        try {
+            File(dir, "fastboot-info.txt").writeText(
+                "# test script\n" +
+                    "version 1\n" +
+                    "flash boot boot.img\n" +
+                    "update-super\n" +
+                    "flash vendor vendor.img\n" +
+                    "erase cache\n" +
+                    "reboot bootloader\n",
+            )
+            DirectoryUpdateSource(dir).use { source ->
+                val plan =
+                    FastbootUpdatePlanner.plan(
+                        source,
+                        FastbootStep.UpdateOptions(),
+                        device(),
+                    )
+                val flash = plan.tasks.filterIsInstance<UpdateTask.Flash>()
+                assertEquals(listOf("boot", "vendor"), flash.map { it.partition })
+                assertTrue(plan.tasks.any { it is UpdateTask.Erase && it.partition == "cache" })
+                assertTrue(plan.tasks.any { it is UpdateTask.Reboot && it.target == "bootloader" })
+
+                val fallback =
+                    FastbootUpdatePlanner.plan(
+                        source,
+                        FastbootStep.UpdateOptions(disableFastbootInfo = true),
+                        device(),
+                    )
+                assertTrue(fallback.tasks.filterIsInstance<UpdateTask.Erase>().isEmpty())
+                assertTrue(fallback.tasks.filterIsInstance<UpdateTask.Reboot>().isEmpty())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
