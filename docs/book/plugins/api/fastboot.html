@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../../searchindex-c8d8bc6a.js";
+            window.path_to_searchindex_js = "../../searchindex-ffaf64ce.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-bdbf180a.js"></script>
@@ -471,8 +471,8 @@ are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
 <tr><td style="text-align: left"><code>--skip-reboot</code></td><td style="text-align: left">Do not append the implicit <code>reboot system</code> after <code>flashall</code> / <code>update</code></td></tr>
 <tr><td style="text-align: left"><code>--skip-secondary</code></td><td style="text-align: left">Do not flash <code>*_other.img</code> images to the secondary slot</td></tr>
 <tr><td style="text-align: left"><code>--exclude-dynamic-partitions</code></td><td style="text-align: left">Skip images whose partition is logical (from <code>super_empty.img</code>)</td></tr>
-<tr><td style="text-align: left"><code>--disable-fastboot-info</code></td><td style="text-align: left">Accepted; <code>fastboot-info.txt</code> is not parsed anyway</td></tr>
-<tr><td style="text-align: left"><code>--disable-super-optimization</code></td><td style="text-align: left">Accepted; the simple flash path is always used</td></tr>
+<tr><td style="text-align: left"><code>--disable-fastboot-info</code></td><td style="text-align: left">Force the AOSP images table; by default <code>flashall</code>/<code>update</code> parse <code>fastboot-info.txt</code> when present</td></tr>
+<tr><td style="text-align: left"><code>--disable-super-optimization</code></td><td style="text-align: left">Accepted; the simple flash path is currently always used</td></tr>
 <tr><td style="text-align: left"><code>--fs-options &lt;opts&gt;</code></td><td style="text-align: left">Parses <code>casefold</code>, <code>projid</code>, <code>compress</code> and passes them to <code>mke2fs</code> / <code>make_f2fs</code> (AOSP <code>ParseFsOption</code>); reports <code>FORMAT_UNSUPPORTED</code> when no generator is available</td></tr>
 <tr><td style="text-align: left"><code>-b &lt;addr&gt;</code>, <code>--base &lt;addr&gt;</code></td><td style="text-align: left">Boot image base address (hex)</td></tr>
 <tr><td style="text-align: left"><code>-c &lt;cmdline&gt;</code>, <code>--cmdline &lt;cmdline&gt;</code></td><td style="text-align: left">Boot image command line</td></tr>
@@ -496,10 +496,10 @@ are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
 <code>resize-logical-partition &lt;name&gt; &lt;size&gt;</code>, <code>update-super &lt;name&gt;[:wipe]</code>,
 <code>snapshot-update &lt;cancel|merge&gt;</code>, <code>fetch &lt;partition&gt; &lt;destPath&gt;</code>,
 <code>stage &lt;file&gt;</code>, <code>boot &lt;kernel&gt; [ramdisk [second]]</code> (kernel is required, matching AOSP), <code>flash:raw &lt;partition&gt; &lt;kernel&gt; [ramdisk [second]]</code>,
-<code>flashall [directory]</code>, <code>update &lt;zip&gt;</code>, <code>continue</code>, <code>shutdown</code>.</p>
+<code>flashall [directory]</code> (defaults to <code>ANDROID_PRODUCT_OUT</code>), <code>update [zip]</code> (defaults to <code>update.zip</code> in the current directory), <code>continue</code>, <code>shutdown</code>.</p>
 <p>Explicitly unsupported (reject with <code>UNSUPPORTED_ARG</code>, never silently ignored):
-<code>devices</code>, host-only flags (<code>-p</code>, <code>-i</code>, <code>-n</code>, <code>-u</code>, <code>-l</code>, <code>--unbuffered</code>,
-<code>--wipe-and-use-fbe</code>), and any unknown option or command.
+host-only flags (<code>-p</code>, <code>-i</code>, <code>-n</code>, <code>-u</code>, <code>--unbuffered</code>,
+<code>--wipe-and-use-fbe</code>), host-side <code>connect</code>/<code>disconnect</code>, and any unknown option or command. (<code>devices</code>/<code>-l</code>, <code>-h</code>/<code>help</code>, <code>-v</code> are accepted.)
 The error message names the unsupported token.</p>
 <h3 id="flash-preflight-aosp-aligned"><a class="header" href="#flash-preflight-aosp-aligned">Flash preflight (AOSP aligned)</a></h3>
 <p>Plain <code>fastboot flash</code> does not run host-side partition-existence, size, or
@@ -646,8 +646,8 @@ A device without <code>max-fetch-size</code> reports fetch as unsupported.</li>
 supports:</li>
 </ul>
 <pre><code class="language-json">{
-  "appVersionCode": 10039,
-  "appVersionName": "0.0.39",
+  "appVersionCode": 10040,
+  "appVersionName": "0.0.40",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,
