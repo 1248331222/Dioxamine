@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.37 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.38 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.37**
+适用版本：**Dioxamine 增强版 v0.0.38**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.37` |
-| versionCode | `10037` |
+| versionName | `0.0.38` |
+| versionCode | `10038` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -19,7 +19,8 @@
 verity 处理；v0.0.17 新增 payload/super，v0.0.18 新增 `zipPack` 与「创意工坊」；
 v0.0.19–0.21 增加 payload/zip 并行；v0.0.22–0.31 涉及插件后台/返回键、界面主题与
 `dioxamine.ui`、九头蛇工坊仓库；v0.0.32–0.36 将 Fastboot 协议对齐 AOSP；
-v0.0.37 补齐 `flashall`/`update`、boot 重打包、`format` 与 USB 读重试。
+v0.0.37 补齐 `flashall`/`update`、boot 重打包、`format` 与 USB 读重试；
+v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29），并精简插件桥接与归档重复代码。
 v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 `flashFile`/`bootFile`、设备连接管理、
 取消/暂存/读取、能力清单、结构化错误全部保留。历史细节见 GitHub Releases。
 
@@ -64,11 +65,11 @@ v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 `flashFile`/`bootFile`�
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.37 |
+| 项目 | 官方版 | 增强版 v0.0.38 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.37 |
-| versionCode | 10006 | 10037 |
+| versionName | 0.0.6 | 0.0.38 |
+| versionCode | 10006 | 10038 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -802,7 +803,7 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10037, "appVersionName": "0.0.37",
+  "appVersionCode": 10038, "appVersionName": "0.0.38",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,
@@ -1036,7 +1037,7 @@ await dioxamine.plugin.checkUpdate({ source? });
 // { available:true, currentVersion, currentVersionCode, latest:{id,version,versionCode,download,changelog?,sha256?} }
 // 或 { available:false, currentVersion, currentVersionCode }
 await dioxamine.plugin.installUpdate({ source?, onProgress });
-// { updated:true, version:"0.4.3", versionCode:25, restartRequired:true }
+// { updated:true, version:"0.4.7", versionCode:29, restartRequired:true }
 await dioxamine.plugin.cancelUpdate(); // { cancelled:true|false }
 ```
 

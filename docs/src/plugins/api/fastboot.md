@@ -596,8 +596,8 @@ options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string, ser
 
 ```json
 {
-  "appVersionCode": 10037,
-  "appVersionName": "0.0.37",
+  "appVersionCode": 10038,
+  "appVersionName": "0.0.38",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: 4d235bb5086976c4583554cee14965357649dda8f9360765d9d1e2e8e0829903 -->
+<!-- source-sha256: f286473871289b6290d135e4f08565a7b06e53e591f32a2e27618bd3ea79f170 -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0037">Dioxamine 增强版插件开发文档（v0.0.37 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.37</strong></p>
+<h1 id="dioxamine-v0038">Dioxamine 增强版插件开发文档（v0.0.38 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.38</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.37</code></td>
+<td><code>0.0.38</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10037</code></td>
+<td><code>10038</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -105,7 +105,8 @@ img { max-width: 100%; height: auto; }
 verity 处理；v0.0.17 新增 payload/super，v0.0.18 新增 <code>zipPack</code> 与「创意工坊」；
 v0.0.19–0.21 增加 payload/zip 并行；v0.0.22–0.31 涉及插件后台/返回键、界面主题与
 <code>dioxamine.ui</code>、九头蛇工坊仓库；v0.0.32–0.36 将 Fastboot 协议对齐 AOSP；
-v0.0.37 补齐 <code>flashall</code>/<code>update</code>、boot 重打包、<code>format</code> 与 USB 读重试。
+v0.0.37 补齐 <code>flashall</code>/<code>update</code>、boot 重打包、<code>format</code> 与 USB 读重试；
+v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29），并精简插件桥接与归档重复代码。
 v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 <code>flashFile</code>/<code>bootFile</code>、设备连接管理、
 取消/暂存/读取、能力清单、结构化错误全部保留。历史细节见 GitHub Releases。</p>
 <blockquote>
@@ -149,7 +150,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.37</th>
+<th>增强版 v0.0.38</th>
 </tr>
 </thead>
 <tbody>
@@ -161,12 +162,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.37</td>
+<td>0.0.38</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10037</td>
+<td>10038</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -1282,7 +1283,7 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10037, "appVersionName": "0.0.37",
+  "appVersionCode": 10038, "appVersionName": "0.0.38",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,
@@ -1519,7 +1520,7 @@ await dioxamine.plugin.checkUpdate({ source? });
 // { available:true, currentVersion, currentVersionCode, latest:{id,version,versionCode,download,changelog?,sha256?} }
 // 或 { available:false, currentVersion, currentVersionCode }
 await dioxamine.plugin.installUpdate({ source?, onProgress });
-// { updated:true, version:"0.4.3", versionCode:25, restartRequired:true }
+// { updated:true, version:"0.4.7", versionCode:29, restartRequired:true }
 await dioxamine.plugin.cancelUpdate(); // { cancelled:true|false }
 </code></pre>
 <p><code>installUpdate</code> 流程：读取更新 JSON（要求 <code>id</code> 一致且 <code>versionCode</code> 更高）→ 下载 zip 并按需校验
