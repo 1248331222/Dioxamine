@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../../searchindex-cb225894.js";
+            window.path_to_searchindex_js = "../../searchindex-c8d8bc6a.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-bdbf180a.js"></script>
@@ -197,11 +197,11 @@
 <li>For recovery: <code>recovery</code> or <code>vendor_boot</code></li>
 <li>For system images: <code>system</code></li>
 <li>Optional <strong>Slot</strong> field: <code>a</code>, <code>b</code>, <code>all</code>, or <code>other</code> (resolved from the device); when omitted, slotted partitions use the current slot.</li>
-<li><strong>Force</strong> checkbox: skip the partition-size preflight check.</li>
+<li><strong>Force</strong> checkbox: AOSP <code>--force</code> (skips <code>android-info.txt</code> requirements and the fastbootd gate for dynamic partitions in <code>flashall</code>/<code>update</code>).</li>
 <li><strong>Disable verity</strong> / <strong>Disable verification</strong>: patch the vbmeta flags before flashing.</li>
 </ul>
 </li>
-<li>Tap <strong>Flash</strong>. The app first checks that the partition exists, that logical partitions are flashed in fastbootd, and that the image fits the reported partition size.</li>
+<li>Tap <strong>Flash</strong>. The app sends <code>download:</code> and <code>flash:&lt;partition&gt;</code> following AOSP semantics; logical partitions are resized before flashing and the bootloader reports the final OKAY/FAIL.</li>
 </ol>
 <hr>
 <h2 id="live-progress-tracking"><a class="header" href="#live-progress-tracking">Live Progress Tracking</a></h2>

@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "searchindex-cb225894.js";
+            window.path_to_searchindex_js = "searchindex-c8d8bc6a.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-bdbf180a.js"></script>
@@ -1355,11 +1355,11 @@
 <li>For recovery: <code>recovery</code> or <code>vendor_boot</code></li>
 <li>For system images: <code>system</code></li>
 <li>Optional <strong>Slot</strong> field: <code>a</code>, <code>b</code>, <code>all</code>, or <code>other</code> (resolved from the device); when omitted, slotted partitions use the current slot.</li>
-<li><strong>Force</strong> checkbox: skip the partition-size preflight check.</li>
+<li><strong>Force</strong> checkbox: AOSP <code>--force</code> (skips <code>android-info.txt</code> requirements and the fastbootd gate for dynamic partitions in <code>flashall</code>/<code>update</code>).</li>
 <li><strong>Disable verity</strong> / <strong>Disable verification</strong>: patch the vbmeta flags before flashing.</li>
 </ul>
 </li>
-<li>Tap <strong>Flash</strong>. The app first checks that the partition exists, that logical partitions are flashed in fastbootd, and that the image fits the reported partition size.</li>
+<li>Tap <strong>Flash</strong>. The app sends <code>download:</code> and <code>flash:&lt;partition&gt;</code> following AOSP semantics; logical partitions are resized before flashing and the bootloader reports the final OKAY/FAIL.</li>
 </ol>
 <hr>
 <h2 id="live-progress-tracking"><a class="header" href="#live-progress-tracking">Live Progress Tracking</a></h2>
@@ -3951,20 +3951,20 @@ are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
 <tr><th style="text-align: left">Flag</th><th style="text-align: left">Meaning</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align: left"><code>-w</code></td><td style="text-align: left">Erase <code>userdata</code>, <code>cache</code> and <code>metadata</code> before the command (inserted as the first steps)</td></tr>
+<tr><td style="text-align: left"><code>-w</code></td><td style="text-align: left">AOSP <code>WipeTask</code>: query <code>partition-type</code>, <code>erase</code>, then attempt <code>format</code> for <code>userdata</code>, <code>cache</code>, <code>metadata</code> (skip formatting when type/generator is unavailable); cancel a pending snapshot first when <code>--force</code> is set</td></tr>
 <tr><td style="text-align: left"><code>-s &lt;serial&gt;</code></td><td style="text-align: left">Select the fastboot device (see <code>listDevices</code>/<code>selectDevice</code>)</td></tr>
 <tr><td style="text-align: left"><code>-S &lt;size&gt;</code></td><td style="text-align: left">Chunk limit, e.g. <code>-S 64M</code>, <code>-S 4M</code>; <code>0</code> behaves like unset and uses the device <code>max-download-size</code> (AOSP <code>get_sparse_limit()</code> semantics)</td></tr>
-<tr><td style="text-align: left">`–slot=a</td><td style="text-align: left">b</td></tr>
+<tr><td style="text-align: left">`–slot=<letter></letter></td><td style="text-align: left">all</td></tr>
 <tr><td style="text-align: left">`–set-active=a</td><td style="text-align: left">b</td></tr>
 <tr><td style="text-align: left"><code>--disable-verity</code></td><td style="text-align: left">Rewrite vbmeta flags bit0 before flashing</td></tr>
 <tr><td style="text-align: left"><code>--disable-verification</code></td><td style="text-align: left">Rewrite vbmeta flags bit1 before flashing</td></tr>
-<tr><td style="text-align: left"><code>--force</code></td><td style="text-align: left">Skip the preflight partition-size check and the fastbootd gate for logical partitions</td></tr>
+<tr><td style="text-align: left"><code>--force</code></td><td style="text-align: left">Skip <code>android-info.txt</code> requirements (AOSP <code>CheckRequirements</code>) and the fastbootd gate for dynamic partitions in <code>flashall</code>/<code>update</code>; does not change plain <code>flash</code> semantics</td></tr>
 <tr><td style="text-align: left"><code>--skip-reboot</code></td><td style="text-align: left">Do not append the implicit <code>reboot system</code> after <code>flashall</code> / <code>update</code></td></tr>
 <tr><td style="text-align: left"><code>--skip-secondary</code></td><td style="text-align: left">Do not flash <code>*_other.img</code> images to the secondary slot</td></tr>
 <tr><td style="text-align: left"><code>--exclude-dynamic-partitions</code></td><td style="text-align: left">Skip images whose partition is logical (from <code>super_empty.img</code>)</td></tr>
 <tr><td style="text-align: left"><code>--disable-fastboot-info</code></td><td style="text-align: left">Accepted; <code>fastboot-info.txt</code> is not parsed anyway</td></tr>
 <tr><td style="text-align: left"><code>--disable-super-optimization</code></td><td style="text-align: left">Accepted; the simple flash path is always used</td></tr>
-<tr><td style="text-align: left"><code>--fs-options &lt;opts&gt;</code></td><td style="text-align: left">Accepted for compatibility; ignored because no host filesystem generator is bundled</td></tr>
+<tr><td style="text-align: left"><code>--fs-options &lt;opts&gt;</code></td><td style="text-align: left">Parses <code>casefold</code>, <code>projid</code>, <code>compress</code> and passes them to <code>mke2fs</code> / <code>make_f2fs</code> (AOSP <code>ParseFsOption</code>); reports <code>FORMAT_UNSUPPORTED</code> when no generator is available</td></tr>
 <tr><td style="text-align: left"><code>-b &lt;addr&gt;</code>, <code>--base &lt;addr&gt;</code></td><td style="text-align: left">Boot image base address (hex)</td></tr>
 <tr><td style="text-align: left"><code>-c &lt;cmdline&gt;</code>, <code>--cmdline &lt;cmdline&gt;</code></td><td style="text-align: left">Boot image command line</td></tr>
 <tr><td style="text-align: left"><code>--kernel-offset</code>, <code>--ramdisk-offset</code>, <code>--second-offset</code>, <code>--tags-offset</code>, <code>--dtb-offset</code></td><td style="text-align: left">Boot image load offsets (hex)</td></tr>
@@ -3978,8 +3978,7 @@ are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
 </tbody>
 </table>
 </div>
-<p>Commands: <code>flash &lt;partition&gt; [file]</code> (without a filename the image already
-downloaded by <code>stage</code> is flashed), <code>erase &lt;partition&gt;</code>,
+<p>Commands: <code>flash &lt;partition&gt; &lt;file&gt;</code> (the filename is required, matching AOSP), <code>erase &lt;partition&gt;</code>,
 <code>format[:fs[:size]] &lt;partition&gt;</code>, <code>reboot [system|bootloader|recovery|fastboot]</code>,
 <code>reboot-bootloader</code>, <code>reboot-fastboot</code>, any <code>reboot-&lt;target&gt;</code> (e.g. <code>reboot-edl</code>), <code>set_active &lt;slot&gt;</code>, <code>getvar &lt;name|all&gt;</code>,
 <code>oem &lt;args&gt;</code>, <code>flashing &lt;lock|unlock|lock_critical|unlock_critical|get_unlock_ability&gt;</code>,
@@ -3987,29 +3986,28 @@ downloaded by <code>stage</code> is flashed), <code>erase &lt;partition&gt;</cod
 <code>create-logical-partition &lt;name&gt; &lt;size&gt;</code>,
 <code>resize-logical-partition &lt;name&gt; &lt;size&gt;</code>, <code>update-super &lt;name&gt;[:wipe]</code>,
 <code>snapshot-update &lt;cancel|merge&gt;</code>, <code>fetch &lt;partition&gt; &lt;destPath&gt;</code>,
-<code>stage &lt;file&gt;</code>, <code>boot [kernel [ramdisk [second]]]</code> (no file boots the staged
-image), <code>flash:raw &lt;partition&gt; &lt;kernel&gt; [ramdisk [second]]</code>,
+<code>stage &lt;file&gt;</code>, <code>boot &lt;kernel&gt; [ramdisk [second]]</code> (kernel is required, matching AOSP), <code>flash:raw &lt;partition&gt; &lt;kernel&gt; [ramdisk [second]]</code>,
 <code>flashall [directory]</code>, <code>update &lt;zip&gt;</code>, <code>continue</code>, <code>shutdown</code>.</p>
 <p>Explicitly unsupported (reject with <code>UNSUPPORTED_ARG</code>, never silently ignored):
 <code>devices</code>, host-only flags (<code>-p</code>, <code>-i</code>, <code>-n</code>, <code>-u</code>, <code>-l</code>, <code>--unbuffered</code>,
 <code>--wipe-and-use-fbe</code>), and any unknown option or command.
 The error message names the unsupported token.</p>
-<h3 id="flash-preflight"><a class="header" href="#flash-preflight">Flash preflight</a></h3>
-<p>Before <code>download:</code>, <code>flash</code> / <code>flashFile</code> query the target partition:</p>
+<h3 id="flash-preflight-aosp-aligned"><a class="header" href="#flash-preflight-aosp-aligned">Flash preflight (AOSP aligned)</a></h3>
+<p>Plain <code>fastboot flash</code> does not run host-side partition-existence, size, or
+fastbootd preflight checks; it sends <code>download:</code> and <code>flash:&lt;partition&gt;</code> and lets
+the bootloader return <code>OKAY</code>/<code>FAIL</code>. OEM aliases such as <code>partition_ab</code> are passed
+through unchanged (AOSP <code>do_for_partition()</code> only appends a slot suffix when
+<code>has-slot:&lt;given name&gt;</code> is <code>yes</code>).</p>
+<p><code>FastbootClient.flash</code> still performs the two AOSP <code>do_flash()</code> pre-download steps:</p>
 <ul>
-<li><code>getvar partition-type:&lt;partition&gt;</code> and <code>getvar partition-size:&lt;partition&gt;</code>:
-if both fail, the partition is treated as missing (<code>PARTITION_NOT_FOUND</code>).</li>
-<li>Logical partitions require userspace fastboot: <code>is-logical:&lt;partition&gt;</code> = <code>yes</code>
-with <code>is-userspace</code> not <code>yes</code> rejects with <code>FASTBOOTD_REQUIRED</code> unless
-<code>--force</code> is passed (AOSP <code>FlashTask</code>).</li>
-<li>Size check: expanded image size (sparse <code>total_blocks * block_size</code>, raw file
-length) larger than <code>partition-size</code> rejects with <code>IMAGE_TOO_LARGE</code> unless
-<code>--force</code> is passed. Logical partitions are resized by fastbootd, so the
-size check does not apply to them. <code>partition-size</code> follows AOSP <code>fb_fix_numeric_var()</code>:
-a value without <code>0x</code> is implicit hex (<code>"4000000"</code> = <code>0x4000000</code> = 64 MiB).</li>
-<li>When the device does not report <code>partition-size</code>, the size check is skipped
-with a warning.</li>
+<li>When <code>getvar is-logical:&lt;partition&gt;</code> is <code>yes</code>, send <code>resize-logical-partition</code>
+to the expanded image size first.</li>
+<li>For a raw non-logical image ending in an <code>AVBf</code> footer whose <code>partition-size</code>
+is larger, relocate the footer to the partition end and increase the download
+size.</li>
 </ul>
+<p><code>--force</code> skips <code>android-info.txt</code> requirements and the fastbootd gate for dynamic
+partitions in <code>flashall</code>/<code>update</code>; it does not change plain <code>flash</code> semantics.</p>
 <h3 id="verityvbmeta-rewriting"><a class="header" href="#verityvbmeta-rewriting">Verity/vbmeta rewriting</a></h3>
 <p><code>--disable-verity</code> and <code>--disable-verification</code> are never sent to the device.
 Before flashing the host reads the image:</p>
@@ -4139,8 +4137,8 @@ A device without <code>max-fetch-size</code> reports fetch as unsupported.</li>
 supports:</li>
 </ul>
 <pre><code class="language-json">{
-  "appVersionCode": 10038,
-  "appVersionName": "0.0.38",
+  "appVersionCode": 10039,
+  "appVersionName": "0.0.39",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,
@@ -4180,7 +4178,7 @@ wired to the corresponding view model (<code>supported: false</code> otherwise).
 <p>Errors are JS <code>Error</code> objects with <code>code</code> and a clean <code>message</code>:</p>
 <p><code>NO_DEVICE</code>, <code>UNSUPPORTED_ARG</code>, <code>CANCELLED</code>, <code>TIMEOUT</code>, <code>PERMISSION_DENIED</code>,
 <code>FILE_NOT_FOUND</code>, <code>INVALID_ARGUMENT</code>, <code>DEVICE_FAIL</code>, <code>IO_ERROR</code>,
-<code>PARTITION_NOT_FOUND</code>, <code>IMAGE_TOO_LARGE</code>, <code>FASTBOOTD_REQUIRED</code>,
+<code>FASTBOOTD_REQUIRED</code>,
 <code>ANDROID_INFO_MISMATCH</code>, <code>ZIP_INVALID</code>, <code>BOOT_IMAGE_INVALID</code>,
 <code>FORMAT_UNSUPPORTED</code>.</p>
 <hr>
