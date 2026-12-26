@@ -62,12 +62,9 @@ object DshRuntime {
 
     fun createOps(context: Context): DioxOps =
         DioxOps(
-            context = context.applicationContext,
             pathResolver = { path -> PluginStorage.resolve(context.applicationContext, path) },
             adbClientProvider = { adbClientProvider?.invoke() },
-            adbDeviceProvider = { adbDeviceProvider?.invoke() },
             fastbootClientProvider = { fastbootClientProvider?.invoke() },
-            fastbootDeviceProvider = { fastbootDeviceProvider?.invoke() },
             controls = controls,
         )
 }

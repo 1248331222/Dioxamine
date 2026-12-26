@@ -16,7 +16,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 @Serializable
 data class PluginUpdateInfo(
@@ -195,18 +194,7 @@ object PluginUpdateChecker {
         }
     }
 
-    fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
+    fun sha256Hex(file: File): String = ArchiveIo.sha256Hex(file, bufferSize = 8192)
 
     suspend fun downloadFile(
         downloadUrl: String,

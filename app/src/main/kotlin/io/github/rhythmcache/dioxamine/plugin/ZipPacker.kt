@@ -129,7 +129,7 @@ internal object ZipPacker {
         try {
             val packed = writeZip(temp, rootCanonical, plan, options, compression, reporter, threads)
             reporter.checkCancelled()
-            if (!commitTemp(temp, dest)) {
+            if (!ArchiveIo.commitTemp(temp, dest)) {
                 throw ArchiveOperationException(ArchiveErrorCodes.IO_ERROR, "Cannot replace ${dest.absolutePath}")
             }
             reporter.report(
@@ -624,18 +624,6 @@ internal object ZipPacker {
             }
         }
         return Stat(size = size, crc = crc.value)
-    }
-
-    private fun commitTemp(
-        temp: File,
-        dest: File,
-    ): Boolean {
-        if (temp.renameTo(dest)) return true
-        return runCatching {
-            temp.copyTo(dest, overwrite = true)
-            temp.delete()
-            true
-        }.getOrDefault(false)
     }
 
     private data class ZipPlan(

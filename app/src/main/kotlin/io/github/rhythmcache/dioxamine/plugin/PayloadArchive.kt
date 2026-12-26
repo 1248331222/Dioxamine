@@ -234,7 +234,7 @@ private data class ParsedPayload(
 internal object PayloadArchive {
     private const val HEADER_SIZE = 24L
     private const val MAX_MANIFEST_SIZE = 64L * 1024L * 1024L
-    private const val COPY_BUFFER = 1024 * 1024
+    private const val COPY_BUFFER = ArchiveIo.COPY_BUFFER
 
     fun inspect(file: File): PayloadInspection {
         val source = PayloadSource.open(file)
@@ -355,7 +355,7 @@ internal object PayloadArchive {
                 if (dataOps.isNotEmpty()) {
                     activeSource.openStream().use { rawStream ->
                         var position = 0L
-                        skipFully(rawStream, parsed.dataBlobOffset)
+                        ArchiveIo.skipFully(rawStream, parsed.dataBlobOffset, "Unexpected end of payload while seeking")
                         position = parsed.dataBlobOffset
                         dataOps.forEach { dataOp ->
                             reporter.checkCancelled()
@@ -373,7 +373,7 @@ internal object PayloadArchive {
                                     "operation data offsets are not strictly increasing",
                                 )
                             }
-                            skipFully(rawStream, targetPosition - position)
+                            ArchiveIo.skipFully(rawStream, targetPosition - position, "Unexpected end of payload while seeking")
                             position = targetPosition
                             val bounded = BoundedDigestInputStream(rawStream, dataLength)
                             val output = ExtentOutputStream(dataOp.raf, parsed.manifest.blockSize, op.dstExtents)
@@ -475,7 +475,7 @@ internal object PayloadArchive {
                 toWrite.forEach { partition ->
                         val temp = temps.getValue(partition.name)
                         val finalFile = File(destDir, outputName(partition.name))
-                        if (!commitTemp(temp, finalFile)) {
+                        if (!ArchiveIo.commitTemp(temp, finalFile, rejectDirectory = true)) {
                             throw ArchiveOperationException(
                                 ArchiveErrorCodes.INVALID_ARGUMENT,
                                 "Cannot replace ${finalFile.absolutePath}",
@@ -758,7 +758,7 @@ internal object PayloadArchive {
             physicalToWrite.forEach { partition ->
                 val temp = physicalTemps.getValue(partition.name)
                 val finalFile = File(destDir, outputName(partition.name))
-                if (!commitTemp(temp, finalFile)) {
+                if (!ArchiveIo.commitTemp(temp, finalFile, rejectDirectory = true)) {
                     throw ArchiveOperationException(
                         ArchiveErrorCodes.INVALID_ARGUMENT,
                         "Cannot replace ${finalFile.absolutePath}",
@@ -1164,7 +1164,7 @@ internal object PayloadArchive {
         channel: FileChannel,
     ): ExtentOutputStream =
         ExtentOutputStream(blockSize, extents) { position, data, offset, length ->
-            writeChannelFully(channel, position, data, offset, length)
+            ArchiveIo.writeChannelFully(channel, position, data, offset, length, "Cannot write output during payload extraction")
         }
 
     private fun copyWithProgressAtomic(
@@ -1260,25 +1260,6 @@ internal object PayloadArchive {
                 }
                 if (Thread.currentThread().isInterrupted) throw ArchiveCancelledException()
             }
-        }
-    }
-
-    private fun writeChannelFully(
-        channel: FileChannel,
-        position: Long,
-        data: ByteArray,
-        offset: Int,
-        length: Int,
-    ) {
-        var current = position
-        var sourceOffset = offset
-        var remaining = length
-        while (remaining > 0) {
-            val written = channel.write(ByteBuffer.wrap(data, sourceOffset, remaining), current)
-            if (written <= 0) throw IOException("Cannot write output during payload extraction")
-            current += written.toLong()
-            sourceOffset += written
-            remaining -= written
         }
     }
 
@@ -1503,7 +1484,7 @@ internal object PayloadArchive {
         if (partitions.size <= 1) {
             val only = partitions.firstOrNull() ?: return emptyMap()
             reporter.checkCancelled()
-            return mapOf(only.name to sha256File(temps.getValue(only.name)))
+            return mapOf(only.name to ArchiveIo.sha256Hex(temps.getValue(only.name)))
         }
         val workers = minOf(ArchiveConcurrency.MAX_THREADS, partitions.size).coerceAtLeast(1)
         val executor = Executors.newFixedThreadPool(workers)
@@ -1514,7 +1495,7 @@ internal object PayloadArchive {
                         executor.submit(
                             Callable {
                                 reporter.checkCancelled()
-                                sha256File(temps.getValue(partition.name))
+                                ArchiveIo.sha256Hex(temps.getValue(partition.name))
                             },
                         )
                 }
@@ -1544,32 +1525,6 @@ internal object PayloadArchive {
         }
     }
 
-    private fun sha256File(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buffer = ByteArray(COPY_BUFFER)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-    }
-
-    private fun commitTemp(
-        temp: File,
-        dest: File,
-    ): Boolean {
-        if (dest.exists() && dest.isDirectory) return false
-        if (temp.renameTo(dest)) return true
-        return runCatching {
-            temp.copyTo(dest, overwrite = true)
-            temp.delete()
-            true
-        }.getOrDefault(false)
-    }
-
     private fun readExact(
         input: InputStream,
         size: Int,
@@ -1582,22 +1537,6 @@ internal object PayloadArchive {
             offset += read
         }
         return result
-    }
-
-    private fun skipFully(
-        input: InputStream,
-        bytes: Long,
-    ) {
-        var remaining = bytes
-        while (remaining > 0L) {
-            val skipped = input.skip(remaining)
-            if (skipped > 0L) {
-                remaining -= skipped
-            } else {
-                if (input.read() < 0) throw EOFException("Unexpected end of payload while seeking")
-                remaining--
-            }
-        }
     }
 
     private data class DataOperation(

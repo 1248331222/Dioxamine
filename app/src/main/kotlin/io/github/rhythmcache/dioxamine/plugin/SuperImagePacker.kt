@@ -111,7 +111,7 @@ internal object SuperImagePacker {
             )
             verifyOutput(temp, layout, options.verify, reporter, totalImageBytes)
             reporter.checkCancelled()
-            if (!commitTemp(temp, output)) {
+            if (!ArchiveIo.commitTemp(temp, output)) {
                 throw ArchiveOperationException(ArchiveErrorCodes.INVALID_ARGUMENT, "Cannot replace ${output.absolutePath}")
             }
             reporter.report("done", current = totalImageBytes, total = totalImageBytes, message = "Done", force = true)
@@ -229,7 +229,7 @@ internal object SuperImagePacker {
             if (layout.params.sparse) {
                 var position = 0L
                 val header = sparseHeader(layout.totalBlocks, layout.chunks.size.toLong())
-                writeChannelFully(channel, position, header, 0, header.size)
+                ArchiveIo.writeChannelFully(channel, position, header, 0, header.size, "Cannot write super image")
                 position += header.size
                 layout.chunks.forEach { chunk ->
                     val totalSize =
@@ -239,11 +239,11 @@ internal object SuperImagePacker {
                             else -> throw ArchiveOperationException(ArchiveErrorCodes.INVALID_SUPER, "Unknown sparse chunk type")
                         }
                     val chunkHeader = sparseChunkHeader(chunk.type, chunk.blocks, totalSize)
-                    writeChannelFully(channel, position, chunkHeader, 0, chunkHeader.size)
+                    ArchiveIo.writeChannelFully(channel, position, chunkHeader, 0, chunkHeader.size, "Cannot write super image")
                     position += chunkHeader.size
                     when {
                         chunk.prefix != null -> {
-                            writeChannelFully(channel, position, chunk.prefix, 0, chunk.prefix.size)
+                            ArchiveIo.writeChannelFully(channel, position, chunk.prefix, 0, chunk.prefix.size, "Cannot write super image")
                             position += chunk.blocks * BLOCK_SIZE
                         }
                         chunk.image != null -> {
@@ -257,7 +257,7 @@ internal object SuperImagePacker {
             } else {
                 RandomAccessFile(tempFile, "rw").use { it.setLength(layout.params.superSize) }
                 val prefix = layout.prefix
-                writeChannelFully(channel, 0L, prefix, 0, prefix.size)
+                ArchiveIo.writeChannelFully(channel, 0L, prefix, 0, prefix.size, "Cannot write super image")
             }
         }
 
@@ -318,7 +318,7 @@ internal object SuperImagePacker {
                     take = remaining
                     filePosition = image.startSector * SECTOR_SIZE + position
                 }
-                writeChannelFully(channel, filePosition, data, sourceOffset, take)
+                ArchiveIo.writeChannelFully(channel, filePosition, data, sourceOffset, take, "Cannot write super image")
                 updateTail(image, position, data, sourceOffset, take)
                 position += take
                 sourceOffset += take
@@ -404,7 +404,7 @@ internal object SuperImagePacker {
                 channelClosed = true
                 runCatching { channel.close() }
             }
-            return commitTemp(tempFile, outputFile)
+            return ArchiveIo.commitTemp(tempFile, outputFile)
         }
 
         override fun close() {
@@ -435,25 +435,6 @@ internal object SuperImagePacker {
                     position++
                 }
             }
-        }
-    }
-
-    private fun writeChannelFully(
-        channel: FileChannel,
-        position: Long,
-        data: ByteArray,
-        offset: Int,
-        length: Int,
-    ) {
-        var current = position
-        var sourceOffset = offset
-        var remaining = length
-        while (remaining > 0) {
-            val written = channel.write(ByteBuffer.wrap(data, sourceOffset, remaining), current)
-            if (written <= 0) throw IOException("Cannot write super image")
-            current += written.toLong()
-            sourceOffset += written
-            remaining -= written
         }
     }
 
@@ -947,7 +928,7 @@ internal object SuperImagePacker {
     ): Long {
         var current = startCurrent
         FileInputStream(source).use { input ->
-            skipFully(input, fileOffset)
+            ArchiveIo.skipFully(input, fileOffset, "Unexpected EOF")
             val buffer = ByteArray(COPY_BUFFER)
             var remaining = length
             while (remaining > 0L) {
@@ -1202,34 +1183,6 @@ internal object SuperImagePacker {
     private fun alignUpSector(value: Long): Long = alignUp(value, 2048L)
 
     private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
-
-    private fun skipFully(
-        input: InputStream,
-        bytes: Long,
-    ) {
-        var remaining = bytes
-        while (remaining > 0L) {
-            val skipped = input.skip(remaining)
-            if (skipped > 0L) {
-                remaining -= skipped
-            } else {
-                if (input.read() < 0) throw EOFException("Unexpected EOF")
-                remaining--
-            }
-        }
-    }
-
-    private fun commitTemp(
-        temp: File,
-        dest: File,
-    ): Boolean {
-        if (temp.renameTo(dest)) return true
-        return runCatching {
-            temp.copyTo(dest, overwrite = true)
-            temp.delete()
-            true
-        }.getOrDefault(false)
-    }
 
     internal data class ImageLayout(
         val partition: String,

@@ -1,14 +1,11 @@
 package io.github.rhythmcache.dioxamine.dsh
 
-import android.content.Context
 import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
-import io.github.rhythmcache.dioxamine.core.DeviceConnection
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecCodes
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecException
 import io.github.rhythmcache.dioxamine.fastboot.FastbootSlotResolver
 import io.github.rhythmcache.dioxamine.fastboot.FastbootTargetChecks
-import io.github.rhythmcache.dioxamine.fastboot.FastbootDevice
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatchedSource
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatcher
 import io.github.rhythmcache.dioxamine.plugin.ArchiveExtractOptions
@@ -39,12 +36,9 @@ import java.io.RandomAccessFile
  * foreground service can call exactly the same implementation as a plugin.
  */
 class DioxOps(
-    private val context: Context,
     private val pathResolver: (String) -> File,
     private val adbClientProvider: () -> AdbClient?,
-    private val adbDeviceProvider: () -> DeviceConnection?,
     private val fastbootClientProvider: () -> FastbootClient?,
-    private val fastbootDeviceProvider: () -> FastbootDevice?,
     private val controls: PluginDeviceControls = PluginDeviceControls(),
 ) {
     companion object {
@@ -67,6 +61,12 @@ class DioxOps(
 
     private fun requireFastboot(): FastbootClient =
         fastbootClientProvider() ?: throw DioxException(FastbootExecCodes.NO_DEVICE, "No active fastboot device")
+
+    private fun infoResult(info: List<String>): JsonElement =
+        buildJsonObject {
+            put("success", true)
+            put("info", buildJsonArray { info.forEach { add(JsonPrimitive(it)) } })
+        }
 
     suspend fun getVar(name: String): String =
         withContext(Dispatchers.IO) {
@@ -177,10 +177,7 @@ class DioxOps(
             fastbootMutex.withLock {
                 val info = mutableListOf<String>()
                 requireFastboot().erase(partition) { info += it }
-                buildJsonObject {
-                    put("success", true)
-                    put("info", buildJsonArray { info.forEach { add(JsonPrimitive(it)) } })
-                }
+                infoResult(info)
             }
         }
 
@@ -196,10 +193,7 @@ class DioxOps(
                     }
                 val info = mutableListOf<String>()
                 client.setActive(target) { info += it }
-                buildJsonObject {
-                    put("success", true)
-                    put("info", buildJsonArray { info.forEach { add(JsonPrimitive(it)) } })
-                }
+                infoResult(info)
             }
         }
 
@@ -222,10 +216,7 @@ class DioxOps(
                 } else {
                     client.reboot(normalized) { info += it }
                 }
-                buildJsonObject {
-                    put("success", true)
-                    put("info", buildJsonArray { info.forEach { add(JsonPrimitive(it)) } })
-                }
+                infoResult(info)
             }
         }
 

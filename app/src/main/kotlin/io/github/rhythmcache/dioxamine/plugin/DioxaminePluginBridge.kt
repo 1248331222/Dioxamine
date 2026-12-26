@@ -68,6 +68,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -98,6 +99,7 @@ private data class DialogRequestPayload(
 
 private data class TrackedForward(val client: AdbClient, val local: String)
 private data class TrackedReverse(val client: AdbClient, val remote: String)
+private data class HttpRequestSpec(val request: JSONObject, val url: URL)
 private const val MAX_STAGE_DATA_BASE64_LENGTH = 24 * 1024 * 1024 // ~16MB decoded payload limit
 
 class DioxaminePluginBridge(
@@ -143,12 +145,9 @@ class DioxaminePluginBridge(
 
     private val dioxOps: DioxOps by lazy {
         DioxOps(
-            context = context,
             pathResolver = { path -> PluginStorage.resolve(context, path) },
             adbClientProvider = getActiveClient,
-            adbDeviceProvider = getActiveDevice,
             fastbootClientProvider = getActiveFastbootClient,
-            fastbootDeviceProvider = getActiveFastbootDevice,
             controls = deviceControls,
         )
     }
@@ -193,6 +192,14 @@ class DioxaminePluginBridge(
         evaluateJs("window.__dioxamine_resolve($encodedId, $encodedResult)")
     }
 
+    private fun resolveJson(callbackId: String, block: JsonObjectBuilder.() -> Unit) {
+        resolve(callbackId, buildJsonObject(block))
+    }
+
+    private fun JsonObjectBuilder.putStrings(key: String, values: Iterable<String>) {
+        put(key, buildJsonArray { values.forEach { add(it) } })
+    }
+
     private fun reject(
         callbackId: String,
         message: String,
@@ -223,6 +230,128 @@ class DioxaminePluginBridge(
             e is java.io.FileNotFoundException -> FastbootExecCodes.FILE_NOT_FOUND
             else -> FastbootExecCodes.IO_ERROR
         }
+
+    private fun ioCall(callbackId: String, body: suspend () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                body()
+            } catch (e: Exception) {
+                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun ioCallRaw(callbackId: String, body: suspend () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                body()
+            } catch (e: Exception) {
+                reject(callbackId, e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun ioCallFastboot(callbackId: String, body: suspend () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                body()
+            } catch (e: FastbootExecException) {
+                reject(callbackId, e.code, e.message ?: e.code)
+            } catch (e: Exception) {
+                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun ioCallDiox(callbackId: String, body: suspend () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                body()
+            } catch (e: DioxException) {
+                reject(callbackId, e.code, e.raw)
+            } catch (e: Exception) {
+                reject(callbackId, e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun ioCallArchive(callbackId: String, body: suspend () -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                body()
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            }
+        }
+    }
+
+    private fun activeAdbClient(callbackId: String): AdbClient? =
+        getActiveClient() ?: run {
+            reject(callbackId, "No active device")
+            null
+        }
+
+    private fun activeFastbootClient(callbackId: String): FastbootClient? =
+        getActiveFastbootClient() ?: run {
+            reject(callbackId, "No active fastboot device")
+            null
+        }
+
+    private fun resolveSafFile(callbackId: String, requestId: String) =
+        safBridge.resolveFileDescriptorAndSize(requestId) ?: run {
+            reject(callbackId, "Invalid or expired safRequestId")
+            null
+        }
+
+    private fun emitFastbootInfo(opId: String, info: String) {
+        val encodedInfo = Json.encodeToString(String.serializer(), info)
+        val encodedOpId = Json.encodeToString(String.serializer(), opId)
+        evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+    }
+
+    private fun parseHttpRequest(
+        callbackId: String,
+        requestJson: String,
+        checkResolvedIp: Boolean = true,
+    ): HttpRequestSpec? {
+        val req = JSONObject(requestJson)
+        val urlString = req.getString("url").trim()
+        val parsedUrl =
+            runCatching { URL(urlString) }.getOrElse {
+                reject(callbackId, "Malformed URL: $urlString")
+                return null
+            }
+        val protocol = parsedUrl.protocol.lowercase()
+        if (protocol != "http" && protocol != "https") {
+            reject(callbackId, "Unsupported URL scheme '$protocol'. Only http and https are allowed.")
+            return null
+        }
+        val rawHost = parsedUrl.host.lowercase()
+        if (rawHost.isBlank()) {
+            reject(callbackId, "URL host cannot be empty")
+            return null
+        }
+        if (rawHost == "169.254.169.254" || rawHost == "metadata.google.internal" ||
+            rawHost.endsWith(".metadata.google.internal")
+        ) {
+            reject(callbackId, "Access to cloud metadata endpoints is blocked")
+            return null
+        }
+        if (checkResolvedIp && runCatching { InetAddress.getByName(rawHost) }.getOrNull()?.hostAddress == "169.254.169.254") {
+            reject(callbackId, "Access to cloud metadata endpoints is blocked")
+            return null
+        }
+        return HttpRequestSpec(req, parsedUrl)
+    }
+
+    private fun applyRequestHeaders(connection: HttpURLConnection, headers: JSONObject?) {
+        if (headers == null) return
+        val keys = headers.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            connection.setRequestProperty(key, headers.getString(key))
+        }
+    }
 
     private suspend fun storageAllowed(path: String): Boolean {
         val file = File(path)
@@ -308,47 +437,31 @@ class DioxaminePluginBridge(
         const val PROGRESS_THROTTLE_MS = 200L
     }
 
-    private fun stepPartitionWithSlot(
-        partition: String,
-        slot: String?,
-    ): List<String> {
-        if (slot == null) return listOf(partition)
-        return FastbootArgvParser.applySlot(partition, slot)
-    }
-
     @JavascriptInterface
-    fun getActiveDevice(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val client = getActiveClient()
-                val device = getActiveDevice()
-                if (client == null) {
-                    resolve(callbackId, JsonNull)
-                } else {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("connected", true)
-                            if (device != null) {
-                                put("id", device.id)
-                                put("label", device.label)
-                                device.model?.let { put("model", it) }
-                                device.androidVersion?.let { put("androidVersion", it) }
-                                device.apiLevel?.let { put("apiLevel", it) }
-                                device.uniqueId?.let { put("uniqueId", it) }
-                                put("isRoot", device.isRoot)
-                                put("transport", device.transport.name)
-                                put("mode", device.mode.name)
-                                put("supportsShellV2", device.supportsShellV2)
-                            }
-                        },
-                    )
+    fun getActiveDevice(callbackId: String) =
+        ioCallRaw(callbackId) {
+            val client = getActiveClient()
+            val device = getActiveDevice()
+            if (client == null) {
+                resolve(callbackId, JsonNull)
+            } else {
+                resolveJson(callbackId) {
+                    put("connected", true)
+                    if (device != null) {
+                        put("id", device.id)
+                        put("label", device.label)
+                        device.model?.let { put("model", it) }
+                        device.androidVersion?.let { put("androidVersion", it) }
+                        device.apiLevel?.let { put("apiLevel", it) }
+                        device.uniqueId?.let { put("uniqueId", it) }
+                        put("isRoot", device.isRoot)
+                        put("transport", device.transport.name)
+                        put("mode", device.mode.name)
+                        put("supportsShellV2", device.supportsShellV2)
+                    }
                 }
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
             }
         }
-    }
 
     @JavascriptInterface
     fun shellExec(
@@ -357,33 +470,16 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.SHELL,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: shell")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 val result = client.shell(cmd)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("exitCode", result.exitCode)
-                        put("stdout", result.stdoutText)
-                        put("stderr", result.stderrText)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("exitCode", result.exitCode)
+                    put("stdout", result.stdoutText)
+                    put("stderr", result.stderrText)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -394,23 +490,9 @@ class DioxaminePluginBridge(
     fun openInteractiveShell(callbackId: String) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.SHELL,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: shell")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 val session = client.openInteractiveShell(terminalType = "xterm-256color")
                 val sessionId = UUID.randomUUID().toString()
@@ -565,23 +647,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.PULL,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: pull")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.PULL, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 val outputStream =
                     safBridge.resolveOutputStream(safRequestId)
@@ -618,23 +686,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.PUSH,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: push")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.PUSH, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 val inputStream =
                     safBridge.resolveInputStream(localSafRequestId)
@@ -693,23 +747,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FORWARD,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: forward")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FORWARD, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 client.forward.add(local = local, remote = remote)
                 portMappingsMutex.withLock {
@@ -730,23 +770,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.REVERSE,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: reverse")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.REVERSE, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 client.reverse.add(local = remote, remote = local)
                 portMappingsMutex.withLock {
@@ -766,23 +792,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FORWARD,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: forward")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FORWARD, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 client.forward.remove(local)
                 portMappingsMutex.withLock {
@@ -802,23 +814,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.REVERSE,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: reverse")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.REVERSE, callbackId)) return@launch
 
-                val client = getActiveClient()
-                if (client == null) {
-                    reject(callbackId, "No active device")
-                    return@launch
-                }
+                val client = activeAdbClient(callbackId) ?: return@launch
 
                 client.reverse.remove(remote)
                 portMappingsMutex.withLock {
@@ -1040,15 +1038,12 @@ class DioxaminePluginBridge(
     fun getLocaleInfoAsync(callbackId: String) {
         try {
             val info = getPluginLocaleInfo(context)
-            resolve(
-                callbackId,
-                buildJsonObject {
-                    put("language", info.language)
-                    put("languageTag", info.languageTag)
-                    put("isRtl", info.isRtl)
-                    put("displayName", info.displayName)
-                },
-            )
+            resolveJson(callbackId) {
+                put("language", info.language)
+                put("languageTag", info.languageTag)
+                put("isRtl", info.isRtl)
+                put("displayName", info.displayName)
+            }
         } catch (e: Exception) {
             reject(callbackId, e.message ?: e.toString())
         }
@@ -1081,16 +1076,13 @@ class DioxaminePluginBridge(
     @JavascriptInterface
     fun getAppVersionAsync(callbackId: String) {
         try {
-            resolve(
-                callbackId,
-                buildJsonObject {
-                    put("versionName", BuildConfig.VERSION_NAME)
-                    put("versionCode", BuildConfig.VERSION_CODE)
-                    put("version", BuildConfig.VERSION_NAME)
-                    put("appName", context.getString(R.string.app_name))
-                    put("applicationId", BuildConfig.APPLICATION_ID)
-                },
-            )
+            resolveJson(callbackId) {
+                put("versionName", BuildConfig.VERSION_NAME)
+                put("versionCode", BuildConfig.VERSION_CODE)
+                put("version", BuildConfig.VERSION_NAME)
+                put("appName", context.getString(R.string.app_name))
+                put("applicationId", BuildConfig.APPLICATION_ID)
+            }
         } catch (e: Exception) {
             reject(callbackId, e.message ?: e.toString())
         }
@@ -1220,68 +1212,19 @@ class DioxaminePluginBridge(
     fun httpRequest(requestJson: String, callbackId: String) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted = permissionGate.checkPermission(
-                    pluginId = pluginId,
-                    pluginName = pluginName,
-                    declaredPermissions = declaredPermissions,
-                    required = PluginPermission.NETWORK,
-                )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: network")
-                    return@launch
-                }
-
-                val req = JSONObject(requestJson)
-                val urlString = req.getString("url").trim()
+                if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
+                val spec = parseHttpRequest(callbackId, requestJson) ?: return@launch
+                val req = spec.request
                 val method = req.optString("method", "GET").uppercase().trim()
                 val body = if (req.isNull("body")) null else req.optString("body")
                 val timeoutMs = req.optInt("timeoutMs", 15000).coerceIn(1000, 60000)
-                val headersObj = req.optJSONObject("headers")
-
-                val parsedUrl = runCatching { URL(urlString) }.getOrElse {
-                    reject(callbackId, "Malformed URL: $urlString")
-                    return@launch
-                }
-
-                val protocol = parsedUrl.protocol.lowercase()
-                if (protocol != "http" && protocol != "https") {
-                    reject(callbackId, "Unsupported URL scheme '$protocol'. Only http and https are allowed.")
-                    return@launch
-                }
-
-                val rawHost = parsedUrl.host.lowercase()
-                if (rawHost.isBlank()) {
-                    reject(callbackId, "URL host cannot be empty")
-                    return@launch
-                }
-
-                // SSRF Protection: Block cloud metadata service endpoints (AWS/GCP/Azure link-local 169.254.169.254)
-                if (rawHost == "169.254.169.254" || rawHost == "metadata.google.internal" || rawHost.endsWith(".metadata.google.internal")) {
-                    reject(callbackId, "Access to cloud metadata endpoints is blocked")
-                    return@launch
-                }
-
-                // Verify resolved IP address is not pointing to cloud metadata service
-                val resolvedIp = runCatching { InetAddress.getByName(rawHost) }.getOrNull()
-                if (resolvedIp?.hostAddress == "169.254.169.254") {
-                    reject(callbackId, "Access to cloud metadata endpoints is blocked")
-                    return@launch
-                }
-
-                val connection = (parsedUrl.openConnection() as HttpURLConnection).apply {
+                val connection = (spec.url.openConnection() as HttpURLConnection).apply {
                     requestMethod = method
                     connectTimeout = timeoutMs
                     readTimeout = timeoutMs
                     instanceFollowRedirects = true
-                    if (headersObj != null) {
-                        val keys = headersObj.keys()
-                        while (keys.hasNext()) {
-                            val key = keys.next()
-                            setRequestProperty(key, headersObj.getString(key))
-                        }
-                    }
+                    applyRequestHeaders(this, req.optJSONObject("headers"))
                 }
-
                 if (body != null && (method == "POST" || method == "PUT" || method == "PATCH")) {
                     connection.doOutput = true
                     val bytes = body.toByteArray(Charsets.UTF_8)
@@ -1291,17 +1234,12 @@ class DioxaminePluginBridge(
                         out.flush()
                     }
                 }
-
                 val statusCode = connection.responseCode
                 val statusMessage = runCatching { connection.responseMessage }.getOrNull() ?: ""
-
                 val encoding = req.optString("encoding", "text").lowercase().trim()
                 val responseText = runCatching {
-                    val stream = if (statusCode >= 400) {
-                        connection.errorStream ?: connection.inputStream
-                    } else {
-                        connection.inputStream
-                    } ?: return@runCatching ""
+                    val stream = if (statusCode >= 400) connection.errorStream ?: connection.inputStream else connection.inputStream
+                    if (stream == null) return@runCatching ""
                     if (encoding == "base64") {
                         val bytes = stream.use { it.readBytes() }
                         if (bytes.size > 32 * 1024 * 1024) {
@@ -1312,27 +1250,19 @@ class DioxaminePluginBridge(
                         stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     }
                 }.getOrDefault("")
-
                 val responseHeaders = buildJsonObject {
                     connection.headerFields.forEach { (k, v) ->
-                        if (k != null && v.isNotEmpty()) {
-                            put(k, v.joinToString(", "))
-                        }
+                        if (k != null && v.isNotEmpty()) put(k, v.joinToString(", "))
                     }
                 }
-
                 connection.disconnect()
-
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("status", statusCode)
-                        put("statusText", statusMessage)
-                        put("data", responseText)
-                        put("encoding", encoding)
-                        put("headers", responseHeaders)
-                    }
-                )
+                resolveJson(callbackId) {
+                    put("status", statusCode)
+                    put("statusText", statusMessage)
+                    put("data", responseText)
+                    put("encoding", encoding)
+                    put("headers", responseHeaders)
+                }
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "httpRequest failed for $pluginId", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -1389,123 +1319,89 @@ class DioxaminePluginBridge(
         }
 
     @JavascriptInterface
-    fun fsGetRoots(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val granted = PluginStorage.hasFullAccess(context)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("allFilesAccess", granted)
-                        put("storageDeclared", declaredPermissions.contains(PluginPermission.STORAGE))
-                        put(
-                            "roots",
-                            buildJsonArray {
-                                PluginStorage.roots(context).forEach { root ->
-                                    val file = File(root.path)
-                                    add(
-                                        buildJsonObject {
-                                            put("path", root.path)
-                                            put("label", root.label)
-                                            put("kind", root.kind)
-                                            put("readable", file.canRead())
-                                            put("writable", file.canWrite())
-                                        },
-                                    )
-                                }
-                            },
-                        )
+    fun fsGetRoots(callbackId: String) =
+        ioCallRaw(callbackId) {
+            val granted = PluginStorage.hasFullAccess(context)
+            resolveJson(callbackId) {
+                put("allFilesAccess", granted)
+                put("storageDeclared", declaredPermissions.contains(PluginPermission.STORAGE))
+                put(
+                    "roots",
+                    buildJsonArray {
+                        PluginStorage.roots(context).forEach { root ->
+                            val file = File(root.path)
+                            add(
+                                buildJsonObject {
+                                    put("path", root.path)
+                                    put("label", root.label)
+                                    put("kind", root.kind)
+                                    put("readable", file.canRead())
+                                    put("writable", file.canWrite())
+                                },
+                            )
+                        }
                     },
                 )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
             }
         }
-    }
 
     @JavascriptInterface
-    fun requestStorageAccess(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                if (PluginStorage.hasFullAccess(context)) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("granted", true)
-                            put("alreadyGranted", true)
-                        },
-                    )
-                    return@launch
+    fun requestStorageAccess(callbackId: String) =
+        ioCallRaw(callbackId) {
+            if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@ioCallRaw
+            if (PluginStorage.hasFullAccess(context)) {
+                resolveJson(callbackId) {
+                    put("granted", true)
+                    put("alreadyGranted", true)
                 }
-                val opened = PluginStorage.requestAccess(context)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("granted", PluginStorage.hasFullAccess(context))
-                        put("openedSettings", opened)
+                return@ioCallRaw
+            }
+            val opened = PluginStorage.requestAccess(context)
+            resolveJson(callbackId) {
+                put("granted", PluginStorage.hasFullAccess(context))
+                put("openedSettings", opened)
+            }
+        }
+
+    @JavascriptInterface
+    fun fsStat(path: String, callbackId: String) =
+        ioCallDiox(callbackId) {
+            if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@ioCallDiox
+            resolve(callbackId, dioxOps.stat(PluginStorage.resolve(context, path)))
+        }
+
+    @JavascriptInterface
+    fun fsList(path: String, callbackId: String) =
+        ioCallRaw(callbackId) {
+            if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@ioCallRaw
+            val dir = PluginStorage.resolve(context, path)
+            if (!dir.exists()) {
+                reject(callbackId, "Path does not exist: ${dir.absolutePath}")
+                return@ioCallRaw
+            }
+            if (!dir.isDirectory) {
+                reject(callbackId, "Not a directory: ${dir.absolutePath}")
+                return@ioCallRaw
+            }
+            val children =
+                dir.listFiles() ?: run {
+                    reject(callbackId, "Cannot list directory: ${dir.absolutePath}")
+                    return@ioCallRaw
+                }
+            children.sortWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+            resolveJson(callbackId) {
+                put("path", dir.absolutePath)
+                put("count", children.size)
+                put(
+                    "entries",
+                    buildJsonArray {
+                        children.take(5000).forEach { child ->
+                            add(fileEntryJson(child))
+                        }
                     },
                 )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
             }
         }
-    }
-
-    @JavascriptInterface
-    fun fsStat(path: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                resolve(callbackId, dioxOps.stat(PluginStorage.resolve(context, path)))
-            } catch (e: DioxException) {
-                reject(callbackId, e.code, e.raw)
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun fsList(path: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                val dir = PluginStorage.resolve(context, path)
-                if (!dir.exists()) {
-                    reject(callbackId, "Path does not exist: ${dir.absolutePath}")
-                    return@launch
-                }
-                if (!dir.isDirectory) {
-                    reject(callbackId, "Not a directory: ${dir.absolutePath}")
-                    return@launch
-                }
-                val children =
-                    dir.listFiles() ?: run {
-                        reject(callbackId, "Cannot list directory: ${dir.absolutePath}")
-                        return@launch
-                    }
-                children.sortWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("path", dir.absolutePath)
-                        put("count", children.size)
-                        put(
-                            "entries",
-                            buildJsonArray {
-                                children.take(5000).forEach { child ->
-                                    add(fileEntryJson(child))
-                                }
-                            },
-                        )
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
-            }
-        }
-    }
 
     @JavascriptInterface
     fun fsReadFile(
@@ -1541,16 +1437,13 @@ class DioxaminePluginBridge(
                     }
                 }
                 val encoded = Base64.encodeToString(buffer, Base64.NO_WRAP)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("size", size)
-                        put("offset", offset)
-                        put("bytesRead", toRead)
-                        put("eof", offset + toRead >= size)
-                        put("base64", encoded)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("size", size)
+                    put("offset", offset)
+                    put("bytesRead", toRead)
+                    put("eof", offset + toRead >= size)
+                    put("base64", encoded)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1603,14 +1496,11 @@ class DioxaminePluginBridge(
                 }
                 file.parentFile?.mkdirs()
                 FileOutputStream(file, append).use { it.write(bytes) }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("path", file.absolutePath)
-                        put("bytesWritten", bytes.size)
-                        put("size", file.length())
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("path", file.absolutePath)
+                    put("bytesWritten", bytes.size)
+                    put("size", file.length())
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1642,25 +1532,17 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun fsMkdirs(path: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                val dir = PluginStorage.resolve(context, path)
-                val created = dir.mkdirs()
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("path", dir.absolutePath)
-                        put("created", created)
-                        put("isDirectory", dir.isDirectory)
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
+    fun fsMkdirs(path: String, callbackId: String) =
+        ioCallRaw(callbackId) {
+            if (!requirePermission(PluginPermission.STORAGE, callbackId)) return@ioCallRaw
+            val dir = PluginStorage.resolve(context, path)
+            val created = dir.mkdirs()
+            resolveJson(callbackId) {
+                put("path", dir.absolutePath)
+                put("created", created)
+                put("isDirectory", dir.isDirectory)
             }
         }
-    }
 
     @JavascriptInterface
     fun fsDelete(
@@ -1682,13 +1564,10 @@ class DioxaminePluginBridge(
                     } else {
                         file.delete()
                     }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("deleted", deleted)
-                        put("path", file.absolutePath)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("deleted", deleted)
+                    put("path", file.absolutePath)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1712,13 +1591,10 @@ class DioxaminePluginBridge(
                 }
                 dest.parentFile?.mkdirs()
                 val renamed = source.renameTo(dest)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("renamed", renamed)
-                        put("path", dest.absolutePath)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("renamed", renamed)
+                    put("path", dest.absolutePath)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1758,13 +1634,10 @@ class DioxaminePluginBridge(
                         }
                     }
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("path", dest.absolutePath)
-                        put("bytes", bytes)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("path", dest.absolutePath)
+                    put("bytes", bytes)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1802,13 +1675,10 @@ class DioxaminePluginBridge(
                 } finally {
                     runCatching { input.close() }
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("path", dest.absolutePath)
-                        put("bytes", bytes)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("path", dest.absolutePath)
+                    put("bytes", bytes)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1849,13 +1719,10 @@ class DioxaminePluginBridge(
                 } finally {
                     runCatching { output.close() }
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("bytes", bytes)
-                        put("name", source.name)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("bytes", bytes)
+                    put("name", source.name)
+                }
             } catch (e: Exception) {
                 reject(callbackId, e.message ?: e.toString())
             }
@@ -1880,6 +1747,36 @@ class DioxaminePluginBridge(
                 },
             )
         return if (archiveTasks.putIfAbsent(taskId, reporter) == null) reporter else null
+    }
+
+    private fun runArchiveTask(
+        optionsJson: String,
+        callbackId: String,
+        block: suspend (JSONObject, String, ArchiveTaskReporter) -> Unit,
+    ) {
+        val options =
+            try {
+                JSONObject(optionsJson.ifBlank { "{}" })
+            } catch (e: JSONException) {
+                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
+                return
+            }
+        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
+        val reporter = registerArchiveTask(taskId, callbackId)
+        if (reporter == null) {
+            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
+                block(options, taskId, reporter)
+            } catch (e: Exception) {
+                rejectArchiveError(callbackId, e)
+            } finally {
+                archiveTasks.remove(taskId, reporter)
+            }
+        }
     }
 
     private fun emitArchiveTaskProgress(
@@ -1938,69 +1835,53 @@ class DioxaminePluginBridge(
         }
 
     @JavascriptInterface
-    fun archiveDetect(path: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val file = PluginStorage.resolve(context, path)
-                if (!file.isFile) {
-                    reject(callbackId, "Not a file: ${file.absolutePath}")
-                    return@launch
-                }
-                val format = ArchiveSupport.detect(file)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("format", format.id)
-                        put("label", format.label)
-                        put("supported", format != ArchiveFormat.UNKNOWN)
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
+    fun archiveDetect(path: String, callbackId: String) =
+        ioCallRaw(callbackId) {
+            if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@ioCallRaw
+            val file = PluginStorage.resolve(context, path)
+            if (!file.isFile) {
+                reject(callbackId, "Not a file: ${file.absolutePath}")
+                return@ioCallRaw
+            }
+            val format = ArchiveSupport.detect(file)
+            resolveJson(callbackId) {
+                put("format", format.id)
+                put("label", format.label)
+                put("supported", format != ArchiveFormat.UNKNOWN)
             }
         }
-    }
 
     @JavascriptInterface
-    fun archiveList(path: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val file = PluginStorage.resolve(context, path)
-                if (!file.isFile) {
-                    reject(callbackId, "Not a file: ${file.absolutePath}")
-                    return@launch
-                }
-                val format = ArchiveSupport.detect(file)
-                val entries = ArchiveSupport.list(file)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("format", format.id)
-                        put("path", file.absolutePath)
-                        put("count", entries.size)
-                        put(
-                            "entries",
-                            buildJsonArray {
-                                entries.forEach { entry ->
-                                    add(
-                                        buildJsonObject {
-                                            put("name", entry.name)
-                                            put("size", entry.size)
-                                            put("isDirectory", entry.isDirectory)
-                                        },
-                                    )
-                                }
-                            },
-                        )
+    fun archiveList(path: String, callbackId: String) =
+        ioCallRaw(callbackId) {
+            if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@ioCallRaw
+            val file = PluginStorage.resolve(context, path)
+            if (!file.isFile) {
+                reject(callbackId, "Not a file: ${file.absolutePath}")
+                return@ioCallRaw
+            }
+            val format = ArchiveSupport.detect(file)
+            val entries = ArchiveSupport.list(file)
+            resolveJson(callbackId) {
+                put("format", format.id)
+                put("path", file.absolutePath)
+                put("count", entries.size)
+                put(
+                    "entries",
+                    buildJsonArray {
+                        entries.forEach { entry ->
+                            add(
+                                buildJsonObject {
+                                    put("name", entry.name)
+                                    put("size", entry.size)
+                                    put("isDirectory", entry.isDirectory)
+                                },
+                            )
+                        }
                     },
                 )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
             }
         }
-    }
 
     @JavascriptInterface
     fun archiveExtract(
@@ -2055,190 +1936,241 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun archiveInspectFlashPackage(path: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val file = PluginStorage.resolve(context, path)
-                if (!file.isFile) {
-                    reject(callbackId, "Not a file: ${file.absolutePath}")
-                    return@launch
-                }
-                resolve(callbackId, dioxOps.inspect(file))
-            } catch (e: DioxException) {
-                reject(callbackId, e.code, e.raw)
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
+    fun archiveInspectFlashPackage(path: String, callbackId: String) =
+        ioCallDiox(callbackId) {
+            if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@ioCallDiox
+            val file = PluginStorage.resolve(context, path)
+            if (!file.isFile) {
+                reject(callbackId, "Not a file: ${file.absolutePath}")
+                return@ioCallDiox
             }
+            resolve(callbackId, dioxOps.inspect(file))
         }
-    }
 
     @JavascriptInterface
-    fun archivePayloadInspect(path: String, optionsJson: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val file = PluginStorage.resolve(context, path)
-                if (!file.isFile) {
-                    throw FileNotFoundException("Payload file does not exist: ${file.absolutePath}")
-                }
-                if (!isAppSandboxPath(file) && !requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
-                val inspection = PayloadArchive.inspect(file)
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("source", inspection.source)
-                        put("payloadPath", inspection.payloadPath)
-                        put("version", inspection.version)
-                        put("payloadCompression", inspection.payloadCompression)
-                        put("payloadStored", inspection.payloadStored)
-                        put("isFull", inspection.manifest.isFull)
-                        put("blockSize", inspection.manifest.blockSize)
-                        put(
-                            "partitions",
-                            buildJsonArray {
-                                inspection.manifest.partitions.forEach { partition ->
-                                    add(payloadPartitionJson(partition, inspection.manifest.blockSize))
-                                }
-                            },
-                        )
-                        put(
-                            "warnings",
-                            buildJsonArray { inspection.warnings.forEach { add(it) } },
-                        )
+    fun archivePayloadInspect(path: String, optionsJson: String, callbackId: String) =
+        ioCallArchive(callbackId) {
+            if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@ioCallArchive
+            val file = PluginStorage.resolve(context, path)
+            if (!file.isFile) {
+                throw FileNotFoundException("Payload file does not exist: ${file.absolutePath}")
+            }
+            if (!isAppSandboxPath(file) && !requirePermission(PluginPermission.STORAGE, callbackId)) return@ioCallArchive
+            val inspection = PayloadArchive.inspect(file)
+            resolveJson(callbackId) {
+                put("source", inspection.source)
+                put("payloadPath", inspection.payloadPath)
+                put("version", inspection.version)
+                put("payloadCompression", inspection.payloadCompression)
+                put("payloadStored", inspection.payloadStored)
+                put("isFull", inspection.manifest.isFull)
+                put("blockSize", inspection.manifest.blockSize)
+                put(
+                    "partitions",
+                    buildJsonArray {
+                        inspection.manifest.partitions.forEach { partition ->
+                            add(payloadPartitionJson(partition, inspection.manifest.blockSize))
+                        }
                     },
                 )
-            } catch (e: Exception) {
-                rejectArchiveError(callbackId, e)
+                put(
+                    "warnings",
+                    buildJsonArray { inspection.warnings.forEach { add(it) } },
+                )
             }
         }
-    }
 
     @JavascriptInterface
-    fun archivePayloadExtract(path: String, destPath: String, optionsJson: String, callbackId: String) {
-        val options =
-            try {
-                JSONObject(optionsJson.ifBlank { "{}" })
-            } catch (e: JSONException) {
-                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
-                return
+    fun archivePayloadExtract(path: String, destPath: String, optionsJson: String, callbackId: String) =
+        runArchiveTask(optionsJson, callbackId) { options, taskId, reporter ->
+            val source = PluginStorage.resolve(context, path)
+            if (!source.isFile) {
+                throw FileNotFoundException("Payload file does not exist: ${source.absolutePath}")
             }
-        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
-        val reporter = registerArchiveTask(taskId, callbackId)
-        if (reporter == null) {
-            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
-            return
+            val dest = PluginStorage.resolve(context, destPath)
+            if ((!isAppSandboxPath(source) || !isAppSandboxPath(dest)) && !requirePermission(PluginPermission.STORAGE, callbackId)) {
+                return@runArchiveTask
+            }
+            val selected = mutableListOf<String>()
+            options.optJSONArray("partitions")?.let { array ->
+                for (i in 0 until array.length()) {
+                    array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { selected += it }
+                }
+            }
+            val result =
+                PayloadArchive.extract(
+                    file = source,
+                    destDir = dest,
+                    options =
+                        PayloadExtractOptions(
+                            partitions = selected.takeIf { it.isNotEmpty() },
+                            overwrite = options.optBoolean("overwrite", true),
+                            verify = options.optBoolean("verify", true),
+                            threads = options.optInt("threads", 0),
+                        ),
+                    reporter = reporter,
+                    tempDir = archiveTempDir(),
+                )
+            resolveJson(callbackId) {
+                put("taskId", taskId)
+                put("destDir", result.destDir)
+                put("files", result.files)
+                put("bytes", result.bytes)
+                put(
+                    "partitions",
+                    buildJsonArray {
+                        result.partitions.forEach { partition ->
+                            add(
+                                buildJsonObject {
+                                    put("name", partition.name)
+                                    put("path", partition.path)
+                                    put("size", partition.size)
+                                    put("sha256", partition.sha256)
+                                },
+                            )
+                        }
+                    },
+                )
+                put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
+                put("threads", result.threads)
+                put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+            }
         }
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val source = PluginStorage.resolve(context, path)
-                if (!source.isFile) {
-                    throw FileNotFoundException("Payload file does not exist: ${source.absolutePath}")
+
+    @JavascriptInterface
+    fun archiveSuperPack(optionsJson: String, callbackId: String) =
+        runArchiveTask(optionsJson, callbackId) { options, taskId, reporter ->
+            if (!options.has("outputPath") || !options.has("superSize") ||
+                !options.has("groupMaxA") || !options.has("groupMaxB") || !options.has("images")
+            ) {
+                throw IllegalArgumentException("outputPath, superSize, groupMaxA, groupMaxB and images are required")
+            }
+            val output = PluginStorage.resolve(context, options.getString("outputPath"))
+            val imagesArray = options.optJSONArray("images") ?: throw IllegalArgumentException("images must be an array")
+            if (imagesArray.length() == 0) throw IllegalArgumentException("images cannot be empty")
+            val images = mutableListOf<SuperPackImage>()
+            for (i in 0 until imagesArray.length()) {
+                val item = imagesArray.optJSONObject(i) ?: throw IllegalArgumentException("images[$i] must be an object")
+                val partition = item.optString("partition").trim()
+                val imagePath = item.optString("path").trim()
+                if (partition.isEmpty() || imagePath.isEmpty()) {
+                    throw IllegalArgumentException("images[$i] needs partition and path")
                 }
-                val dest = PluginStorage.resolve(context, destPath)
-                if ((!isAppSandboxPath(source) || !isAppSandboxPath(dest)) && !requirePermission(PluginPermission.STORAGE, callbackId)) {
-                    return@launch
+                images += SuperPackImage(partition, PluginStorage.resolve(context, imagePath))
+            }
+            if ((!isAppSandboxPath(output) || images.any { !isAppSandboxPath(it.file) }) &&
+                !requirePermission(PluginPermission.STORAGE, callbackId)
+            ) {
+                return@runArchiveTask
+            }
+            val result =
+                SuperImagePacker.pack(
+                    SuperPackOptions(
+                        outputPath = output,
+                        superSize = options.getLong("superSize"),
+                        slot = options.optString("slot", "a"),
+                        groupMaxA = options.getLong("groupMaxA"),
+                        groupMaxB = options.getLong("groupMaxB"),
+                        metadataMaxSize = options.optInt("metadataMaxSize", 65536),
+                        metadataSlotCount = options.optInt("metadataSlotCount", 3),
+                        logicalBlockSize = options.optInt("logicalBlockSize", 4096),
+                        headerVersion = options.optString("headerVersion", "10.2"),
+                        virtualAb = options.optBoolean("virtualAb", true),
+                        sparse = options.optBoolean("sparse", true),
+                        verify = options.optBoolean("verify", true),
+                        overwrite = options.optBoolean("overwrite", true),
+                        images = images,
+                    ),
+                    reporter,
+                )
+            resolveJson(callbackId) {
+                put("taskId", taskId)
+                put("path", result.path)
+                put("size", result.size)
+                put("rawSize", result.rawSize)
+                put("sparse", result.sparse)
+                put("chunks", result.chunks)
+                put("totalBlocks", result.totalBlocks)
+                put("sha256", result.sha256)
+                put(
+                    "partitions",
+                    buildJsonArray {
+                        result.partitions.forEach { partition ->
+                            add(
+                                buildJsonObject {
+                                    put("name", partition.name)
+                                    put("slot", partition.slot)
+                                    put("startSector", partition.startSector)
+                                    put("sectors", partition.sectors)
+                                    put("bytes", partition.bytes)
+                                    put("source", partition.source)
+                                },
+                            )
+                        }
+                    },
+                )
+                put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+            }
+        }
+
+    private fun archiveTempDir(): File =
+        File(context.cacheDir, "archive_tmp").apply { mkdirs() }
+
+    @JavascriptInterface
+    fun archivePayloadToSuper(optionsJson: String, callbackId: String) =
+        runArchiveTask(optionsJson, callbackId) { options, taskId, reporter ->
+            val otaPath =
+                options.optString("otaPath").trim().ifBlank { options.optString("path").trim() }
+            if (otaPath.isEmpty()) {
+                throw IllegalArgumentException("otaPath is required")
+            }
+            listOf("outputPath", "superSize", "groupMaxA", "groupMaxB", "logicalPartitions").forEach { key ->
+                if (!options.has(key)) {
+                    throw IllegalArgumentException("$key is required")
                 }
-                val selected = mutableListOf<String>()
-                options.optJSONArray("partitions")?.let { array ->
+            }
+            val source = PluginStorage.resolve(context, otaPath)
+            if (!source.isFile) {
+                throw FileNotFoundException("Payload file does not exist: ${source.absolutePath}")
+            }
+            val output = PluginStorage.resolve(context, options.getString("outputPath"))
+            val destDir =
+                options.optString("destDir").trim().takeIf { it.isNotEmpty() }?.let {
+                    PluginStorage.resolve(context, it)
+                }
+            val logicalArray =
+                options.optJSONArray("logicalPartitions")
+                    ?: throw IllegalArgumentException("logicalPartitions must be an array")
+            val logical = mutableListOf<String>()
+            for (i in 0 until logicalArray.length()) {
+                logicalArray.optString(i).trim().takeIf { it.isNotEmpty() }?.let { logical += it }
+            }
+            if (logical.isEmpty()) {
+                throw IllegalArgumentException("logicalPartitions cannot be empty")
+            }
+            val physical =
+                if (options.has("physicalPartitions")) {
+                    val array =
+                        options.optJSONArray("physicalPartitions")
+                            ?: throw IllegalArgumentException("physicalPartitions must be an array")
+                    val list = mutableListOf<String>()
                     for (i in 0 until array.length()) {
-                        array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { selected += it }
+                        array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { list += it }
                     }
+                    list
+                } else {
+                    null
                 }
-                val result =
-                    PayloadArchive.extract(
-                        file = source,
-                        destDir = dest,
-                        options =
-                            PayloadExtractOptions(
-                                partitions = selected.takeIf { it.isNotEmpty() },
-                                overwrite = options.optBoolean("overwrite", true),
-                                verify = options.optBoolean("verify", true),
-                                threads = options.optInt("threads", 0),
-                            ),
-                        reporter = reporter,
-                        tempDir = archiveTempDir(),
-                    )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("taskId", taskId)
-                        put("destDir", result.destDir)
-                        put("files", result.files)
-                        put("bytes", result.bytes)
-                        put(
-                            "partitions",
-                            buildJsonArray {
-                                result.partitions.forEach { partition ->
-                                    add(
-                                        buildJsonObject {
-                                            put("name", partition.name)
-                                            put("path", partition.path)
-                                            put("size", partition.size)
-                                            put("sha256", partition.sha256)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
-                        put("threads", result.threads)
-                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
-                    },
-                )
-            } catch (e: Exception) {
-                rejectArchiveError(callbackId, e)
-            } finally {
-                archiveTasks.remove(taskId, reporter)
+            val paths = mutableListOf(source, output)
+            destDir?.let { paths += it }
+            if (paths.any { !isAppSandboxPath(it) } && !requirePermission(PluginPermission.STORAGE, callbackId)) {
+                return@runArchiveTask
             }
-        }
-    }
-
-    @JavascriptInterface
-    fun archiveSuperPack(optionsJson: String, callbackId: String) {
-        val options =
-            try {
-                JSONObject(optionsJson.ifBlank { "{}" })
-            } catch (e: JSONException) {
-                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
-                return
-            }
-        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
-        val reporter = registerArchiveTask(taskId, callbackId)
-        if (reporter == null) {
-            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                if (!options.has("outputPath") || !options.has("superSize") ||
-                    !options.has("groupMaxA") || !options.has("groupMaxB") || !options.has("images")
-                ) {
-                    throw IllegalArgumentException("outputPath, superSize, groupMaxA, groupMaxB and images are required")
-                }
-                val output = PluginStorage.resolve(context, options.getString("outputPath"))
-                val imagesArray = options.optJSONArray("images") ?: throw IllegalArgumentException("images must be an array")
-                if (imagesArray.length() == 0) throw IllegalArgumentException("images cannot be empty")
-                val images = mutableListOf<SuperPackImage>()
-                for (i in 0 until imagesArray.length()) {
-                    val item = imagesArray.optJSONObject(i) ?: throw IllegalArgumentException("images[$i] must be an object")
-                    val partition = item.optString("partition").trim()
-                    val imagePath = item.optString("path").trim()
-                    if (partition.isEmpty() || imagePath.isEmpty()) {
-                        throw IllegalArgumentException("images[$i] needs partition and path")
-                    }
-                    images += SuperPackImage(partition, PluginStorage.resolve(context, imagePath))
-                }
-                if ((!isAppSandboxPath(output) || images.any { !isAppSandboxPath(it.file) }) &&
-                    !requirePermission(PluginPermission.STORAGE, callbackId)
-                ) {
-                    return@launch
-                }
-                val result =
-                    SuperImagePacker.pack(
-                        SuperPackOptions(
+            val result =
+                PayloadArchive.payloadToSuper(
+                    file = source,
+                    options =
+                        PayloadToSuperOptions(
                             outputPath = output,
                             superSize = options.getLong("superSize"),
                             slot = options.optString("slot", "a"),
@@ -2252,295 +2184,128 @@ class DioxaminePluginBridge(
                             sparse = options.optBoolean("sparse", true),
                             verify = options.optBoolean("verify", true),
                             overwrite = options.optBoolean("overwrite", true),
-                            images = images,
-                        ),
-                        reporter,
-                    )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("taskId", taskId)
-                        put("path", result.path)
-                        put("size", result.size)
-                        put("rawSize", result.rawSize)
-                        put("sparse", result.sparse)
-                        put("chunks", result.chunks)
-                        put("totalBlocks", result.totalBlocks)
-                        put("sha256", result.sha256)
-                        put(
-                            "partitions",
-                            buildJsonArray {
-                                result.partitions.forEach { partition ->
-                                    add(
-                                        buildJsonObject {
-                                            put("name", partition.name)
-                                            put("slot", partition.slot)
-                                            put("startSector", partition.startSector)
-                                            put("sectors", partition.sectors)
-                                            put("bytes", partition.bytes)
-                                            put("source", partition.source)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
-                    },
-                )
-            } catch (e: Exception) {
-                rejectArchiveError(callbackId, e)
-            } finally {
-                archiveTasks.remove(taskId, reporter)
-            }
-        }
-    }
-
-    private fun archiveTempDir(): File =
-        File(context.cacheDir, "archive_tmp").apply { mkdirs() }
-
-    @JavascriptInterface
-    fun archivePayloadToSuper(optionsJson: String, callbackId: String) {
-        val options =
-            try {
-                JSONObject(optionsJson.ifBlank { "{}" })
-            } catch (e: JSONException) {
-                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
-                return
-            }
-        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
-        val reporter = registerArchiveTask(taskId, callbackId)
-        if (reporter == null) {
-            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val otaPath =
-                    options.optString("otaPath").trim().ifBlank { options.optString("path").trim() }
-                if (otaPath.isEmpty()) {
-                    throw IllegalArgumentException("otaPath is required")
-                }
-                listOf("outputPath", "superSize", "groupMaxA", "groupMaxB", "logicalPartitions").forEach { key ->
-                    if (!options.has(key)) {
-                        throw IllegalArgumentException("$key is required")
-                    }
-                }
-                val source = PluginStorage.resolve(context, otaPath)
-                if (!source.isFile) {
-                    throw FileNotFoundException("Payload file does not exist: ${source.absolutePath}")
-                }
-                val output = PluginStorage.resolve(context, options.getString("outputPath"))
-                val destDir =
-                    options.optString("destDir").trim().takeIf { it.isNotEmpty() }?.let {
-                        PluginStorage.resolve(context, it)
-                    }
-                val logicalArray =
-                    options.optJSONArray("logicalPartitions")
-                        ?: throw IllegalArgumentException("logicalPartitions must be an array")
-                val logical = mutableListOf<String>()
-                for (i in 0 until logicalArray.length()) {
-                    logicalArray.optString(i).trim().takeIf { it.isNotEmpty() }?.let { logical += it }
-                }
-                if (logical.isEmpty()) {
-                    throw IllegalArgumentException("logicalPartitions cannot be empty")
-                }
-                val physical =
-                    if (options.has("physicalPartitions")) {
-                        val array =
-                            options.optJSONArray("physicalPartitions")
-                                ?: throw IllegalArgumentException("physicalPartitions must be an array")
-                        val list = mutableListOf<String>()
-                        for (i in 0 until array.length()) {
-                            array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { list += it }
-                        }
-                        list
-                    } else {
-                        null
-                    }
-                val paths = mutableListOf(source, output)
-                destDir?.let { paths += it }
-                if (paths.any { !isAppSandboxPath(it) } && !requirePermission(PluginPermission.STORAGE, callbackId)) {
-                    return@launch
-                }
-                val result =
-                    PayloadArchive.payloadToSuper(
-                        file = source,
-                        options =
-                            PayloadToSuperOptions(
-                                outputPath = output,
-                                superSize = options.getLong("superSize"),
-                                slot = options.optString("slot", "a"),
-                                groupMaxA = options.getLong("groupMaxA"),
-                                groupMaxB = options.getLong("groupMaxB"),
-                                metadataMaxSize = options.optInt("metadataMaxSize", 65536),
-                                metadataSlotCount = options.optInt("metadataSlotCount", 3),
-                                logicalBlockSize = options.optInt("logicalBlockSize", 4096),
-                                headerVersion = options.optString("headerVersion", "10.2"),
-                                virtualAb = options.optBoolean("virtualAb", true),
-                                sparse = options.optBoolean("sparse", true),
-                                verify = options.optBoolean("verify", true),
-                                overwrite = options.optBoolean("overwrite", true),
-                                destDir = destDir,
-                                logicalPartitions = logical,
-                                physicalPartitions = physical,
-                                threads = options.optInt("threads", 0),
-                            ),
-                        reporter = reporter,
-                        tempDir = archiveTempDir(),
-                    )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("taskId", taskId)
-                        put("path", result.path)
-                        put("size", result.size)
-                        put("rawSize", result.rawSize)
-                        put("sparse", result.sparse)
-                        put("chunks", result.chunks)
-                        put("totalBlocks", result.totalBlocks)
-                        put("sha256", result.sha256)
-                        put("threads", result.threads)
-                        put(
-                            "physical",
-                            buildJsonArray {
-                                result.physical.forEach { partition ->
-                                    add(
-                                        buildJsonObject {
-                                            put("name", partition.name)
-                                            put("path", partition.path)
-                                            put("size", partition.size)
-                                            put("sha256", partition.sha256)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        put(
-                            "partitions",
-                            buildJsonArray {
-                                result.partitions.forEach { partition ->
-                                    add(
-                                        buildJsonObject {
-                                            put("name", partition.name)
-                                            put("superName", partition.superName)
-                                            put("slot", partition.slot)
-                                            put("startSector", partition.startSector)
-                                            put("sectors", partition.sectors)
-                                            put("bytes", partition.bytes)
-                                            put("sha256", partition.sha256)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
-                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
-                    },
-                )
-            } catch (e: Exception) {
-                rejectArchiveError(callbackId, e)
-            } finally {
-                archiveTasks.remove(taskId, reporter)
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun archiveCancel(taskId: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val trimmed = taskId.trim()
-                var cancelled = false
-                if (trimmed.isEmpty()) {
-                    archiveTasks.values.forEach { reporter ->
-                        reporter.cancel()
-                        cancelled = true
-                    }
-                } else {
-                    archiveTasks[trimmed]?.let { reporter ->
-                        reporter.cancel()
-                        cancelled = true
-                    }
-                }
-                resolve(callbackId, buildJsonObject { put("cancelled", cancelled) })
-            } catch (e: Exception) {
-                rejectArchiveError(callbackId, e)
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun archiveZipPack(sourceDir: String, destPath: String, optionsJson: String, callbackId: String) {
-        val options =
-            try {
-                JSONObject(optionsJson.ifBlank { "{}" })
-            } catch (e: JSONException) {
-                reject(callbackId, "INVALID_ARGUMENT", "Invalid options JSON: ${e.message ?: "parse error"}")
-                return
-            }
-        val taskId = options.optString("taskId").trim().ifBlank { newArchiveTaskId() }
-        val reporter = registerArchiveTask(taskId, callbackId)
-        if (reporter == null) {
-            reject(callbackId, "INVALID_ARGUMENT", "Archive task already running: $taskId")
-            return
-        }
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@launch
-                val source = PluginStorage.resolve(context, sourceDir)
-                if (!source.isDirectory) {
-                    throw FileNotFoundException("Source directory does not exist: ${source.absolutePath}")
-                }
-                val dest = PluginStorage.resolve(context, destPath)
-                if ((!isAppSandboxPath(source) || !isAppSandboxPath(dest)) &&
-                    !requirePermission(PluginPermission.STORAGE, callbackId)
-                ) {
-                    return@launch
-                }
-                val entries = mutableListOf<String>()
-                options.optJSONArray("entries")?.let { array ->
-                    for (i in 0 until array.length()) {
-                        array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { entries += it }
-                    }
-                }
-                val result =
-                    ZipPacker.pack(
-                        ZipPackOptions(
-                            sourceDir = source,
-                            destFile = dest,
-                            entries = entries,
-                            compression = options.optString("compression", "deflate"),
-                            level = options.optInt("level", 1),
-                            overwrite = options.optBoolean("overwrite", true),
+                            destDir = destDir,
+                            logicalPartitions = logical,
+                            physicalPartitions = physical,
                             threads = options.optInt("threads", 0),
                         ),
-                        reporter,
-                    )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("taskId", taskId)
-                        put("path", result.path)
-                        put("size", result.size)
-                        put("entries", result.entries)
-                        put("bytes", result.bytes)
-                        put("threads", result.threads)
-                        put("compression", result.compression)
-                        put("level", result.level)
-                        put("storedEntries", result.storedEntries)
-                        put("deflatedEntries", result.deflatedEntries)
-                        put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+                    reporter = reporter,
+                    tempDir = archiveTempDir(),
+                )
+            resolveJson(callbackId) {
+                put("taskId", taskId)
+                put("path", result.path)
+                put("size", result.size)
+                put("rawSize", result.rawSize)
+                put("sparse", result.sparse)
+                put("chunks", result.chunks)
+                put("totalBlocks", result.totalBlocks)
+                put("sha256", result.sha256)
+                put("threads", result.threads)
+                put(
+                    "physical",
+                    buildJsonArray {
+                        result.physical.forEach { partition ->
+                            add(
+                                buildJsonObject {
+                                    put("name", partition.name)
+                                    put("path", partition.path)
+                                    put("size", partition.size)
+                                    put("sha256", partition.sha256)
+                                },
+                            )
+                        }
                     },
                 )
-            } catch (e: Exception) {
-                rejectArchiveError(callbackId, e)
-            } finally {
-                archiveTasks.remove(taskId, reporter)
+                put(
+                    "partitions",
+                    buildJsonArray {
+                        result.partitions.forEach { partition ->
+                            add(
+                                buildJsonObject {
+                                    put("name", partition.name)
+                                    put("superName", partition.superName)
+                                    put("slot", partition.slot)
+                                    put("startSector", partition.startSector)
+                                    put("sectors", partition.sectors)
+                                    put("bytes", partition.bytes)
+                                    put("sha256", partition.sha256)
+                                },
+                            )
+                        }
+                    },
+                )
+                put("skipped", buildJsonArray { result.skipped.forEach { add(it) } })
+                put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
             }
         }
-    }
+
+    @JavascriptInterface
+    fun archiveCancel(taskId: String, callbackId: String) =
+        ioCallArchive(callbackId) {
+            if (!requirePermission(PluginPermission.ARCHIVE, callbackId)) return@ioCallArchive
+            val trimmed = taskId.trim()
+            var cancelled = false
+            if (trimmed.isEmpty()) {
+                archiveTasks.values.forEach { reporter ->
+                    reporter.cancel()
+                    cancelled = true
+                }
+            } else {
+                archiveTasks[trimmed]?.let { reporter ->
+                    reporter.cancel()
+                    cancelled = true
+                }
+            }
+            resolve(callbackId, buildJsonObject { put("cancelled", cancelled) })
+        }
+
+    @JavascriptInterface
+    fun archiveZipPack(sourceDir: String, destPath: String, optionsJson: String, callbackId: String) =
+        runArchiveTask(optionsJson, callbackId) { options, taskId, reporter ->
+            val source = PluginStorage.resolve(context, sourceDir)
+            if (!source.isDirectory) {
+                throw FileNotFoundException("Source directory does not exist: ${source.absolutePath}")
+            }
+            val dest = PluginStorage.resolve(context, destPath)
+            if ((!isAppSandboxPath(source) || !isAppSandboxPath(dest)) &&
+                !requirePermission(PluginPermission.STORAGE, callbackId)
+            ) {
+                return@runArchiveTask
+            }
+            val entries = mutableListOf<String>()
+            options.optJSONArray("entries")?.let { array ->
+                for (i in 0 until array.length()) {
+                    array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { entries += it }
+                }
+            }
+            val result =
+                ZipPacker.pack(
+                    ZipPackOptions(
+                        sourceDir = source,
+                        destFile = dest,
+                        entries = entries,
+                        compression = options.optString("compression", "deflate"),
+                        level = options.optInt("level", 1),
+                        overwrite = options.optBoolean("overwrite", true),
+                        threads = options.optInt("threads", 0),
+                    ),
+                    reporter,
+                )
+            resolveJson(callbackId) {
+                put("taskId", taskId)
+                put("path", result.path)
+                put("size", result.size)
+                put("entries", result.entries)
+                put("bytes", result.bytes)
+                put("threads", result.threads)
+                put("compression", result.compression)
+                put("level", result.level)
+                put("storedEntries", result.storedEntries)
+                put("deflatedEntries", result.deflatedEntries)
+                put("warnings", buildJsonArray { result.warnings.forEach { add(it) } })
+            }
+        }
 
     // -----------------------------------------------------------------
     // Streaming download
@@ -2551,30 +2316,8 @@ class DioxaminePluginBridge(
         scope.launch(Dispatchers.IO) {
             try {
                 if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
-                val req = JSONObject(requestJson)
-                val urlString = req.getString("url").trim()
-                val parsedUrl =
-                    runCatching { URL(urlString) }.getOrElse {
-                        reject(callbackId, "Malformed URL: $urlString")
-                        return@launch
-                    }
-                val protocol = parsedUrl.protocol.lowercase()
-                if (protocol != "http" && protocol != "https") {
-                    reject(callbackId, "Unsupported URL scheme '$protocol'. Only http and https are allowed.")
-                    return@launch
-                }
-                val rawHost = parsedUrl.host.lowercase()
-                if (rawHost.isBlank()) {
-                    reject(callbackId, "URL host cannot be empty")
-                    return@launch
-                }
-                if (rawHost == "169.254.169.254" || rawHost == "metadata.google.internal" ||
-                    rawHost.endsWith(".metadata.google.internal")
-                ) {
-                    reject(callbackId, "Access to cloud metadata endpoints is blocked")
-                    return@launch
-                }
-
+                val spec = parseHttpRequest(callbackId, requestJson, checkResolvedIp = false) ?: return@launch
+                val req = spec.request
                 val dest = PluginStorage.resolve(context, req.getString("destPath"))
                 if (!isAppSandboxPath(dest) && !requirePermission(PluginPermission.STORAGE, callbackId)) return@launch
                 if (dest.isDirectory) {
@@ -2585,23 +2328,14 @@ class DioxaminePluginBridge(
                     reject(callbackId, "Destination already exists: ${dest.absolutePath}")
                     return@launch
                 }
-
                 val timeoutMs = req.optInt("timeoutMs", 30000).coerceIn(1000, 300000)
-                val connection =
-                    (parsedUrl.openConnection() as HttpURLConnection).apply {
-                        requestMethod = req.optString("method", "GET").uppercase().trim()
-                        connectTimeout = timeoutMs
-                        readTimeout = timeoutMs
-                        instanceFollowRedirects = true
-                        req.optJSONObject("headers")?.let { headers ->
-                            val keys = headers.keys()
-                            while (keys.hasNext()) {
-                                val key = keys.next()
-                                setRequestProperty(key, headers.getString(key))
-                            }
-                        }
-                    }
-
+                val connection = (spec.url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = req.optString("method", "GET").uppercase().trim()
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    instanceFollowRedirects = true
+                    applyRequestHeaders(this, req.optJSONObject("headers"))
+                }
                 val status = connection.responseCode
                 if (status >= 400) {
                     val message = runCatching { connection.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
@@ -2609,7 +2343,6 @@ class DioxaminePluginBridge(
                     reject(callbackId, "HTTP $status ${connection.responseMessage}: ${message?.take(500) ?: ""}")
                     return@launch
                 }
-
                 val total = connection.contentLengthLong
                 dest.parentFile?.mkdirs()
                 val temp = File(dest.parentFile, dest.name + ".part")
@@ -2617,7 +2350,6 @@ class DioxaminePluginBridge(
                 var downloaded = 0L
                 val encodedId = Json.encodeToString(String.serializer(), callbackId)
                 var lastEmit = 0L
-
                 try {
                     BufferedInputStream(connection.inputStream).use { input ->
                         BufferedOutputStream(FileOutputStream(temp)).use { output ->
@@ -2644,19 +2376,15 @@ class DioxaminePluginBridge(
                     connection.disconnect()
                     runCatching { if (temp.exists() && !dest.exists()) temp.delete() }
                 }
-
                 val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("status", status)
-                        put("path", dest.absolutePath)
-                        put("bytes", downloaded)
-                        put("total", total)
-                        put("sha256", sha256)
-                        put("contentType", connection.contentType ?: "")
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("status", status)
+                    put("path", dest.absolutePath)
+                    put("bytes", downloaded)
+                    put("total", total)
+                    put("sha256", sha256)
+                    put("contentType", connection.contentType ?: "")
+                }
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "httpDownload failed for $pluginId", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -2834,9 +2562,7 @@ class DioxaminePluginBridge(
         val onInfo: (String) -> Unit = { info ->
             infoList.add(info)
             lastInfo = info
-            val encodedInfo = Json.encodeToString(String.serializer(), info)
-            val encodedOpId = Json.encodeToString(String.serializer(), opId)
-            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+            emitFastbootInfo(opId, info)
         }
         val onProgress: (Progress) -> Unit = { progress ->
             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
@@ -3146,7 +2872,6 @@ class DioxaminePluginBridge(
                         }
                         DirectoryUpdateSource(dir)
                     }
-                    else -> throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Not an update package step")
                 }
 
             var currentClient = client
@@ -3163,7 +2888,7 @@ class DioxaminePluginBridge(
                 stdout.appendLine(message)
                 emitFastbootOutput(opId, "$message\n")
             }
-            val src = source ?: throw FastbootExecException(FastbootExecCodes.ZIP_INVALID, "No update source")
+            val src = source
             val plan = FastbootUpdatePlanner.plan(src, options, device, onInfo)
             plan.warnings.forEach { warning ->
                 stderr.appendLine("WARNING: $warning")
@@ -3645,23 +3370,20 @@ class DioxaminePluginBridge(
                 val expanded = expandSteps(plan)
 
                 if (dryRun) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("exitCode", 0)
-                            put("dryRun", true)
-                            put("stdout", plan.warnings.joinToString("\n") { "WARNING: $it" })
-                            put("stderr", "")
-                            put(
-                                "steps",
-                                buildJsonArray { expanded.forEach { add(describeStep(it)) } },
-                            )
-                            put(
-                                "warnings",
-                                buildJsonArray { plan.warnings.forEach { add(it) } },
-                            )
-                        },
-                    )
+                    resolveJson(callbackId) {
+                        put("exitCode", 0)
+                        put("dryRun", true)
+                        put("stdout", plan.warnings.joinToString("\n") { "WARNING: $it" })
+                        put("stderr", "")
+                        put(
+                            "steps",
+                            buildJsonArray { expanded.forEach { add(describeStep(it)) } },
+                        )
+                        put(
+                            "warnings",
+                            buildJsonArray { plan.warnings.forEach { add(it) } },
+                        )
+                    }
                     return@launch
                 }
 
@@ -3725,22 +3447,19 @@ class DioxaminePluginBridge(
                 if (deviceFail) {
                     exitCode = 1
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("exitCode", exitCode)
-                        put("stdout", stdout.toString())
-                        put("stderr", stderr.toString())
-                        put(
-                            "steps",
-                            buildJsonArray { stepResults.forEach { add(it) } },
-                        )
-                        put(
-                            "warnings",
-                            buildJsonArray { plan.warnings.forEach { add(it) } },
-                        )
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("exitCode", exitCode)
+                    put("stdout", stdout.toString())
+                    put("stderr", stderr.toString())
+                    put(
+                        "steps",
+                        buildJsonArray { stepResults.forEach { add(it) } },
+                    )
+                    put(
+                        "warnings",
+                        buildJsonArray { plan.warnings.forEach { add(it) } },
+                    )
+                }
             } catch (e: FastbootExecException) {
                 reject(callbackId, e.code, e.message ?: e.code)
             } catch (e: FastbootException) {
@@ -3753,18 +3472,13 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun fastbootCancel(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                fastbootCancelRequested = true
-                getActiveFastbootClient()?.cancelCurrentOperation()
-                resolve(callbackId, buildJsonObject { put("cancelling", true) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
+    fun fastbootCancel(callbackId: String) =
+        ioCall(callbackId) {
+            if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@ioCall
+            fastbootCancelRequested = true
+            getActiveFastbootClient()?.cancelCurrentOperation()
+            resolve(callbackId, buildJsonObject { put("cancelling", true) })
         }
-    }
 
     @JavascriptInterface
     fun fastbootStageFile(
@@ -3790,13 +3504,10 @@ class DioxaminePluginBridge(
                         },
                     )
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("success", true)
-                        put("bytesTransferred", file.length())
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("bytesTransferred", file.length())
+                }
             } catch (e: FastbootExecException) {
                 reject(callbackId, e.code, e.message ?: e.code)
             } catch (e: Exception) {
@@ -3854,14 +3565,11 @@ class DioxaminePluginBridge(
                         )
                     }
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("success", true)
-                        put("path", dest.absolutePath)
-                        put("bytes", written)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("path", dest.absolutePath)
+                    put("bytes", written)
+                }
             } catch (e: FastbootExecException) {
                 reject(callbackId, e.code, e.message ?: e.code)
             } catch (e: FastbootException.Cancelled) {
@@ -3877,160 +3585,114 @@ class DioxaminePluginBridge(
     // -----------------------------------------------------------------
 
     @JavascriptInterface
-    fun getHostCapabilities(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                resolve(
-                    callbackId,
+    fun getHostCapabilities(callbackId: String) =
+        ioCallRaw(callbackId) {
+            resolveJson(callbackId) {
+                put("appVersionCode", BuildConfig.VERSION_CODE)
+                put("appVersionName", BuildConfig.VERSION_NAME)
+                put("applicationId", BuildConfig.APPLICATION_ID)
+                put(
+                    "fastboot",
                     buildJsonObject {
-                        put("appVersionCode", BuildConfig.VERSION_CODE)
-                        put("appVersionName", BuildConfig.VERSION_NAME)
-                        put("applicationId", BuildConfig.APPLICATION_ID)
-                        put(
-                            "fastboot",
-                            buildJsonObject {
-                                put("exec", true)
-                                put("flashOptions", true)
-                                put("bootOptions", true)
-                                put("flashRaw", true)
-                                put("updatePackages", true)
-                                put("format", true)
-                                put("listDevices", deviceControls.hasFastbootControls)
-                                put("selectDevice", deviceControls.hasFastbootControls)
-                                put("connectTcp", deviceControls.hasFastbootControls)
-                                put("disconnect", deviceControls.hasFastbootControls)
-                                put("waitForDevice", deviceControls.hasFastbootControls)
-                                put("cancel", true)
-                                put("stageFile", true)
-                                put("fetch", true)
-                                put("verityRewrite", true)
-                                put(
-                                    "supportedCommands",
-                                    buildJsonArray { FastbootArgvParser.SUPPORTED_COMMANDS.forEach { add(it) } },
-                                )
-                                put(
-                                    "supportedFlags",
-                                    buildJsonArray { FastbootArgvParser.SUPPORTED_FLAGS.forEach { add(it) } },
-                                )
-                            },
-                        )
-                        put(
-                            "adb",
-                            buildJsonObject {
-                                put("listDevices", deviceControls.hasAdbControls)
-                                put("selectDevice", deviceControls.hasAdbControls)
-                                put("connectTcp", deviceControls.hasAdbControls)
-                                put("disconnect", deviceControls.hasAdbControls)
-                                put("waitForDevice", deviceControls.hasAdbControls)
-                            },
-                        )
-                        put(
-                            "archive",
-                            buildJsonObject {
-                                put("payloadInspect", true)
-                                put("payloadExtract", true)
-                                put("payloadToSuper", true)
-                                put("payloadCompressedZip", true)
-                                put("superPack", true)
-                                put("cancel", true)
-                                put("zipPack", true)
-                                put(
-                                    "zipCompression",
-                                    buildJsonArray {
-                                        add("store")
-                                        add("deflate")
-                                        add("auto")
-                                    },
-                                )
-                                put(
-                                    "zipLevels",
-                                    buildJsonArray {
-                                        for (level in 1..9) add(level)
-                                    },
-                                )
-                                put("zipDefaultLevel", 1)
-                                put("zipThreads", ArchiveConcurrency.MAX_THREADS)
-                                put("payloadThreads", ArchiveConcurrency.MAX_THREADS)
-                                put(
-                                    "payloadCompression",
-                                    buildJsonArray {
-                                        add("none")
-                                        add("bzip2")
-                                        add("xz")
-                                        add("zstd")
-                                    },
-                                )
-                                put("superSparse", true)
-                            },
-                        )
-                        put(
-                            "wireless",
-                            buildJsonObject {
-                                put("pairing", deviceControls.hasWirelessControls)
-                                put("pairingSession", deviceControls.hasWirelessControls)
-                                put("notificationInput", deviceControls.hasWirelessControls)
-                                put("discoverPairing", deviceControls.hasWirelessControls)
-                                put("selfConnect", deviceControls.hasWirelessControls)
-                                put("openSettings", deviceControls.hasWirelessControls)
-                                put("requestPermissions", deviceControls.hasWirelessControls)
-                            },
-                        )
-                        put(
-                            "plugin",
-                            buildJsonObject {
-                                put("getInfo", true)
-                                put("selfUpdate", true)
-                                put("updateProgress", true)
-                                put("cancelUpdate", true)
-                                put(
-                                    "updateSources",
-                                    buildJsonArray {
-                                        add("http")
-                                        add("https")
-                                        add("file")
-                                        add("content")
-                                        add("path")
-                                    },
-                                )
-                            },
-                        )
+                        put("exec", true)
+                        put("flashOptions", true)
+                        put("bootOptions", true)
+                        put("flashRaw", true)
+                        put("updatePackages", true)
+                        put("format", true)
+                        put("listDevices", deviceControls.hasFastbootControls)
+                        put("selectDevice", deviceControls.hasFastbootControls)
+                        put("connectTcp", deviceControls.hasFastbootControls)
+                        put("disconnect", deviceControls.hasFastbootControls)
+                        put("waitForDevice", deviceControls.hasFastbootControls)
+                        put("cancel", true)
+                        put("stageFile", true)
+                        put("fetch", true)
+                        put("verityRewrite", true)
+                        putStrings("supportedCommands", FastbootArgvParser.SUPPORTED_COMMANDS)
+                        putStrings("supportedFlags", FastbootArgvParser.SUPPORTED_FLAGS)
                     },
                 )
-            } catch (e: Exception) {
-                reject(callbackId, e.message ?: e.toString())
+                put(
+                    "adb",
+                    buildJsonObject {
+                        put("listDevices", deviceControls.hasAdbControls)
+                        put("selectDevice", deviceControls.hasAdbControls)
+                        put("connectTcp", deviceControls.hasAdbControls)
+                        put("disconnect", deviceControls.hasAdbControls)
+                        put("waitForDevice", deviceControls.hasAdbControls)
+                    },
+                )
+                put(
+                    "archive",
+                    buildJsonObject {
+                        put("payloadInspect", true)
+                        put("payloadExtract", true)
+                        put("payloadToSuper", true)
+                        put("payloadCompressedZip", true)
+                        put("superPack", true)
+                        put("cancel", true)
+                        put("zipPack", true)
+                        putStrings("zipCompression", listOf("store", "deflate", "auto"))
+                        put(
+                            "zipLevels",
+                            buildJsonArray {
+                                for (level in 1..9) add(level)
+                            },
+                        )
+                        put("zipDefaultLevel", 1)
+                        put("zipThreads", ArchiveConcurrency.MAX_THREADS)
+                        put("payloadThreads", ArchiveConcurrency.MAX_THREADS)
+                        putStrings("payloadCompression", listOf("none", "bzip2", "xz", "zstd"))
+                        put("superSparse", true)
+                    },
+                )
+                put(
+                    "wireless",
+                    buildJsonObject {
+                        put("pairing", deviceControls.hasWirelessControls)
+                        put("pairingSession", deviceControls.hasWirelessControls)
+                        put("notificationInput", deviceControls.hasWirelessControls)
+                        put("discoverPairing", deviceControls.hasWirelessControls)
+                        put("selfConnect", deviceControls.hasWirelessControls)
+                        put("openSettings", deviceControls.hasWirelessControls)
+                        put("requestPermissions", deviceControls.hasWirelessControls)
+                    },
+                )
+                put(
+                    "plugin",
+                    buildJsonObject {
+                        put("getInfo", true)
+                        put("selfUpdate", true)
+                        put("updateProgress", true)
+                        put("cancelUpdate", true)
+                        putStrings("updateSources", listOf("http", "https", "file", "content", "path"))
+                    },
+                )
             }
         }
-    }
 
     // -----------------------------------------------------------------
     // Plugin self-update APIs
     // -----------------------------------------------------------------
 
     @JavascriptInterface
-    fun pluginGetInfo(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val manifest = pluginRepository.getInstalledManifest(pluginId)
-                if (manifest == null) {
-                    reject(callbackId, "PLUGIN_NOT_INSTALLED", "Plugin manifest not found")
-                    return@launch
-                }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("id", manifest.id)
-                        put("name", manifest.name)
-                        put("version", manifest.version)
-                        put("versionCode", manifest.versionCode)
-                        put("hasUpdateJson", !manifest.updateJson.isNullOrBlank())
-                        manifest.updateJson?.let { put("updateJson", it) }
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+    fun pluginGetInfo(callbackId: String) =
+        ioCall(callbackId) {
+            val manifest = pluginRepository.getInstalledManifest(pluginId)
+            if (manifest == null) {
+                reject(callbackId, "PLUGIN_NOT_INSTALLED", "Plugin manifest not found")
+                return@ioCall
+            }
+            resolveJson(callbackId) {
+                put("id", manifest.id)
+                put("name", manifest.name)
+                put("version", manifest.version)
+                put("versionCode", manifest.versionCode)
+                put("hasUpdateJson", !manifest.updateJson.isNullOrBlank())
+                manifest.updateJson?.let { put("updateJson", it) }
             }
         }
-    }
 
     @JavascriptInterface
     fun pluginCheckUpdate(optionsJson: String, callbackId: String) {
@@ -4045,34 +3707,28 @@ class DioxaminePluginBridge(
                 if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
                 when (val result = pluginRepository.checkSelfUpdate(pluginId, source)) {
                     is PluginSelfUpdateCheckResult.Available ->
-                        resolve(
-                            callbackId,
-                            buildJsonObject {
-                                put("available", true)
-                                put("currentVersion", result.current.version)
-                                put("currentVersionCode", result.current.versionCode)
-                                put(
-                                    "latest",
-                                    buildJsonObject {
-                                        put("id", result.info.id)
-                                        put("version", result.info.version)
-                                        put("versionCode", result.info.versionCode)
-                                        result.info.changelog?.let { put("changelog", it) }
-                                        put("download", result.info.download)
-                                        result.info.sha256?.let { put("sha256", it) }
-                                    },
-                                )
-                            },
-                        )
+                        resolveJson(callbackId) {
+                            put("available", true)
+                            put("currentVersion", result.current.version)
+                            put("currentVersionCode", result.current.versionCode)
+                            put(
+                                "latest",
+                                buildJsonObject {
+                                    put("id", result.info.id)
+                                    put("version", result.info.version)
+                                    put("versionCode", result.info.versionCode)
+                                    result.info.changelog?.let { put("changelog", it) }
+                                    put("download", result.info.download)
+                                    result.info.sha256?.let { put("sha256", it) }
+                                },
+                            )
+                        }
                     is PluginSelfUpdateCheckResult.UpToDate ->
-                        resolve(
-                            callbackId,
-                            buildJsonObject {
-                                put("available", false)
-                                put("currentVersion", result.current.version)
-                                put("currentVersionCode", result.current.versionCode)
-                            },
-                        )
+                        resolveJson(callbackId) {
+                            put("available", false)
+                            put("currentVersion", result.current.version)
+                            put("currentVersionCode", result.current.versionCode)
+                        }
                     is PluginSelfUpdateCheckResult.Error ->
                         reject(callbackId, result.code, result.message)
                 }
@@ -4139,15 +3795,12 @@ class DioxaminePluginBridge(
                         when (val installed = pluginRepository.installSelfUpdate(pluginId, ready)) {
                             is PluginSelfUpdateInstallResult.Success -> {
                                 val newVersion = installed.newManifest.version
-                                resolve(
-                                    callbackId,
-                                    buildJsonObject {
-                                        put("updated", true)
-                                        put("version", newVersion)
-                                        put("versionCode", installed.newManifest.versionCode)
-                                        put("restartRequired", true)
-                                    },
-                                )
+                                resolveJson(callbackId) {
+                                    put("updated", true)
+                                    put("version", newVersion)
+                                    put("versionCode", installed.newManifest.versionCode)
+                                    put("restartRequired", true)
+                                }
                                 Handler(Looper.getMainLooper()).post {
                                     Toast.makeText(
                                         context,
@@ -4181,19 +3834,14 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun pluginCancelUpdate(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@launch
-                val job = synchronized(selfUpdateLock) { selfUpdateJob }
-                val active = job?.isActive == true
-                if (active) job?.cancel()
-                resolve(callbackId, buildJsonObject { put("cancelled", active) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
+    fun pluginCancelUpdate(callbackId: String) =
+        ioCall(callbackId) {
+            if (!requirePermission(PluginPermission.NETWORK, callbackId)) return@ioCall
+            val job = synchronized(selfUpdateLock) { selfUpdateJob }
+            val active = job?.isActive == true
+            if (job?.isActive == true) job.cancel()
+            resolve(callbackId, buildJsonObject { put("cancelled", active) })
         }
-    }
 
     private fun parseSelfUpdateSource(optionsJson: String): Result<String?> =
         runCatching {
@@ -4248,301 +3896,228 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun fastbootListDevices(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                if (!deviceControls.hasFastbootControls) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("supported", false)
-                            put("reason", "Fastboot device listing is unavailable in this host")
-                        },
-                    )
-                    return@launch
+    fun fastbootListDevices(callbackId: String) =
+        ioCall(callbackId) {
+            if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@ioCall
+            if (!deviceControls.hasFastbootControls) {
+                resolveJson(callbackId) {
+                    put("supported", false)
+                    put("reason", "Fastboot device listing is unavailable in this host")
                 }
-                val activeId = deviceControls.getActiveFastbootDeviceId()
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("supported", true)
-                        put("activeDeviceId", activeId)
-                        put(
-                            "devices",
-                            buildJsonArray {
-                                deviceControls.listFastbootDevices().forEach { device ->
-                                    add(
-                                        buildJsonObject {
-                                            put("id", device.id)
-                                            put("serial", device.id.removePrefix("fastboot:").removePrefix("tcp:"))
-                                            put("label", device.label)
-                                            put("deviceName", device.deviceName)
-                                            put("transport", device.transport)
-                                            put("mode", "fastboot")
-                                            put("state", if (device.connected) "connected" else "detected")
-                                            put("connected", device.connected)
-                                            device.maxDownloadSize?.let { put("maxDownloadSize", it) }
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+                return@ioCall
             }
-        }
-    }
-
-    @JavascriptInterface
-    fun fastbootSelectDevice(id: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                if (!deviceControls.hasFastbootControls) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("supported", false)
-                            put("reason", "Fastboot device selection is unavailable in this host")
-                        },
-                    )
-                    return@launch
-                }
-                val device =
-                    deviceControls.listFastbootDevices().firstOrNull {
-                        it.id == id || it.deviceName == id || it.label == id
-                    } ?: throw FastbootExecException(
-                        FastbootExecCodes.NO_DEVICE,
-                        "No fastboot device matched '$id'",
-                    )
-                deviceControls.selectFastbootDevice(device.id)
-                resolve(callbackId, buildJsonObject { put("supported", true); put("id", device.id) })
-            } catch (e: FastbootExecException) {
-                reject(callbackId, e.code, e.message ?: e.code)
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun fastbootConnectTcp(host: String, port: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                if (!deviceControls.hasFastbootControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "Fastboot connection control is unavailable") })
-                    return@launch
-                }
-                if (host.isBlank()) {
-                    throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Host cannot be empty")
-                }
-                val safePort = if (port == 0) 5554 else port
-                deviceControls.connectFastbootTcp(host, safePort)
-                resolve(callbackId, buildJsonObject { put("supported", true); put("host", host); put("port", safePort) })
-            } catch (e: FastbootExecException) {
-                reject(callbackId, e.code, e.message ?: e.code)
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun fastbootDisconnect(id: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                if (!deviceControls.hasFastbootControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "Fastboot disconnect is unavailable") })
-                    return@launch
-                }
-                getActiveFastbootClient()?.cancelCurrentOperation()
-                val target = id.ifBlank { deviceControls.getActiveFastbootDeviceId() ?: "" }
-                deviceControls.disconnectFastbootDevice(target.ifBlank { null })
-                resolve(callbackId, buildJsonObject { put("supported", true); put("disconnected", target) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun fastbootWaitForDevice(timeoutMs: Int, target: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
-                if (!deviceControls.hasFastbootControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "Fastboot waitForDevice is unavailable") })
-                    return@launch
-                }
-                val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1, 600_000)
-                var last: FastbootDeviceSnapshot? = null
-                var attemptedSelect = false
-                while (System.currentTimeMillis() < deadline) {
-                    val devices = deviceControls.listFastbootDevices()
-                    val match =
-                        if (target.isBlank()) {
-                            devices.firstOrNull { it.id == deviceControls.getActiveFastbootDeviceId() }
-                                ?: devices.firstOrNull { it.connected }
-                                ?: devices.firstOrNull()
-                        } else {
-                            devices.firstOrNull { it.id == target || it.deviceName == target || it.label == target }
-                        }
-                    if (match != null) {
-                        last = match
-                        if (match.connected) {
-                            if (deviceControls.getActiveFastbootDeviceId() != match.id) {
-                                deviceControls.selectFastbootDevice(match.id)
-                            }
-                            resolve(
-                                callbackId,
+            val activeId = deviceControls.getActiveFastbootDeviceId()
+            resolveJson(callbackId) {
+                put("supported", true)
+                put("activeDeviceId", activeId)
+                put(
+                    "devices",
+                    buildJsonArray {
+                        deviceControls.listFastbootDevices().forEach { device ->
+                            add(
                                 buildJsonObject {
-                                    put("supported", true)
-                                    put("id", match.id)
-                                    put("label", match.label)
-                                    put("connected", true)
-                                    put("transport", match.transport)
+                                    put("id", device.id)
+                                    put("serial", device.id.removePrefix("fastboot:").removePrefix("tcp:"))
+                                    put("label", device.label)
+                                    put("deviceName", device.deviceName)
+                                    put("transport", device.transport)
+                                    put("mode", "fastboot")
+                                    put("state", if (device.connected) "connected" else "detected")
+                                    put("connected", device.connected)
+                                    device.maxDownloadSize?.let { put("maxDownloadSize", it) }
                                 },
                             )
-                            return@launch
                         }
-                        if (!attemptedSelect && match.id != deviceControls.getActiveFastbootDeviceId()) {
-                            attemptedSelect = true
-                            deviceControls.selectFastbootDevice(match.id)
-                        }
-                    }
-                    delay(200)
-                }
-                throw FastbootExecException(
-                    FastbootExecCodes.TIMEOUT,
-                    "Timed out waiting for fastboot device" +
-                        (if (target.isNotBlank()) " '$target'" else "") +
-                        (last?.let { " (last seen: ${it.id}, connected=${it.connected})" } ?: ""),
-                )
-            } catch (e: FastbootExecException) {
-                reject(callbackId, e.code, e.message ?: e.code)
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun adbListDevices(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
-                if (!deviceControls.hasAdbControls) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("supported", false)
-                            put("reason", "ADB device listing is unavailable in this host")
-                        },
-                    )
-                    return@launch
-                }
-                val activeId = deviceControls.getActiveAdbDeviceId()
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("supported", true)
-                        put("activeDeviceId", activeId)
-                        put(
-                            "devices",
-                            buildJsonArray {
-                                deviceControls.listAdbDevices().forEach { device ->
-                                    add(
-                                        buildJsonObject {
-                                            put("id", device.id)
-                                            put("serial", device.serial ?: device.id)
-                                            put("label", device.label)
-                                            put("deviceName", device.id)
-                                            put("mode", device.mode)
-                                            put("state", device.state)
-                                            put("transport", device.transport)
-                                            device.model?.let { put("model", it) }
-                                            device.androidVersion?.let { put("androidVersion", it) }
-                                            device.apiLevel?.let { put("apiLevel", it) }
-                                        },
-                                    )
-                                }
-                            },
-                        )
                     },
                 )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
             }
         }
-    }
 
     @JavascriptInterface
-    fun adbSelectDevice(id: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
-                if (!deviceControls.hasAdbControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB device selection is unavailable") })
-                    return@launch
+    fun fastbootSelectDevice(id: String, callbackId: String) =
+        ioCallFastboot(callbackId) {
+            if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@ioCallFastboot
+            if (!deviceControls.hasFastbootControls) {
+                resolveJson(callbackId) {
+                    put("supported", false)
+                    put("reason", "Fastboot device selection is unavailable in this host")
                 }
-                val device =
-                    deviceControls.listAdbDevices().firstOrNull {
-                        it.id == id || it.id.removePrefix("usb:") == id || it.label == id
-                    } ?: throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No ADB device matched '$id'")
-                deviceControls.selectAdbDevice(device.id)
-                resolve(callbackId, buildJsonObject { put("supported", true); put("id", device.id) })
-            } catch (e: FastbootExecException) {
-                reject(callbackId, e.code, e.message ?: e.code)
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+                return@ioCallFastboot
             }
+            val device =
+                deviceControls.listFastbootDevices().firstOrNull {
+                    it.id == id || it.deviceName == id || it.label == id
+                } ?: throw FastbootExecException(
+                    FastbootExecCodes.NO_DEVICE,
+                    "No fastboot device matched '$id'",
+                )
+            deviceControls.selectFastbootDevice(device.id)
+            resolve(callbackId, buildJsonObject { put("supported", true); put("id", device.id) })
         }
-    }
 
     @JavascriptInterface
-    fun adbConnectTcp(host: String, port: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
-                if (!deviceControls.hasAdbControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB connection control is unavailable") })
-                    return@launch
-                }
-                if (host.isBlank()) {
-                    throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Host cannot be empty")
-                }
-                deviceControls.connectAdbTcp(host, if (port == 0) 5555 else port)
-                resolve(callbackId, buildJsonObject { put("supported", true); put("host", host); put("port", if (port == 0) 5555 else port) })
-            } catch (e: FastbootExecException) {
-                reject(callbackId, e.code, e.message ?: e.code)
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+    fun fastbootConnectTcp(host: String, port: Int, callbackId: String) =
+        ioCallFastboot(callbackId) {
+            if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@ioCallFastboot
+            if (!deviceControls.hasFastbootControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "Fastboot connection control is unavailable") })
+                return@ioCallFastboot
             }
+            if (host.isBlank()) {
+                throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Host cannot be empty")
+            }
+            val safePort = if (port == 0) 5554 else port
+            deviceControls.connectFastbootTcp(host, safePort)
+            resolve(callbackId, buildJsonObject { put("supported", true); put("host", host); put("port", safePort) })
         }
-    }
 
     @JavascriptInterface
-    fun adbDisconnect(id: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
-                if (!deviceControls.hasAdbControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB disconnect is unavailable") })
-                    return@launch
+    fun fastbootDisconnect(id: String, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@ioCall
+            if (!deviceControls.hasFastbootControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "Fastboot disconnect is unavailable") })
+                return@ioCall
+            }
+            getActiveFastbootClient()?.cancelCurrentOperation()
+            val target = id.ifBlank { deviceControls.getActiveFastbootDeviceId() ?: "" }
+            deviceControls.disconnectFastbootDevice(target.ifBlank { null })
+            resolve(callbackId, buildJsonObject { put("supported", true); put("disconnected", target) })
+        }
+
+    @JavascriptInterface
+    fun fastbootWaitForDevice(timeoutMs: Int, target: String, callbackId: String) =
+        ioCallFastboot(callbackId) {
+            if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@ioCallFastboot
+            if (!deviceControls.hasFastbootControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "Fastboot waitForDevice is unavailable") })
+                return@ioCallFastboot
+            }
+            val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1, 600_000)
+            var last: FastbootDeviceSnapshot? = null
+            var attemptedSelect = false
+            while (System.currentTimeMillis() < deadline) {
+                val devices = deviceControls.listFastbootDevices()
+                val match =
+                    if (target.isBlank()) {
+                        devices.firstOrNull { it.id == deviceControls.getActiveFastbootDeviceId() }
+                            ?: devices.firstOrNull { it.connected }
+                            ?: devices.firstOrNull()
+                    } else {
+                        devices.firstOrNull { it.id == target || it.deviceName == target || it.label == target }
+                    }
+                if (match != null) {
+                    last = match
+                    if (match.connected) {
+                        if (deviceControls.getActiveFastbootDeviceId() != match.id) {
+                            deviceControls.selectFastbootDevice(match.id)
+                        }
+                        resolveJson(callbackId) {
+                            put("supported", true)
+                            put("id", match.id)
+                            put("label", match.label)
+                            put("connected", true)
+                            put("transport", match.transport)
+                        }
+                        return@ioCallFastboot
+                    }
+                    if (!attemptedSelect && match.id != deviceControls.getActiveFastbootDeviceId()) {
+                        attemptedSelect = true
+                        deviceControls.selectFastbootDevice(match.id)
+                    }
                 }
-                val target = id.ifBlank { deviceControls.getActiveAdbDeviceId() ?: "" }
-                deviceControls.disconnectAdbDevice(target.ifBlank { null })
-                resolve(callbackId, buildJsonObject { put("supported", true); put("disconnected", target) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+                delay(200)
+            }
+            throw FastbootExecException(
+                FastbootExecCodes.TIMEOUT,
+                "Timed out waiting for fastboot device" +
+                    (if (target.isNotBlank()) " '$target'" else "") +
+                    (last?.let { " (last seen: ${it.id}, connected=${it.connected})" } ?: ""),
+            )
+        }
+
+    @JavascriptInterface
+    fun adbListDevices(callbackId: String) =
+        ioCall(callbackId) {
+            if (!requirePermission(PluginPermission.SHELL, callbackId)) return@ioCall
+            if (!deviceControls.hasAdbControls) {
+                resolveJson(callbackId) {
+                    put("supported", false)
+                    put("reason", "ADB device listing is unavailable in this host")
+                }
+                return@ioCall
+            }
+            val activeId = deviceControls.getActiveAdbDeviceId()
+            resolveJson(callbackId) {
+                put("supported", true)
+                put("activeDeviceId", activeId)
+                put(
+                    "devices",
+                    buildJsonArray {
+                        deviceControls.listAdbDevices().forEach { device ->
+                            add(
+                                buildJsonObject {
+                                    put("id", device.id)
+                                    put("serial", device.serial ?: device.id)
+                                    put("label", device.label)
+                                    put("deviceName", device.id)
+                                    put("mode", device.mode)
+                                    put("state", device.state)
+                                    put("transport", device.transport)
+                                    device.model?.let { put("model", it) }
+                                    device.androidVersion?.let { put("androidVersion", it) }
+                                    device.apiLevel?.let { put("apiLevel", it) }
+                                },
+                            )
+                        }
+                    },
+                )
             }
         }
-    }
+
+    @JavascriptInterface
+    fun adbSelectDevice(id: String, callbackId: String) =
+        ioCallFastboot(callbackId) {
+            if (!requirePermission(PluginPermission.SHELL, callbackId)) return@ioCallFastboot
+            if (!deviceControls.hasAdbControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB device selection is unavailable") })
+                return@ioCallFastboot
+            }
+            val device =
+                deviceControls.listAdbDevices().firstOrNull {
+                    it.id == id || it.id.removePrefix("usb:") == id || it.label == id
+                } ?: throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No ADB device matched '$id'")
+            deviceControls.selectAdbDevice(device.id)
+            resolve(callbackId, buildJsonObject { put("supported", true); put("id", device.id) })
+        }
+
+    @JavascriptInterface
+    fun adbConnectTcp(host: String, port: Int, callbackId: String) =
+        ioCallFastboot(callbackId) {
+            if (!requirePermission(PluginPermission.SHELL, callbackId)) return@ioCallFastboot
+            if (!deviceControls.hasAdbControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB connection control is unavailable") })
+                return@ioCallFastboot
+            }
+            if (host.isBlank()) {
+                throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Host cannot be empty")
+            }
+            deviceControls.connectAdbTcp(host, if (port == 0) 5555 else port)
+            resolve(callbackId, buildJsonObject { put("supported", true); put("host", host); put("port", if (port == 0) 5555 else port) })
+        }
+
+    @JavascriptInterface
+    fun adbDisconnect(id: String, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requirePermission(PluginPermission.SHELL, callbackId)) return@ioCall
+            if (!deviceControls.hasAdbControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB disconnect is unavailable") })
+                return@ioCall
+            }
+            val target = id.ifBlank { deviceControls.getActiveAdbDeviceId() ?: "" }
+            deviceControls.disconnectAdbDevice(target.ifBlank { null })
+            resolve(callbackId, buildJsonObject { put("supported", true); put("disconnected", target) })
+        }
 
     // -----------------------------------------------------------------
     // Local wireless debugging / pairing APIs (permission: wireless)
@@ -4617,61 +4192,48 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun wirelessStatus(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject { put("supported", false); put("reason", "Wireless control is unavailable in this host") },
-                    )
-                    return@launch
-                }
-                resolve(callbackId, wirelessStatusJson(deviceControls.wirelessStatus()))
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessDiscoverPorts(timeoutMs: Int, includeConnect: Boolean, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject { put("supported", false); put("reason", "Wireless discovery is unavailable in this host") },
-                    )
-                    return@launch
-                }
-                val result = deviceControls.discoverWirelessPorts(timeoutMs.toLong().coerceIn(500L, 15_000L), includeConnect)
+    fun wirelessStatus(callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
                 resolve(
                     callbackId,
-                    buildJsonObject {
-                        put(
-                            "candidates",
-                            buildJsonArray {
-                                result.pairingCandidates.forEach { add(pairingCandidateJson(it)) }
-                            },
-                        )
-                        put(
-                            "connectCandidates",
-                            buildJsonArray {
-                                result.connectCandidates.forEach { add(pairingCandidateJson(it)) }
-                            },
-                        )
-                        result.pairingPort?.let { put("pairingPort", it) }
-                        result.connectPort?.let { put("connectPort", it) }
+                    buildJsonObject { put("supported", false); put("reason", "Wireless control is unavailable in this host") },
+                )
+                return@ioCall
+            }
+            resolve(callbackId, wirelessStatusJson(deviceControls.wirelessStatus()))
+        }
+
+    @JavascriptInterface
+    fun wirelessDiscoverPorts(timeoutMs: Int, includeConnect: Boolean, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                resolve(
+                    callbackId,
+                    buildJsonObject { put("supported", false); put("reason", "Wireless discovery is unavailable in this host") },
+                )
+                return@ioCall
+            }
+            val result = deviceControls.discoverWirelessPorts(timeoutMs.toLong().coerceIn(500L, 15_000L), includeConnect)
+            resolveJson(callbackId) {
+                put(
+                    "candidates",
+                    buildJsonArray {
+                        result.pairingCandidates.forEach { add(pairingCandidateJson(it)) }
                     },
                 )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+                put(
+                    "connectCandidates",
+                    buildJsonArray {
+                        result.connectCandidates.forEach { add(pairingCandidateJson(it)) }
+                    },
+                )
+                result.pairingPort?.let { put("pairingPort", it) }
+                result.connectPort?.let { put("connectPort", it) }
             }
         }
-    }
 
     @JavascriptInterface
     fun wirelessStartSession(
@@ -4707,98 +4269,10 @@ class DioxaminePluginBridge(
                     autoConnect = autoConnect,
                     timeoutMs = timeoutMs.toLong().coerceIn(10_000L, 600_000L),
                 )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("sessionId", sessionId)
-                        put("inputMethod", "notification")
-                        put("status", "waiting")
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessSubmitCode(sessionId: String, code: String, port: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless pairing session is unavailable")
-                    return@launch
-                }
-                val trimmed = code.trim()
-                if (trimmed.length != 6 || !trimmed.all { it.isDigit() }) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Pairing code must be 6 digits")
-                    return@launch
-                }
-                val validPort = port.takeIf { it in 1..65535 }
-                val submitted = AdbPairingController.submitCode(sessionId.ifBlank { null }, trimmed, validPort)
-                if (!submitted) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "No waiting session or pairing port not detected")
-                    return@launch
-                }
-                resolve(callbackId, buildJsonObject { put("accepted", true); put("sessionId", sessionId) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessSubmitPort(port: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless pairing session is unavailable")
-                    return@launch
-                }
-                if (port !in 1..65535) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Invalid pairing port: $port")
-                    return@launch
-                }
-                val state = AdbPairingController.getSession(null)
-                if (state == null) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "No active pairing session")
-                    return@launch
-                }
-                if (state.status != "waiting") {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Pairing session is not waiting for input")
-                    return@launch
-                }
-                val accepted = AdbPairingController.submitPort(state.sessionId, port)
-                if (!accepted) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Port was not accepted")
-                    return@launch
-                }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("accepted", true)
-                        put("sessionId", state.sessionId)
-                        put("port", port)
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessGetSession(sessionId: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                val state = AdbPairingController.getSession(sessionId.ifBlank { null })
-                if (state == null) {
-                    resolve(callbackId, JsonNull)
-                } else {
-                    resolve(callbackId, pairingSessionJson(state))
+                resolveJson(callbackId) {
+                    put("sessionId", sessionId)
+                    put("inputMethod", "notification")
+                    put("status", "waiting")
                 }
             } catch (e: Exception) {
                 reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
@@ -4807,304 +4281,314 @@ class DioxaminePluginBridge(
     }
 
     @JavascriptInterface
-    fun wirelessCancelSession(sessionId: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                AdbPairingController.cancelSession(sessionId.ifBlank { null })
-                resolve(callbackId, buildJsonObject { put("cancelled", true) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+    fun wirelessSubmitCode(sessionId: String, code: String, port: Int, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless pairing session is unavailable")
+                return@ioCall
             }
+            val trimmed = code.trim()
+            if (trimmed.length != 6 || !trimmed.all { it.isDigit() }) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Pairing code must be 6 digits")
+                return@ioCall
+            }
+            val validPort = port.takeIf { it in 1..65535 }
+            val submitted = AdbPairingController.submitCode(sessionId.ifBlank { null }, trimmed, validPort)
+            if (!submitted) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "No waiting session or pairing port not detected")
+                return@ioCall
+            }
+            resolve(callbackId, buildJsonObject { put("accepted", true); put("sessionId", sessionId) })
         }
-    }
 
     @JavascriptInterface
-    fun wirelessWaitSession(sessionId: String, timeoutMs: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                val state = AdbPairingController.waitForSession(
-                    sessionId.ifBlank { null },
-                    timeoutMs.toLong().coerceIn(1_000L, 600_000L),
-                )
-                if (state == null) {
-                    rejectWireless(callbackId, "TIMEOUT", "Timed out waiting for pairing session")
-                    return@launch
+    fun wirelessSubmitPort(port: Int, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless pairing session is unavailable")
+                return@ioCall
+            }
+            if (port !in 1..65535) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Invalid pairing port: $port")
+                return@ioCall
+            }
+            val state = AdbPairingController.getSession(null)
+            if (state == null) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "No active pairing session")
+                return@ioCall
+            }
+            if (state.status != "waiting") {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Pairing session is not waiting for input")
+                return@ioCall
+            }
+            val accepted = AdbPairingController.submitPort(state.sessionId, port)
+            if (!accepted) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Port was not accepted")
+                return@ioCall
+            }
+            resolveJson(callbackId) {
+                put("accepted", true)
+                put("sessionId", state.sessionId)
+                put("port", port)
+            }
+        }
+
+    @JavascriptInterface
+    fun wirelessGetSession(sessionId: String, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            val state = AdbPairingController.getSession(sessionId.ifBlank { null })
+            if (state == null) {
+                resolve(callbackId, JsonNull)
+            } else {
+                resolve(callbackId, pairingSessionJson(state))
+            }
+        }
+
+    @JavascriptInterface
+    fun wirelessCancelSession(sessionId: String, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            AdbPairingController.cancelSession(sessionId.ifBlank { null })
+            resolve(callbackId, buildJsonObject { put("cancelled", true) })
+        }
+
+    @JavascriptInterface
+    fun wirelessWaitSession(sessionId: String, timeoutMs: Int, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            val state = AdbPairingController.waitForSession(
+                sessionId.ifBlank { null },
+                timeoutMs.toLong().coerceIn(1_000L, 600_000L),
+            )
+            if (state == null) {
+                rejectWireless(callbackId, "TIMEOUT", "Timed out waiting for pairing session")
+                return@ioCall
+            }
+            if (state.status == "success") {
+                val host = state.connectHost ?: "127.0.0.1"
+                val port = state.connectPort
+                fun isConnected(): Boolean = port != null && deviceControls.listAdbDevices().any { device ->
+                    device.state == "connected" && (
+                        device.id == "tls:$host:$port" || device.id == "$host:$port" ||
+                            (host == "127.0.0.1" && (
+                                device.id == "127.0.0.1:$port" || device.id == "tls:127.0.0.1:$port"
+                                ))
+                        )
                 }
-                if (state.status == "success") {
-                    val host = state.connectHost ?: "127.0.0.1"
-                    val port = state.connectPort
-                    fun isConnected(): Boolean = port != null && deviceControls.listAdbDevices().any { device ->
-                        device.state == "connected" && (
-                            device.id == "tls:$host:$port" || device.id == "$host:$port" ||
-                                (host == "127.0.0.1" && (
-                                    device.id == "127.0.0.1:$port" || device.id == "tls:127.0.0.1:$port"
-                                    ))
+                var connected = isConnected()
+                if (!connected && state.autoConnect && port != null) {
+                    repeat(25) {
+                        if (connected) return@repeat
+                        delay(200)
+                        connected = isConnected()
+                    }
+                }
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("sessionId", state.sessionId)
+                    state.host?.let { put("host", it) }
+                    state.requestedHost?.let { put("requestedHost", it) }
+                    state.pairingPort?.let { put("port", it) }
+                    port?.let { put("connectPort", it) }
+                    state.connectHost?.let { put("connectHost", it) }
+                    state.deviceId?.let { put("deviceId", it) }
+                    put("codeReceived", state.codeReceived)
+                    put("connected", connected)
+                    put("autoConnectRequested", state.autoConnect)
+                }
+            } else if (state.status == "cancelled") {
+                rejectWireless(callbackId, "CANCELLED", state.message ?: "Pairing cancelled")
+            } else {
+                rejectWireless(callbackId, state.errorCode ?: "PAIR_FAILED", state.message ?: "Pairing failed")
+            }
+        }
+
+    @JavascriptInterface
+    fun wirelessPair(host: String, port: Int, code: String, timeoutMs: Int, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless pairing is unavailable")
+                return@ioCall
+            }
+            if (host.isBlank()) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Host cannot be empty")
+                return@ioCall
+            }
+            if (port !in 1..65535) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Invalid pairing port: $port")
+                return@ioCall
+            }
+            val trimmed = code.trim()
+            if (trimmed.length != 6 || !trimmed.all { it.isDigit() }) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Pairing code must be 6 digits")
+                return@ioCall
+            }
+            val result = AdbPairingController.pairDirect(
+                host = host.trim(),
+                port = port,
+                code = trimmed,
+                timeoutMs = timeoutMs.toLong().coerceIn(1_000L, 60_000L),
+            )
+            if (result.success) {
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("host", result.host ?: host)
+                    put("port", result.port ?: port)
+                    result.deviceId?.let { put("deviceId", it) }
+                }
+            } else {
+                rejectWireless(callbackId, result.errorCode ?: "PAIR_FAILED", result.message ?: "Pairing failed")
+            }
+        }
+
+    @JavascriptInterface
+    fun wirelessConnect(host: String, port: Int, timeoutMs: Int, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless connect is unavailable")
+                return@ioCall
+            }
+            val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
+            var targetPort = port
+            if (targetPort == 0) {
+                targetPort = deviceControls.wirelessStatus().connectPort ?: 0
+            }
+            if (targetPort !in 1..65535) {
+                rejectWireless(callbackId, "INVALID_ARGUMENT", "Invalid or undetected connect port")
+                return@ioCall
+            }
+            deviceControls.connectWireless(cleanHost, targetPort)
+            val deadline = System.currentTimeMillis() + timeoutMs.toLong().coerceIn(500L, 60_000L)
+            while (System.currentTimeMillis() < deadline) {
+                val devices = deviceControls.listAdbDevices()
+                val connectedId = "tls:$cleanHost:$targetPort"
+                val match = devices.firstOrNull {
+                    it.state == "connected" &&
+                        (it.id == connectedId || it.id == "$cleanHost:$targetPort" ||
+                            (cleanHost == "127.0.0.1" && (
+                                it.id == "127.0.0.1:$targetPort" ||
+                                    it.id == "tls:127.0.0.1:$targetPort"
+                                ))
                             )
+                }
+                if (match != null) {
+                    resolveJson(callbackId) {
+                        put("success", true)
+                        put("host", cleanHost)
+                        put("port", targetPort)
+                        put("deviceId", match.id)
                     }
-                    var connected = isConnected()
-                    if (!connected && state.autoConnect && port != null) {
-                        repeat(25) {
-                            if (connected) return@repeat
-                            delay(200)
-                            connected = isConnected()
+                    return@ioCall
+                }
+                delay(200)
+            }
+            rejectWireless(callbackId, "TIMEOUT", "Timed out waiting for the wireless ADB connection")
+        }
+
+    @JavascriptInterface
+    fun wirelessDisconnect(id: String, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless disconnect is unavailable")
+                return@ioCall
+            }
+            val target = id.ifBlank {
+                deviceControls.listAdbDevices().firstOrNull {
+                    it.state == "connected" &&
+                        (it.id.startsWith("127.0.0.1:") || it.id.startsWith("localhost:") ||
+                            it.id.startsWith("tls:127.0.0.1:") || it.id.startsWith("tls:localhost:"))
+                }?.id ?: ""
+            }
+            deviceControls.disconnectWireless(target.ifBlank { null })
+            resolve(callbackId, buildJsonObject { put("disconnected", target) })
+        }
+
+    @JavascriptInterface
+    fun wirelessOpenSettings(callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Opening Developer options is unavailable")
+                return@ioCall
+            }
+            deviceControls.openWirelessSettings()
+            resolve(callbackId, buildJsonObject { put("opened", true) })
+        }
+
+    @JavascriptInterface
+    fun wirelessRequestPermissions(notification: Boolean, timeoutMs: Int, callbackId: String) =
+        ioCall(callbackId) {
+            if (!requireWirelessPermission(callbackId)) return@ioCall
+            if (!deviceControls.hasWirelessControls) {
+                rejectWireless(callbackId, "UNSUPPORTED_ARG", "Permission requests are unavailable")
+                return@ioCall
+            }
+            val deadline = System.currentTimeMillis() + timeoutMs.toLong().coerceIn(1_000L, 60_000L)
+            var openedNotification = false
+            while (System.currentTimeMillis() < deadline) {
+                val n = deviceControls.hasNotificationPermission()
+                if (!notification || n) {
+                    resolve(callbackId, buildJsonObject { put("notificationPermission", n) })
+                    return@ioCall
+                }
+                if (!openedNotification && deviceControls.requestNotificationPermission()) {
+                    openedNotification = true
+                }
+                delay(300)
+            }
+            resolveJson(callbackId) {
+                put("notificationPermission", deviceControls.hasNotificationPermission())
+                put("timedOut", true)
+            }
+        }
+
+    @JavascriptInterface
+    fun adbWaitForDevice(timeoutMs: Int, target: String, callbackId: String) =
+        ioCallFastboot(callbackId) {
+            if (!requirePermission(PluginPermission.SHELL, callbackId)) return@ioCallFastboot
+            if (!deviceControls.hasAdbControls) {
+                resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB waitForDevice is unavailable") })
+                return@ioCallFastboot
+            }
+            val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1, 600_000)
+            while (System.currentTimeMillis() < deadline) {
+                val devices = deviceControls.listAdbDevices()
+                val match =
+                    if (target.isBlank()) {
+                        devices.firstOrNull { it.id == deviceControls.getActiveAdbDeviceId() }
+                            ?: devices.firstOrNull { it.state == "connected" }
+                    } else {
+                        devices.firstOrNull {
+                            it.id == target || it.id.removePrefix("usb:") == target ||
+                                it.label == target || it.serial == target
                         }
                     }
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("success", true)
-                            put("sessionId", state.sessionId)
-                            state.host?.let { put("host", it) }
-                            state.requestedHost?.let { put("requestedHost", it) }
-                            state.pairingPort?.let { put("port", it) }
-                            port?.let { put("connectPort", it) }
-                            state.connectHost?.let { put("connectHost", it) }
-                            state.deviceId?.let { put("deviceId", it) }
-                            put("codeReceived", state.codeReceived)
-                            put("connected", connected)
-                            put("autoConnectRequested", state.autoConnect)
-                        },
-                    )
-                } else if (state.status == "cancelled") {
-                    rejectWireless(callbackId, "CANCELLED", state.message ?: "Pairing cancelled")
-                } else {
-                    rejectWireless(callbackId, state.errorCode ?: "PAIR_FAILED", state.message ?: "Pairing failed")
-                }
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessPair(host: String, port: Int, code: String, timeoutMs: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless pairing is unavailable")
-                    return@launch
-                }
-                if (host.isBlank()) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Host cannot be empty")
-                    return@launch
-                }
-                if (port !in 1..65535) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Invalid pairing port: $port")
-                    return@launch
-                }
-                val trimmed = code.trim()
-                if (trimmed.length != 6 || !trimmed.all { it.isDigit() }) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Pairing code must be 6 digits")
-                    return@launch
-                }
-                val result = AdbPairingController.pairDirect(
-                    host = host.trim(),
-                    port = port,
-                    code = trimmed,
-                    timeoutMs = timeoutMs.toLong().coerceIn(1_000L, 60_000L),
-                )
-                if (result.success) {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("success", true)
-                            put("host", result.host ?: host)
-                            put("port", result.port ?: port)
-                            result.deviceId?.let { put("deviceId", it) }
-                        },
-                    )
-                } else {
-                    rejectWireless(callbackId, result.errorCode ?: "PAIR_FAILED", result.message ?: "Pairing failed")
-                }
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessConnect(host: String, port: Int, timeoutMs: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless connect is unavailable")
-                    return@launch
-                }
-                val cleanHost = host.trim().ifEmpty { "127.0.0.1" }
-                var targetPort = port
-                if (targetPort == 0) {
-                    targetPort = deviceControls.wirelessStatus().connectPort ?: 0
-                }
-                if (targetPort !in 1..65535) {
-                    rejectWireless(callbackId, "INVALID_ARGUMENT", "Invalid or undetected connect port")
-                    return@launch
-                }
-                deviceControls.connectWireless(cleanHost, targetPort)
-                val deadline = System.currentTimeMillis() + timeoutMs.toLong().coerceIn(500L, 60_000L)
-                while (System.currentTimeMillis() < deadline) {
-                    val devices = deviceControls.listAdbDevices()
-                    val connectedId = "tls:$cleanHost:$targetPort"
-                    val match = devices.firstOrNull {
-                        it.state == "connected" &&
-                            (it.id == connectedId || it.id == "$cleanHost:$targetPort" ||
-                                (cleanHost == "127.0.0.1" && (
-                                    it.id == "127.0.0.1:$targetPort" ||
-                                        it.id == "tls:127.0.0.1:$targetPort"
-                                    ))
-                                )
+                if (match != null && match.state == "connected") {
+                    if (deviceControls.getActiveAdbDeviceId() != match.id) {
+                        deviceControls.selectAdbDevice(match.id)
                     }
-                    if (match != null) {
-                        resolve(
-                            callbackId,
-                            buildJsonObject {
-                                put("success", true)
-                                put("host", cleanHost)
-                                put("port", targetPort)
-                                put("deviceId", match.id)
-                            },
-                        )
-                        return@launch
+                    resolveJson(callbackId) {
+                        put("supported", true)
+                        put("id", match.id)
+                        put("label", match.label)
+                        put("state", match.state)
+                        put("transport", match.transport)
                     }
-                    delay(200)
+                    return@ioCallFastboot
                 }
-                rejectWireless(callbackId, "TIMEOUT", "Timed out waiting for the wireless ADB connection")
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
+                delay(200)
             }
+            throw FastbootExecException(
+                FastbootExecCodes.TIMEOUT,
+                "Timed out waiting for ADB device" + (if (target.isNotBlank()) " '$target'" else ""),
+            )
         }
-    }
-
-    @JavascriptInterface
-    fun wirelessDisconnect(id: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Wireless disconnect is unavailable")
-                    return@launch
-                }
-                val target = id.ifBlank {
-                    deviceControls.listAdbDevices().firstOrNull {
-                        it.state == "connected" &&
-                            (it.id.startsWith("127.0.0.1:") || it.id.startsWith("localhost:") ||
-                                it.id.startsWith("tls:127.0.0.1:") || it.id.startsWith("tls:localhost:"))
-                    }?.id ?: ""
-                }
-                deviceControls.disconnectWireless(target.ifBlank { null })
-                resolve(callbackId, buildJsonObject { put("disconnected", target) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessOpenSettings(callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Opening Developer options is unavailable")
-                    return@launch
-                }
-                deviceControls.openWirelessSettings()
-                resolve(callbackId, buildJsonObject { put("opened", true) })
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun wirelessRequestPermissions(notification: Boolean, timeoutMs: Int, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requireWirelessPermission(callbackId)) return@launch
-                if (!deviceControls.hasWirelessControls) {
-                    rejectWireless(callbackId, "UNSUPPORTED_ARG", "Permission requests are unavailable")
-                    return@launch
-                }
-                val deadline = System.currentTimeMillis() + timeoutMs.toLong().coerceIn(1_000L, 60_000L)
-                var openedNotification = false
-                while (System.currentTimeMillis() < deadline) {
-                    val n = deviceControls.hasNotificationPermission()
-                    if (!notification || n) {
-                        resolve(callbackId, buildJsonObject { put("notificationPermission", n) })
-                        return@launch
-                    }
-                    if (!openedNotification && deviceControls.requestNotificationPermission()) {
-                        openedNotification = true
-                    }
-                    delay(300)
-                }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("notificationPermission", deviceControls.hasNotificationPermission())
-                        put("timedOut", true)
-                    },
-                )
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun adbWaitForDevice(timeoutMs: Int, target: String, callbackId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                if (!requirePermission(PluginPermission.SHELL, callbackId)) return@launch
-                if (!deviceControls.hasAdbControls) {
-                    resolve(callbackId, buildJsonObject { put("supported", false); put("reason", "ADB waitForDevice is unavailable") })
-                    return@launch
-                }
-                val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1, 600_000)
-                while (System.currentTimeMillis() < deadline) {
-                    val devices = deviceControls.listAdbDevices()
-                    val match =
-                        if (target.isBlank()) {
-                            devices.firstOrNull { it.id == deviceControls.getActiveAdbDeviceId() }
-                                ?: devices.firstOrNull { it.state == "connected" }
-                        } else {
-                            devices.firstOrNull {
-                                it.id == target || it.id.removePrefix("usb:") == target ||
-                                    it.label == target || it.serial == target
-                            }
-                        }
-                    if (match != null && match.state == "connected") {
-                        if (deviceControls.getActiveAdbDeviceId() != match.id) {
-                            deviceControls.selectAdbDevice(match.id)
-                        }
-                        resolve(
-                            callbackId,
-                            buildJsonObject {
-                                put("supported", true)
-                                put("id", match.id)
-                                put("label", match.label)
-                                put("state", match.state)
-                                put("transport", match.transport)
-                            },
-                        )
-                        return@launch
-                    }
-                    delay(200)
-                }
-                throw FastbootExecException(
-                    FastbootExecCodes.TIMEOUT,
-                    "Timed out waiting for ADB device" + (if (target.isNotBlank()) " '$target'" else ""),
-                )
-            } catch (e: FastbootExecException) {
-                reject(callbackId, e.code, e.message ?: e.code)
-            } catch (e: Exception) {
-                reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
-            }
-        }
-    }
 
 
     // -----------------------------------------------------------------
@@ -5115,17 +4599,7 @@ class DioxaminePluginBridge(
     fun fastbootGetActiveDevice(callbackId: String) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
                 val client = getActiveFastbootClient()
                 val device = getActiveFastbootDevice()
@@ -5134,15 +4608,12 @@ class DioxaminePluginBridge(
                         put("connected", false)
                     })
                 } else {
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("connected", true)
-                            put("id", device.id)
-                            put("label", device.label)
-                            put("deviceName", device.deviceName)
-                        },
-                    )
+                    resolveJson(callbackId) {
+                        put("connected", true)
+                        put("id", device.id)
+                        put("label", device.label)
+                        put("deviceName", device.deviceName)
+                    }
                 }
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootGetActiveDevice failed", e)
@@ -5158,17 +4629,7 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
                 resolve(callbackId, dioxOps.rawCommand(command))
             } catch (e: DioxException) {
@@ -5187,17 +4648,7 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
                 resolve(callbackId, buildJsonObject { put("value", dioxOps.getVar(name)) })
             } catch (e: DioxException) {
@@ -5213,33 +4664,16 @@ class DioxaminePluginBridge(
     fun fastbootGetAllVariables(callbackId: String) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
+                val client = activeFastbootClient(callbackId) ?: return@launch
 
                 val vars = client.getAllVars()
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        vars.forEach { (k, v) ->
-                            put(k, v)
-                        }
-                    },
-                )
+                resolveJson(callbackId) {
+                    vars.forEach { (k, v) ->
+                        put(k, v)
+                    }
+                }
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootGetAllVariables failed", e)
                 reject(callbackId, e.message ?: e.toString())
@@ -5256,29 +4690,11 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
+                val client = activeFastbootClient(callbackId) ?: return@launch
 
-                val (pfd, size) = safBridge.resolveFileDescriptorAndSize(safRequestId)
-                    ?: run {
-                        reject(callbackId, "Invalid or expired safRequestId")
-                        return@launch
-                    }
+                val (pfd, size) = resolveSafFile(callbackId, safRequestId) ?: return@launch
 
                 try {
                     if (size <= 0L) {
@@ -5302,27 +4718,23 @@ class DioxaminePluginBridge(
                             infoList.add(info)
                             lastInfo = info
                             AppLogger.d("PluginBridge", "fastboot flash [$partition]: $info")
-                            val encodedInfo = Json.encodeToString(String.serializer(), info)
-                            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+                            emitFastbootInfo(opId, info)
                         },
                         onProgress = { progress ->
                             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                         },
                         maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize,
                     )
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("success", true)
-                            put("bytesTransferred", size)
-                            put(
-                                "info",
-                                buildJsonArray {
-                                    infoList.forEach { add(it) }
-                                },
-                            )
-                        },
-                    )
+                    resolveJson(callbackId) {
+                        put("success", true)
+                        put("bytesTransferred", size)
+                        put(
+                            "info",
+                            buildJsonArray {
+                                infoList.forEach { add(it) }
+                            },
+                        )
+                    }
                 } finally {
                     runCatching { pfd.close() }
                 }
@@ -5359,9 +4771,7 @@ class DioxaminePluginBridge(
                         options = DioxFlashOptions(maxChunkSize = getActiveFastbootDevice()?.maxDownloadSize),
                         onInfo = { info ->
                             lastInfo = info
-                            val encodedInfo = Json.encodeToString(String.serializer(), info)
-                            val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+                            emitFastbootInfo(opId, info)
                         },
                         onProgress = { progress ->
                             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
@@ -5394,25 +4804,12 @@ class DioxaminePluginBridge(
                         "No active fastboot device",
                     )
                 val options = runCatching { JSONObject(optionsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                val allowedKeys = setOf(
-                    "maxChunkSize", "prefixParams", "disableVerity", "disableVerification",
-                    "slot", "force", "serial",
+                requireKnownOptions(
+                    options,
+                    setOf("maxChunkSize", "prefixParams", "disableVerity", "disableVerification", "slot", "force", "serial"),
+                    "flashFile",
                 )
-                val unknown = options.keys().asSequence().filter { it !in allowedKeys }.toList()
-                if (unknown.isNotEmpty()) {
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported flashFile option(s): ${unknown.joinToString(", ")}",
-                    )
-                }
-                if (options.has("serial") && options.optString("serial").isNotBlank()) {
-                    // Delegate to the shared device selection path for consistency.
-                    val serialValue = options.optString("serial")
-                    val device = deviceControls.listFastbootDevices().firstOrNull {
-                        it.id == serialValue || it.deviceName == serialValue || it.label == serialValue
-                    } ?: throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No fastboot device matched '$serialValue'")
-                    deviceControls.selectFastbootDevice(device.id)
-                }
+                selectFastbootBySerial(options.optString("serial", "").trim(), waitUntilReady = false)
                 val argv = buildList {
                     when (val rawPrefix = options.opt("prefixParams")) {
                         null -> Unit
@@ -5486,20 +4883,46 @@ class DioxaminePluginBridge(
                         applyVerityPatch(step, client, file, opId, plan.chunkSize, stdout, stderr)
                     }
                 }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("success", true)
-                        put("bytesTransferred", file.length())
-                        put("warnings", buildString { append(plan.warnings.joinToString("\n") { "WARNING: $it" }); append(stdout); append(stderr) })
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("bytesTransferred", file.length())
+                    put("warnings", buildString { append(plan.warnings.joinToString("\n") { "WARNING: $it" }); append(stdout); append(stderr) })
+                }
             } catch (e: FastbootExecException) {
                 reject(callbackId, e.code, e.message ?: e.code)
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootFlashFileOptions failed", e)
                 reject(callbackId, errorCodeOf(e), e.message ?: e.toString())
             }
+        }
+    }
+
+    private suspend fun selectFastbootBySerial(serial: String, waitUntilReady: Boolean) {
+        if (serial.isBlank()) return
+        val device = deviceControls.listFastbootDevices().firstOrNull {
+            it.id == serial || it.deviceName == serial || it.label == serial
+        } ?: throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No fastboot device matched '$serial'")
+        deviceControls.selectFastbootDevice(device.id)
+        if (!waitUntilReady) return
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            val current = deviceControls.getActiveFastbootDeviceId()
+            val active = deviceControls.listFastbootDevices().firstOrNull { it.id == current }
+            if (current == device.id && active?.connected == true) return
+            delay(200)
+        }
+        if (deviceControls.getActiveFastbootDeviceId() != device.id) {
+            throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "Failed to switch to fastboot device '${device.id}'")
+        }
+    }
+
+    private fun requireKnownOptions(options: JSONObject, allowed: Set<String>, label: String) {
+        val unknown = options.keys().asSequence().filter { it !in allowed }.toList()
+        if (unknown.isNotEmpty()) {
+            throw FastbootExecException(
+                FastbootExecCodes.UNSUPPORTED_ARG,
+                "Unsupported $label option(s): ${unknown.joinToString(", ")}",
+            )
         }
     }
 
@@ -5526,14 +4949,7 @@ class DioxaminePluginBridge(
             try {
                 if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
                 val options = runCatching { JSONObject(optionsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                val allowedBootKeys = setOf("base", "cmdline", "dtb", "ramdisk", "serial")
-                val unknownBootKeys = options.keys().asSequence().filter { it !in allowedBootKeys }.toList()
-                if (unknownBootKeys.isNotEmpty()) {
-                    throw FastbootExecException(
-                        FastbootExecCodes.UNSUPPORTED_ARG,
-                        "Unsupported bootFile option(s): ${unknownBootKeys.joinToString(", ")}",
-                    )
-                }
+                requireKnownOptions(options, setOf("base", "cmdline", "dtb", "ramdisk", "serial"), "bootFile")
                 var bootOptions = BootImageOptions()
                 if (options.has("base") && options.optString("base").isNotBlank()) {
                     val raw = options.optString("base").trim().removePrefix("0x").removePrefix("0X")
@@ -5553,23 +4969,7 @@ class DioxaminePluginBridge(
                 if (options.has("ramdisk") && options.optString("ramdisk").isNotBlank()) {
                     bootOptions = bootOptions.copy(ramdiskPath = options.optString("ramdisk"))
                 }
-                val serial = options.optString("serial", "").trim()
-                if (serial.isNotEmpty()) {
-                    val device = deviceControls.listFastbootDevices().firstOrNull {
-                        it.id == serial || it.deviceName == serial || it.label == serial
-                    } ?: throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "No fastboot device matched '$serial'")
-                    deviceControls.selectFastbootDevice(device.id)
-                    val deadline = System.currentTimeMillis() + 20_000
-                    while (System.currentTimeMillis() < deadline) {
-                        val current = deviceControls.getActiveFastbootDeviceId()
-                        val active = deviceControls.listFastbootDevices().firstOrNull { it.id == current }
-                        if (current == device.id && active?.connected == true) break
-                        delay(200)
-                    }
-                    if (deviceControls.getActiveFastbootDeviceId() != device.id) {
-                        throw FastbootExecException(FastbootExecCodes.NO_DEVICE, "Failed to switch to fastboot device '${device.id}'")
-                    }
-                }
+                selectFastbootBySerial(options.optString("serial", "").trim(), waitUntilReady = true)
                 val client =
                     getActiveFastbootClient() ?: throw FastbootExecException(
                         FastbootExecCodes.NO_DEVICE,
@@ -5581,13 +4981,10 @@ class DioxaminePluginBridge(
                         fastbootCancelRequested = false
                         executeBoot(FastbootStep.Boot(file.absolutePath, options = bootOptions), client, opId).second
                     }
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("success", true)
-                        put("bytesTransferred", bytesTransferred)
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("bytesTransferred", bytesTransferred)
+                }
             } catch (e: FastbootExecException) {
                 reject(callbackId, e.code, e.message ?: e.code)
             } catch (e: Exception) {
@@ -5617,9 +5014,7 @@ class DioxaminePluginBridge(
                         file = file,
                         onInfo = { info ->
                             lastInfo = info
-                            val encodedInfo = Json.encodeToString(String.serializer(), info)
-                            val encodedOpId = Json.encodeToString(String.serializer(), opId)
-                            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+                            emitFastbootInfo(opId, info)
                         },
                         onProgress = { progress ->
                             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
@@ -5643,29 +5038,11 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
+                val client = activeFastbootClient(callbackId) ?: return@launch
 
-                val (pfd, size) = safBridge.resolveFileDescriptorAndSize(safRequestId)
-                    ?: run {
-                        reject(callbackId, "Invalid or expired safRequestId")
-                        return@launch
-                    }
+                val (pfd, size) = resolveSafFile(callbackId, safRequestId) ?: return@launch
 
                 try {
                     if (size <= 0L) {
@@ -5682,26 +5059,22 @@ class DioxaminePluginBridge(
                             infoList.add(info)
                             lastInfo = info
                             AppLogger.d("PluginBridge", "fastboot boot: $info")
-                            val encodedInfo = Json.encodeToString(String.serializer(), info)
-                            evaluateJs("window.__dioxamine_on_fastboot_info($encodedOpId, $encodedInfo)")
+                            emitFastbootInfo(opId, info)
                         },
                         onProgress = { progress ->
                             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
                         },
                     )
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("success", true)
-                            put("bytesTransferred", size)
-                            put(
-                                "info",
-                                buildJsonArray {
-                                    infoList.forEach { add(it) }
-                                },
-                            )
-                        },
-                    )
+                    resolveJson(callbackId) {
+                        put("success", true)
+                        put("bytesTransferred", size)
+                        put(
+                            "info",
+                            buildJsonArray {
+                                infoList.forEach { add(it) }
+                            },
+                        )
+                    }
                 } finally {
                     runCatching { pfd.close() }
                 }
@@ -5720,29 +5093,11 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
+                val client = activeFastbootClient(callbackId) ?: return@launch
 
-                val (pfd, size) = safBridge.resolveFileDescriptorAndSize(safRequestId)
-                    ?: run {
-                        reject(callbackId, "Invalid or expired safRequestId")
-                        return@launch
-                    }
+                val (pfd, size) = resolveSafFile(callbackId, safRequestId) ?: return@launch
 
                 try {
                     if (size <= 0L) {
@@ -5757,20 +5112,17 @@ class DioxaminePluginBridge(
                             emitFastbootProgress(opId, progress.current, progress.total, "")
                         },
                     )
-                    resolve(
-                        callbackId,
-                        buildJsonObject {
-                            put("success", true)
-                            put("bytesTransferred", size)
-                            put("response", result.response)
-                            put(
-                                "info",
-                                buildJsonArray {
-                                    result.info.forEach { add(it) }
-                                },
-                            )
-                        },
-                    )
+                    resolveJson(callbackId) {
+                        put("success", true)
+                        put("bytesTransferred", size)
+                        put("response", result.response)
+                        put(
+                            "info",
+                            buildJsonArray {
+                                result.info.forEach { add(it) }
+                            },
+                        )
+                    }
                 } finally {
                     runCatching { pfd.close() }
                 }
@@ -5789,23 +5141,9 @@ class DioxaminePluginBridge(
     ) {
         scope.launch(Dispatchers.IO) {
             try {
-                val granted =
-                    permissionGate.checkPermission(
-                        pluginId = pluginId,
-                        pluginName = pluginName,
-                        declaredPermissions = declaredPermissions,
-                        required = PluginPermission.FASTBOOT,
-                    )
-                if (!granted) {
-                    reject(callbackId, "Permission denied: fastboot")
-                    return@launch
-                }
+                if (!requirePermission(PluginPermission.FASTBOOT, callbackId)) return@launch
 
-                val client = getActiveFastbootClient()
-                if (client == null) {
-                    reject(callbackId, "No active fastboot device")
-                    return@launch
-                }
+                val client = activeFastbootClient(callbackId) ?: return@launch
 
                 if (dataBase64.length > MAX_STAGE_DATA_BASE64_LENGTH) {
                     reject(
@@ -5834,20 +5172,17 @@ class DioxaminePluginBridge(
                         emitFastbootProgress(opId, progress.current, progress.total, "")
                     },
                 )
-                resolve(
-                    callbackId,
-                    buildJsonObject {
-                        put("success", true)
-                        put("bytesTransferred", bytes.size.toLong())
-                        put("response", result.response)
-                        put(
-                            "info",
-                            buildJsonArray {
-                                result.info.forEach { add(it) }
-                            },
-                        )
-                    },
-                )
+                resolveJson(callbackId) {
+                    put("success", true)
+                    put("bytesTransferred", bytes.size.toLong())
+                    put("response", result.response)
+                    put(
+                        "info",
+                        buildJsonArray {
+                            result.info.forEach { add(it) }
+                        },
+                    )
+                }
             } catch (e: Exception) {
                 AppLogger.e("PluginBridge", "fastbootStageData failed", e)
                 reject(callbackId, e.message ?: e.toString())
