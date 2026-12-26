@@ -37,7 +37,6 @@ import io.github.rhythmcache.dioxamine.fastboot.FastbootExecException
 import io.github.rhythmcache.dioxamine.fastboot.FastbootPlan
 import io.github.rhythmcache.dioxamine.fastboot.FastbootSlotResolver
 import io.github.rhythmcache.dioxamine.fastboot.FastbootStep
-import io.github.rhythmcache.dioxamine.fastboot.FastbootTargetChecks
 import io.github.rhythmcache.dioxamine.fastboot.FastbootUpdatePlanner
 import io.github.rhythmcache.dioxamine.fastboot.UpdateDevice
 import io.github.rhythmcache.dioxamine.fastboot.UpdateImageSource
@@ -2438,7 +2437,8 @@ class DioxaminePluginBridge(
             is FastbootStep.FlashAll -> "flashall ${step.directory ?: "(ANDROID_PRODUCT_OUT)"}"
             is FastbootStep.Update -> "update ${step.file ?: "update.zip"}"
             is FastbootStep.Format ->
-                "format:${step.fsType ?: ""}${step.sizeOverride?.let { ":$it" } ?: ""} ${step.partition}"
+                if (step.wipe) "wipe ${step.partition}"
+                else "format:${step.fsType ?: ""}${step.sizeOverride?.let { ":$it" } ?: ""} ${step.partition}"
             FastbootStep.Continue -> "continue"
             FastbootStep.Shutdown -> "shutdown"
         }
@@ -2568,13 +2568,6 @@ class DioxaminePluginBridge(
             emitFastbootProgress(opId, progress.current, progress.total, lastInfo)
         }
         val activePatch = patchPlan
-        FastbootTargetChecks.validateFlash(
-            client = client,
-            partition = partition,
-            imageSize = FastbootTargetChecks.expandedSize(file),
-            force = step.force,
-            onInfo = onInfo,
-        )
         try {
             if (activePatch != null) {
                 java.io.RandomAccessFile(file, "r").use { raf ->
@@ -3015,6 +3008,7 @@ class DioxaminePluginBridge(
         size: Long,
         eraseBlockSize: Int,
         logicalBlockSize: Int,
+        fsOptions: Int,
         output: File,
         onInfo: (String) -> Unit,
     ) {
@@ -3043,10 +3037,26 @@ class DioxaminePluginBridge(
                 extAttr += ",stride=$raidStride,stripe-width=$raidStripeWidth"
             }
             command += listOf("-t", "ext4", "-b", blockSize.toString(), "-E", extAttr, "-O", "uninit_bg")
+            if ((fsOptions and (1 shl 1)) != 0) {
+                command += listOf("-I", "512")
+            }
+            if ((fsOptions and 1) != 0) {
+                command += listOf("-O", "casefold", "-E", "encoding=utf8")
+            }
             command += output.absolutePath
             command += (size / blockSize).toString()
         } else {
-            command += listOf("-S", size.toString(), "-g", "android", output.absolutePath)
+            command += listOf("-S", size.toString(), "-g", "android")
+            if ((fsOptions and (1 shl 1)) != 0) {
+                command += listOf("-O", "project_quota,extra_attr")
+            }
+            if ((fsOptions and 1) != 0) {
+                command += listOf("-O", "casefold", "-C", "utf8")
+            }
+            if ((fsOptions and (1 shl 2)) != 0) {
+                command += listOf("-O", "compression", "-O", "extra_attr")
+            }
+            command += output.absolutePath
         }
         onInfo("Generating $fsType filesystem image (${size} bytes) with ${executable.absolutePath}")
         val builder = ProcessBuilder(command).redirectErrorStream(true)
@@ -3079,34 +3089,74 @@ class DioxaminePluginBridge(
         }
     }
 
-    private suspend fun executeFormat(
-        step: FastbootStep.Format,
+    private suspend fun cancelSnapshotIfNeeded(
+        client: FastbootClient,
+        opId: String,
+        stderr: StringBuilder,
+    ) {
+        val status =
+            try {
+                client.getVar("snapshot-update-status")
+            } catch (_: FastbootException) {
+                return
+            }
+        if (status.isBlank() || status.equals("none", ignoreCase = true)) return
+        try {
+            client.snapshotUpdate(
+                FastbootClient.SnapshotCommand.Cancel,
+                onInfo = { info ->
+                    stderr.appendLine("INFO: $info")
+                    emitFastbootOutput(opId, "INFO $info\n")
+                },
+            )
+        } catch (e: FastbootException) {
+            stderr.appendLine("WARNING: snapshot-update cancel failed: ${e.message}")
+        }
+    }
+
+    private suspend fun formatPartition(
+        partition: String,
+        fsTypeOverride: String?,
+        sizeOverride: String?,
+        fsOptions: Int,
+        skipIfNotSupported: Boolean,
         client: FastbootClient,
         opId: String,
         stdout: StringBuilder,
         stderr: StringBuilder,
         chunkSize: Long?,
-    ): String {
-        val partition = step.partition
+    ): Boolean {
+        fun skip(message: String): Boolean {
+            stderr.appendLine("Erase successful, but not automatically formatting.")
+            stderr.appendLine(message)
+            return false
+        }
+
         val partitionType =
             try {
                 client.getVar("partition-type:$partition").trim().takeIf { it.isNotEmpty() }
             } catch (_: FastbootException.DeviceFail) {
                 null
-            } ?: throw FastbootExecException(
-                FastbootExecCodes.FORMAT_UNSUPPORTED,
-                "Can't determine partition type for '$partition'.",
-            )
-        var type = partitionType
-        if (!step.fsType.isNullOrEmpty()) {
-            if (!partitionType.equals(step.fsType, ignoreCase = true)) {
-                stderr.appendLine(
-                    "Warning: $partition type is $partitionType, but ${step.fsType} was requested for formatting.",
-                )
             }
-            type = step.fsType
-        }
-        if (!type.equals("ext4", ignoreCase = true) && !type.equals("f2fs", ignoreCase = true)) {
+        val type =
+            if (partitionType == null) {
+                if (skipIfNotSupported) return skip("Can't determine partition type.")
+                throw FastbootExecException(
+                    FastbootExecCodes.FORMAT_UNSUPPORTED,
+                    "Can't determine partition type for '$partition'.",
+                )
+            } else if (!fsTypeOverride.isNullOrEmpty()) {
+                if (partitionType != fsTypeOverride) {
+                    stderr.appendLine(
+                        "Warning: $partition type is $partitionType, but $fsTypeOverride was requested for formatting.",
+                    )
+                }
+                fsTypeOverride
+            } else {
+                partitionType
+            }
+        if (type != "ext4" && type != "f2fs") {
+            if (skipIfNotSupported) return skip("File system type $type not supported.")
             throw FastbootExecException(
                 FastbootExecCodes.FORMAT_UNSUPPORTED,
                 "Formatting is not supported for file system with type '$type'.",
@@ -3117,19 +3167,24 @@ class DioxaminePluginBridge(
                 client.getVar("partition-size:$partition").trim().takeIf { it.isNotEmpty() }
             } catch (_: FastbootException.DeviceFail) {
                 null
-            } ?: throw FastbootExecException(
-                FastbootExecCodes.FORMAT_UNSUPPORTED,
-                "Unable to get partition size for '$partition'.",
-            )
-        var sizeText = partitionSize
-        if (!step.sizeOverride.isNullOrEmpty()) {
-            if (partitionSize != step.sizeOverride) {
-                stderr.appendLine(
-                    "Warning: $partition size is $partitionSize, but ${step.sizeOverride} was requested for formatting.",
-                )
             }
-            sizeText = step.sizeOverride
-        }
+        val sizeText =
+            if (partitionSize == null) {
+                if (skipIfNotSupported) return skip("Unable to get partition size.")
+                throw FastbootExecException(
+                    FastbootExecCodes.FORMAT_UNSUPPORTED,
+                    "Unable to get partition size for '$partition'.",
+                )
+            } else if (!sizeOverride.isNullOrEmpty()) {
+                if (partitionSize != sizeOverride) {
+                    stderr.appendLine(
+                        "Warning: $partition size is $partitionSize, but $sizeOverride was requested for formatting.",
+                    )
+                }
+                sizeOverride
+            } else {
+                partitionSize
+            }
         val size =
             sizeText.removePrefix("0x").removePrefix("0X").toLongOrNull(16)
                 ?: throw FastbootExecException(
@@ -3140,9 +3195,16 @@ class DioxaminePluginBridge(
         val logicalBlockSize = getFlashBlockSize(client, "logical-block-size")
         val temp = File(context.cacheDir, "plugin-fb-format-${UUID.randomUUID()}.img")
         try {
-            generateFilesystemImage(type.lowercase(), size, eraseBlockSize, logicalBlockSize, temp) { info ->
-                stderr.appendLine("INFO: $info")
-                emitFastbootOutput(opId, "INFO $info\n")
+            try {
+                generateFilesystemImage(type, size, eraseBlockSize, logicalBlockSize, fsOptions, temp) { info ->
+                    stderr.appendLine("INFO: $info")
+                    emitFastbootOutput(opId, "INFO $info\n")
+                }
+            } catch (e: FastbootExecException) {
+                if (skipIfNotSupported && e.code == FastbootExecCodes.FORMAT_UNSUPPORTED) {
+                    return skip(e.message ?: "Unable to generate filesystem image.")
+                }
+                throw e
             }
             rememberTempFile(temp)
             applyVerityPatch(
@@ -3160,6 +3222,75 @@ class DioxaminePluginBridge(
         } finally {
             deleteTempImage(temp)
         }
+        return true
+    }
+
+    private suspend fun executeWipe(
+        step: FastbootStep.Format,
+        client: FastbootClient,
+        opId: String,
+        stdout: StringBuilder,
+        stderr: StringBuilder,
+        chunkSize: Long?,
+    ): String {
+        if (step.force) cancelSnapshotIfNeeded(client, opId, stderr)
+        val partition = step.partition
+        val partitionType =
+            try {
+                client.getVar("partition-type:$partition").trim().takeIf { it.isNotEmpty() }
+            } catch (_: FastbootException.DeviceFail) {
+                null
+            }
+        if (partitionType == null) {
+            stderr.appendLine("wipe task partition not found: $partition")
+            return ""
+        }
+        try {
+            client.erase(partition, onInfo = { info ->
+                stderr.appendLine("INFO: $info")
+                emitFastbootOutput(opId, "INFO $info\n")
+            })
+        } catch (e: FastbootException.DeviceFail) {
+            stderr.appendLine("wipe task erase failed: $partition: ${e.message}")
+            return ""
+        }
+        stdout.appendLine("OKAY erase $partition")
+        formatPartition(
+            partition = partition,
+            fsTypeOverride = partitionType,
+            sizeOverride = null,
+            fsOptions = step.fsOptions,
+            skipIfNotSupported = true,
+            client = client,
+            opId = opId,
+            stdout = stdout,
+            stderr = stderr,
+            chunkSize = chunkSize,
+        )
+        return ""
+    }
+
+    private suspend fun executeFormat(
+        step: FastbootStep.Format,
+        client: FastbootClient,
+        opId: String,
+        stdout: StringBuilder,
+        stderr: StringBuilder,
+        chunkSize: Long?,
+    ): String {
+        if (step.wipe) return executeWipe(step, client, opId, stdout, stderr, chunkSize)
+        formatPartition(
+            partition = step.partition,
+            fsTypeOverride = step.fsType,
+            sizeOverride = step.sizeOverride,
+            fsOptions = step.fsOptions,
+            skipIfNotSupported = false,
+            client = client,
+            opId = opId,
+            stdout = stdout,
+            stderr = stderr,
+            chunkSize = chunkSize,
+        )
         return ""
     }
 
@@ -4701,12 +4832,6 @@ class DioxaminePluginBridge(
                         reject(callbackId, "Cannot flash empty file (0 bytes)")
                         return@launch
                     }
-                    FastbootTargetChecks.validateFlash(
-                        client = client,
-                        partition = partition,
-                        imageSize = FastbootTargetChecks.expandedSize(pfd.fileDescriptor, size),
-                        force = false,
-                    )
                     val infoList = mutableListOf<String>()
                     var lastInfo = ""
                     val encodedOpId = Json.encodeToString(String.serializer(), opId)

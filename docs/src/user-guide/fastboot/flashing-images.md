@@ -16,9 +16,9 @@ The **Flash Image** tool in Fastboot allows you to write raw `.img` image files 
    - For recovery: `recovery` or `vendor_boot`
    - For system images: `system`
    - Optional **Slot** field: `a`, `b`, `all`, or `other` (resolved from the device); when omitted, slotted partitions use the current slot.
-   - **Force** checkbox: skip the partition-size preflight check.
+   - **Force** checkbox: AOSP `--force` (skips `android-info.txt` requirements and the fastbootd gate for dynamic partitions in `flashall`/`update`).
    - **Disable verity** / **Disable verification**: patch the vbmeta flags before flashing.
-9. Tap **Flash**. The app first checks that the partition exists, that logical partitions are flashed in fastbootd, and that the image fits the reported partition size.
+9. Tap **Flash**. The app sends `download:` and `flash:<partition>` following AOSP semantics; logical partitions are resized before flashing and the bootloader reports the final OKAY/FAIL.
 
 ---
 

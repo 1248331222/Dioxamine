@@ -717,7 +717,7 @@
     <string name="fastboot_dialog_flash_partition_msg">Partitionsnamen eingeben, auf den „%1$s“ geflasht werden soll.</string>
     <string name="fastboot_partition_name_label">Partitionsname</string>
     <string name="fastboot_flash_slot_label">Slot (optional: a, b, all, other)</string>
-    <string name="fastboot_flash_force_label">Erzwingen (Partitionsgrößenprüfung überspringen)</string>
+    <string name="fastboot_flash_force_label">Erzwingen (--force)</string>
     <string name="fastboot_flash_disable_verity_label">Verity deaktivieren (vbmeta patchen)</string>
     <string name="fastboot_flash_disable_verification_label">Verifikation deaktivieren (vbmeta patchen)</string>
     <string name="fastboot_btn_flash">Flashen</string>

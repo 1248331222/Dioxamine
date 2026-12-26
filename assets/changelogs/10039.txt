@@ -1,0 +1,10 @@
+v0.0.39
+
+- Fastboot 对齐 AOSP：
+  - 移除宿主 flash 预检（partition-type/partition-size/IMAGE_TOO_LARGE/逻辑分区 fastbootd 门控）；普通 flash 直接透传，_ab 等 OEM 别名由 bootloader 决定。
+  - -w 按 AOSP WipeTask：partition-type 查询 → erase → 按支持的文件系统尝试 format；--force 时按需取消 snapshot；wipe 不做槽位展开。
+  - 支持 slot-count > 2 的单字母槽位；--slot=all 且 has-slot 查询失败时报错；显式槽位按 slot-count 校验。
+  - --fs-options 解析 casefold/projid/compress 并传给 mke2fs/make_f2fs。
+  - flash 要求文件名、boot 要求 kernel，移除裸 staged 命令捷径；android-info.txt 语法错误输出 warning。
+  - 文档同步至 v0.0.39 并重新生成内置插件文档。
+- 版本号 0.0.39/10039；固定 release 签名不变，v0.0.38 可直接覆盖升级。

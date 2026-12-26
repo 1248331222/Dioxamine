@@ -5,13 +5,13 @@
 > 本仓库由 [1248331222](https://github.com/1248331222) 维护，基于官方 v0.0.6 二次开发；
 > 与官方项目及其作者没有隶属或背书关系。原项目名称、版权和许可证保留不变。
 
-当前版本：**v0.0.38**（`versionCode 10038`）
+当前版本：**v0.0.39**（`versionCode 10039`）
 包名：`io.github.rhythmcache.dioxamine.enhanced` · 固定 release 签名（v0.0.14 起）· 可与官方版并存安装。
 中文名：**九头蛇**（英文/项目名仍保留 Dioxamine）。
 
 ## 主要增强
 
-- **Fastboot 协议**：在官方 v0.0.6 基础上按 AOSP 语义补齐：`fastboot.exec` 参数化执行、刷写前检查（分区存在/大小/fastbootd 门控）、`flashFile`/`bootFile`、取消/暂存/`fetch`、设备连接管理；v0.0.37 新增 `flashall`/`update <zip>`（`android-info.txt` 校验、AOSP images 表、主/副槽、`super_empty.img` 动态分区、`update-super`/resize、fastbootd 自动重连）、boot 镜像重打包（`flash:raw`、`boot KERNEL [RAMDISK [SECOND]]`、`bootFile`，header v0-v4）与 `format[:fs[:size]]`、USB 读重试/端点 clear-halt。分块传输、raw→sparse/resparse、vbmeta flags 改写、逻辑分区 resize、响应粘包/半包重组与动态槽位解析均对齐 AOSP。
+- **Fastboot 协议**：在官方 v0.0.6 基础上按 AOSP 语义补齐：`fastboot.exec` 参数化执行、普通 `flash` 按 AOSP 直接透传（逻辑分区 resize、AVB footer 搬移）、`flashFile`/`bootFile`、取消/暂存/`fetch`、设备连接管理；v0.0.37 新增 `flashall`/`update <zip>`（`android-info.txt` 校验、AOSP images 表、主/副槽、`super_empty.img` 动态分区、`update-super`/resize、fastbootd 自动重连）、boot 镜像重打包（`flash:raw`、`boot KERNEL [RAMDISK [SECOND]]`、`bootFile`，header v0-v4）与 `format[:fs[:size]]`、USB 读重试/端点 clear-halt。分块传输、raw→sparse/resparse、vbmeta flags 改写、逻辑分区 resize、响应粘包/半包重组与动态槽位解析均对齐 AOSP。
 - **无线调试本机配对**：Android 11+ 仅通过通知栏输入配对码/端口，不再使用悬浮窗；支持 mDNS/本机端口探测、通知栏或插件自定义输入、配对后连接与断开。
 - **压缩包 / OTA / ZIP**：原生识别并解压 ZIP/TAR/TGZ/Odin 等线刷包；解析/提取完整 OTA v2 `payload.bin`（REPLACE/BZ/XZ/ZSTD/ZERO/DISCARD，operation 级并行）；`payloadToSuper`/`superPack` 直接生成 liblp `super.img`（sparse/raw、校验）；`zipPack` 支持 store/deflate/auto、level 1–9、ZIP64、并行压缩、进度与取消。
 - **创意工坊与插件**：内置天树刷机 v0.4.7（versionCode 29）；九头蛇工坊仓库与原版仓库可切换；已安装插件跨仓库检查更新并显示底部角标；`dioxamine.plugin.*` 插件自更新；插件后台运行与返回键选择；`dioxamine.ui` 主题/组件接口；离线插件文档弹窗。
@@ -22,17 +22,17 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.38）。
+1. 从 [Releases](https://github.com/1248331222/Dioxamine/releases) 下载最新 APK（当前为 v0.0.39）。
 2. 允许“安装未知应用”后安装。
 3. 官方版与增强版包名不同，可并存；增强版之间的覆盖升级必须使用同一签名。
 
 ## 文档
 
 - [增强版文档索引](docs/enhanced/README.md)
-- [创意工坊开发文档 v0.0.38 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.38-完整版.md)
+- [创意工坊开发文档 v0.0.39 完整版](docs/enhanced/Dioxamine增强版插件开发文档-v0.0.39-完整版.md)
 - [插件自更新 API](docs/src/plugins/api/plugin-update.md)
 - [Manifest 规范](docs/src/plugins/manifest.md)
-- [v0.0.38 发布说明](docs/enhanced/README-v0.0.38.md)
+- [v0.0.39 发布说明](docs/enhanced/README-v0.0.39.md)
 - [历史版本与发布记录](https://github.com/1248331222/Dioxamine/releases)
 - [上游官方仓库](https://github.com/rhythmcache/Dioxamine)
 
@@ -40,7 +40,7 @@
 
 设置 → 关于 → 检查更新 会查询本仓库的 GitHub Releases 最新版本，并打开 APK 下载链接。
 发布 Release 时需使用固定 release keystore 签名；同一签名才能覆盖升级。
-v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.37 可直接升级到 v0.0.38。
+v0.0.14 起使用固定 release 签名，旧的 debug 签名版本首次需要卸载后重装一次；v0.0.38 可直接升级到 v0.0.39。
 
 ## 构建
 

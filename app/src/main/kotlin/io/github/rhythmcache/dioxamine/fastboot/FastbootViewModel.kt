@@ -419,15 +419,7 @@ class FastbootViewModel : ViewModel() {
         opLabel = "Flashing $partition",
     ) { client, onInfo, onProgress ->
         val targets = FastbootSlotResolver.partitionsFor(client, partition, slot)
-        val imageSize = FastbootTargetChecks.expandedSize(fd, size)
         targets.forEach { target ->
-            FastbootTargetChecks.validateFlash(
-                client = client,
-                partition = target,
-                imageSize = imageSize,
-                force = force,
-                onInfo = onInfo,
-            )
             client.flash(
                 partition = target,
                 fd = fd,
@@ -460,7 +452,6 @@ class FastbootViewModel : ViewModel() {
         opLabel = "Flashing $partition",
     ) { client, onInfo, onProgress ->
         val targets = FastbootSlotResolver.partitionsFor(client, partition, slot)
-        val imageSize = FastbootTargetChecks.expandedSize(file)
         var patchPlan: VbmetaPatcher.PatchPlan.Apply? = null
         if (disableVerity || disableVerification) {
             val applies =
@@ -480,13 +471,6 @@ class FastbootViewModel : ViewModel() {
             }
         }
         targets.forEach { target ->
-            FastbootTargetChecks.validateFlash(
-                client = client,
-                partition = target,
-                imageSize = imageSize,
-                force = force,
-                onInfo = onInfo,
-            )
             val activePlan = patchPlan
             if (activePlan != null) {
                 RandomAccessFile(file, "r").use { raf ->

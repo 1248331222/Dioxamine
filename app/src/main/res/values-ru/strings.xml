@@ -722,7 +722,7 @@
     <string name="fastboot_dialog_flash_partition_msg">Введите имя раздела для прошивки файла «%1$s».</string>
     <string name="fastboot_partition_name_label">Имя раздела</string>
     <string name="fastboot_flash_slot_label">Слот (необязательно: a, b, all, other)</string>
-    <string name="fastboot_flash_force_label">Принудительно (пропустить проверку размера раздела)</string>
+    <string name="fastboot_flash_force_label">Принудительно (--force)</string>
     <string name="fastboot_flash_disable_verity_label">Отключить verity (патч vbmeta)</string>
     <string name="fastboot_flash_disable_verification_label">Отключить проверку (патч vbmeta)</string>
     <string name="fastboot_btn_flash">Прошить</string>

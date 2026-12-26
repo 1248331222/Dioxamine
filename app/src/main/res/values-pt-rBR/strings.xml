@@ -724,7 +724,7 @@
     <string name="fastboot_dialog_flash_partition_msg">Digite o nome da partição na qual gravar \"%1$s\".</string>
     <string name="fastboot_partition_name_label">Nome da partição</string>
     <string name="fastboot_flash_slot_label">Slot (opcional: a, b, all, other)</string>
-    <string name="fastboot_flash_force_label">Forçar (pular verificação de tamanho da partição)</string>
+    <string name="fastboot_flash_force_label">Forçar (--force)</string>
     <string name="fastboot_flash_disable_verity_label">Desativar verity (patcher vbmeta)</string>
     <string name="fastboot_flash_disable_verification_label">Desativar verificação (patcher vbmeta)</string>
     <string name="fastboot_btn_flash">Gravar</string>

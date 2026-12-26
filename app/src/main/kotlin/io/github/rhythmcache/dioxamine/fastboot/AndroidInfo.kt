@@ -25,12 +25,20 @@ object AndroidInfo {
     private val REQUIRE = Regex("""^(require\s+|reject\s+)?\s*(\S+)\s*=\s*(.*)$""")
     private val REQUIRE_FOR_PRODUCT = Regex("""^require-for-product:\s*(\S+)\s+(\S+)\s*=\s*(.*)$""")
 
-    fun parse(text: String): List<AndroidInfoRequirement> {
+    fun parse(
+        text: String,
+        onWarning: (String) -> Unit = {},
+    ): List<AndroidInfoRequirement> {
         val result = mutableListOf<AndroidInfoRequirement>()
         for (raw in text.lines()) {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
-            parseLine(line)?.let { result += it }
+            val parsed = parseLine(line)
+            if (parsed == null) {
+                onWarning("android-info.txt syntax error: $line")
+            } else {
+                result += parsed
+            }
         }
         return result
     }

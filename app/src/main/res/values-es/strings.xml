@@ -717,7 +717,7 @@
     <string name="fastboot_dialog_flash_partition_msg">Introduce el nombre de la partición en la que quieres flashear \"%1$s\".</string>
     <string name="fastboot_partition_name_label">Nombre de la partición</string>
     <string name="fastboot_flash_slot_label">Ranura (opcional: a, b, all, other)</string>
-    <string name="fastboot_flash_force_label">Forzar (omitir la comprobación de tamaño de partición)</string>
+    <string name="fastboot_flash_force_label">Forzar (--force)</string>
     <string name="fastboot_flash_disable_verity_label">Desactivar verity (modificar vbmeta)</string>
     <string name="fastboot_flash_disable_verification_label">Desactivar verificación (modificar vbmeta)</string>
     <string name="fastboot_btn_flash">Flashear</string>

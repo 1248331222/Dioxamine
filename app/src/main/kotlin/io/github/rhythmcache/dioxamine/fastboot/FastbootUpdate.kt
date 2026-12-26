@@ -216,7 +216,7 @@ object FastbootUpdatePlanner {
                     FastbootExecCodes.ZIP_INVALID,
                     "could not read android-info.txt from $source",
                 )
-        val requirements = AndroidInfo.parse(infoText)
+        val requirements = AndroidInfo.parse(infoText, onWarning = onInfo)
         AndroidInfoChecker.check(
             requirements = requirements,
             getVar = { device.getVar(it) },

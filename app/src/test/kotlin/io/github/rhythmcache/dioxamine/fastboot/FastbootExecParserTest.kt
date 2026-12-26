@@ -39,9 +39,9 @@ class FastbootExecParserTest {
             listOf("-w", "--set-active=b", "flash", "boot", "/tmp/boot.img", "reboot"),
         )
         assertEquals(6, plan.steps.size)
-        assertEquals("userdata", (plan.steps[0] as FastbootStep.Erase).partition)
-        assertEquals("cache", (plan.steps[1] as FastbootStep.Erase).partition)
-        assertEquals("metadata", (plan.steps[2] as FastbootStep.Erase).partition)
+        val wipeSteps = plan.steps.take(3).map { it as FastbootStep.Format }
+        assertEquals(listOf("userdata", "cache", "metadata"), wipeSteps.map { it.partition })
+        assertTrue(wipeSteps.all { it.wipe })
         assertEquals("boot", (plan.steps[3] as FastbootStep.Flash).partition)
         assertEquals("b", (plan.steps[4] as FastbootStep.SetActive).slot)
         assertEquals("system", (plan.steps[5] as FastbootStep.Reboot).target)
@@ -157,19 +157,19 @@ class FastbootExecParserTest {
     }
 
     @Test
-    fun `flash without a filename reuses the staged image`() {
-        val plan = FastbootArgvParser.parse("stage /tmp/boot.img flash boot")
-        assertEquals(2, plan.steps.size)
-        assertEquals("/tmp/boot.img", (plan.steps[0] as FastbootStep.Stage).file)
-        val flash = plan.steps[1] as FastbootStep.Flash
-        assertEquals("boot", flash.partition)
-        assertNull(flash.file)
+    fun `flash without a filename is rejected like AOSP`() {
+        val error = assertThrows(FastbootExecException::class.java) {
+            FastbootArgvParser.parse("stage /tmp/boot.img flash boot")
+        }
+        assertEquals(FastbootExecCodes.INVALID_ARGUMENT, error.code)
     }
 
     @Test
-    fun `bare boot boots the staged image`() {
-        val plan = FastbootArgvParser.parse("boot")
-        assertNull((plan.steps.single() as FastbootStep.Boot).file)
+    fun `boot without a kernel is rejected like AOSP`() {
+        val error = assertThrows(FastbootExecException::class.java) {
+            FastbootArgvParser.parse("boot")
+        }
+        assertEquals(FastbootExecCodes.INVALID_ARGUMENT, error.code)
         val withFile = FastbootArgvParser.parse("boot /tmp/boot.img")
         assertEquals("/tmp/boot.img", (withFile.steps.single() as FastbootStep.Boot).file)
     }
@@ -212,7 +212,9 @@ class FastbootExecParserTest {
 
         val update = FastbootArgvParser.parse("-w update /tmp/update.zip")
         assertEquals(5, update.steps.size)
-        assertEquals("userdata", (update.steps[0] as FastbootStep.Erase).partition)
+        val wipeStep = update.steps[0] as FastbootStep.Format
+        assertEquals("userdata", wipeStep.partition)
+        assertTrue(wipeStep.wipe)
         val updateStep = update.steps[3] as FastbootStep.Update
         assertEquals("/tmp/update.zip", updateStep.file)
         assertTrue(updateStep.options.wipe)

@@ -21,8 +21,6 @@ object FastbootExecCodes {
     const val INVALID_ARGUMENT = "INVALID_ARGUMENT"
     const val DEVICE_FAIL = "DEVICE_FAIL"
     const val IO_ERROR = "IO_ERROR"
-    const val PARTITION_NOT_FOUND = "PARTITION_NOT_FOUND"
-    const val IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE"
     const val FASTBOOTD_REQUIRED = "FASTBOOTD_REQUIRED"
     const val ANDROID_INFO_MISMATCH = "ANDROID_INFO_MISMATCH"
     const val ZIP_INVALID = "ZIP_INVALID"
@@ -185,11 +183,14 @@ sealed class FastbootStep {
         override val command = FastbootStepCommand.UPDATE
     }
 
-    /** `format[:FS_TYPE[:SIZE]] PARTITION`. */
+    /** `format[:FS_TYPE[:SIZE]] PARTITION`, or a `-w` wipe task when [wipe] is set. */
     data class Format(
         val partition: String,
         val fsType: String? = null,
         val sizeOverride: String? = null,
+        val wipe: Boolean = false,
+        val force: Boolean = false,
+        val fsOptions: Int = 0,
     ) : FastbootStep() {
         override val command = FastbootStepCommand.FORMAT
     }
@@ -219,6 +220,7 @@ data class FastbootFlags(
     val excludeDynamicPartitions: Boolean = false,
     val disableFastbootInfo: Boolean = false,
     val disableSuperOptimization: Boolean = false,
+    val fsOptions: Int = 0,
     val bootOptions: BootImageOptions = BootImageOptions(),
     val warnings: List<String> = emptyList(),
 )
@@ -390,6 +392,7 @@ object FastbootArgvParser {
         var excludeDynamicPartitions = false
         var disableFastbootInfo = false
         var disableSuperOptimization = false
+        var fsOptions = 0
         var bootOptions = BootImageOptions()
         val warnings = mutableListOf<String>()
         var i = 0
@@ -440,10 +443,12 @@ object FastbootArgvParser {
                     when (name) {
                         "--slot" -> {
                             val value = valueFor(name, inline).lowercase()
-                            if (value !in setOf("a", "b", "all", "other")) {
+                            if (value != "all" && value != "other" &&
+                                !(value.length == 1 && value[0] in 'a'..'z')
+                            ) {
                                 throw FastbootExecException(
                                     FastbootExecCodes.INVALID_ARGUMENT,
-                                    "Invalid --slot suffix '$value'; expected a, b, all or other",
+                                    "Invalid --slot suffix '$value'; expected a single slot letter, all or other",
                                 )
                             }
                             if (value == "other") {
@@ -497,8 +502,8 @@ object FastbootArgvParser {
                             disableSuperOptimization = true
                         }
                         "--fs-options" -> {
-                            valueFor(name, inline)
-                            warnings += "--fs-options is accepted for compatibility but ignored: no host filesystem generator is bundled"
+                            val raw = valueFor(name, inline)
+                            fsOptions = parseFsOptions(raw)
                         }
                         "--base" -> updateBoot { it.copy(base = parseHexValue(name, valueFor(name, inline))) }
                         "--cmdline" -> updateBoot { it.copy(cmdline = valueFor(name, inline)) }
@@ -591,6 +596,7 @@ object FastbootArgvParser {
             excludeDynamicPartitions = excludeDynamicPartitions,
             disableFastbootInfo = disableFastbootInfo,
             disableSuperOptimization = disableSuperOptimization,
+            fsOptions = fsOptions,
             bootOptions = bootOptions,
             warnings = warnings,
         ) to i
@@ -668,10 +674,7 @@ object FastbootArgvParser {
                 }
                 baseCommand == "flash" -> {
                     val partition = nextArg("flash")
-                    // `flash PARTITION [FILENAME]`: without a filename the image
-                    // already downloaded to the device (for example by `stage`) is
-                    // flashed. Do not swallow the next command name as a filename.
-                    val file = optionalArg()
+                    val file = nextArg("flash")
                     steps += FastbootStep.Flash(
                         partition = partition,
                         file = file,
@@ -694,7 +697,7 @@ object FastbootArgvParser {
                             "Invalid format specifier '$rawCommand'; expected format[:FS_TYPE[:SIZE]]",
                         )
                     }
-                    steps += FastbootStep.Format(partition, fsType, sizeOverride)
+                    steps += FastbootStep.Format(partition, fsType, sizeOverride, fsOptions = flags.fsOptions)
                 }
                 command == "reboot" -> {
                     var target = "system"
@@ -797,11 +800,9 @@ object FastbootArgvParser {
                 }
                 command == "stage" -> steps += FastbootStep.Stage(nextArg("stage"))
                 command == "boot" -> {
-                    // `boot [KERNEL [RAMDISK [SECOND]]]`: with no file the image
-                    // already staged on the device is booted (protocol `boot`
-                    // without a preceding `download:`).
-                    val file = optionalArg()
-                    val ramdisk = if (file != null) optionalArg() else null
+                    // AOSP: `boot KERNEL [RAMDISK [SECOND]]` requires a kernel argument.
+                    val file = nextArg("boot")
+                    val ramdisk = optionalArg()
                     val second = if (ramdisk != null) optionalArg() else null
                     steps += FastbootStep.Boot(file, ramdisk, second, flags.bootOptions)
                 }
@@ -851,10 +852,10 @@ object FastbootArgvParser {
         }
 
         if (flags.wipe) {
-            // AOSP -w wipes userdata, cache and metadata.
-            steps.add(0, FastbootStep.Erase("userdata"))
-            steps.add(1, FastbootStep.Erase("cache"))
-            steps.add(2, FastbootStep.Erase("metadata"))
+            // AOSP -w creates WipeTasks for userdata, cache and metadata.
+            steps.add(0, FastbootStep.Format("userdata", wipe = true, force = flags.force, fsOptions = flags.fsOptions))
+            steps.add(1, FastbootStep.Format("cache", wipe = true, force = flags.force, fsOptions = flags.fsOptions))
+            steps.add(2, FastbootStep.Format("metadata", wipe = true, force = flags.force, fsOptions = flags.fsOptions))
         }
 
         if (flags.setActive) {
@@ -896,6 +897,22 @@ object FastbootArgvParser {
             serial = flags.serial,
             warnings = warnings,
         )
+    }
+
+    private fun parseFsOptions(raw: String): Int {
+        var options = 0
+        for (item in raw.split(",")) {
+            when (item) {
+                "casefold" -> options = options or (1 shl 0)
+                "projid" -> options = options or (1 shl 1)
+                "compress" -> options = options or (1 shl 2)
+                else -> throw FastbootExecException(
+                    FastbootExecCodes.INVALID_ARGUMENT,
+                    "Unsupported fs-options value '$item'",
+                )
+            }
+        }
+        return options
     }
 
     fun parseSize(raw: String): Long {

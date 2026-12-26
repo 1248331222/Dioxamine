@@ -5,7 +5,6 @@ import io.github.rhythmcache.adb.ShellResult
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecCodes
 import io.github.rhythmcache.dioxamine.fastboot.FastbootExecException
 import io.github.rhythmcache.dioxamine.fastboot.FastbootSlotResolver
-import io.github.rhythmcache.dioxamine.fastboot.FastbootTargetChecks
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatchedSource
 import io.github.rhythmcache.dioxamine.fastboot.VbmetaPatcher
 import io.github.rhythmcache.dioxamine.plugin.ArchiveExtractOptions
@@ -102,7 +101,6 @@ class DioxOps(
                 } catch (e: FastbootExecException) {
                     throw DioxException(e.code, e.message ?: e.code)
                 }
-            val imageSize = FastbootTargetChecks.expandedSize(file)
             val warnings = StringBuilder()
             val infos = mutableListOf<String>()
             val infoSink: (String) -> Unit = { line ->
@@ -114,11 +112,6 @@ class DioxOps(
             }
             fastbootMutex.withLock {
                 targetPartitions.forEach { target ->
-                    try {
-                        FastbootTargetChecks.validateFlash(client, target, imageSize, options.force, infoSink)
-                    } catch (e: FastbootExecException) {
-                        throw DioxException(e.code, e.message ?: e.code)
-                    }
                     val patchPlan = resolveVbmetaPatch(client, target, file, options, warnings)
                     if (patchPlan != null) {
                         RandomAccessFile(file, "r").use { raf ->

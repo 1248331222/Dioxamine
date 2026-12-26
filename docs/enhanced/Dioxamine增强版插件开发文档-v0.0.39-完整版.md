@@ -1,12 +1,12 @@
-# Dioxamine 增强版插件开发文档（v0.0.38 完整版）
+# Dioxamine 增强版插件开发文档（v0.0.39 完整版）
 
-适用版本：**Dioxamine 增强版 v0.0.38**
+适用版本：**Dioxamine 增强版 v0.0.39**
 
 | 项目 | 值 |
 | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | `0.0.38` |
-| versionCode | `10038` |
+| versionName | `0.0.39` |
+| versionCode | `10039` |
 | 签名 | 固定 release（与官方版签名不同，不能互相覆盖） |
 | 权限声明 | 分组仍为 `adb` / `common` / `fastboot`；`common: ["wireless"]` 自 v0.0.8 起可用 |
 
@@ -20,7 +20,7 @@ verity 处理；v0.0.17 新增 payload/super，v0.0.18 新增 `zipPack` 与「�
 v0.0.19–0.21 增加 payload/zip 并行；v0.0.22–0.31 涉及插件后台/返回键、界面主题与
 `dioxamine.ui`、九头蛇工坊仓库；v0.0.32–0.36 将 Fastboot 协议对齐 AOSP；
 v0.0.37 补齐 `flashall`/`update`、boot 重打包、`format` 与 USB 读重试；
-v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29），并精简插件桥接与归档重复代码。
+v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot：移除宿主刷写预检、`-w` 按 `WipeTask` 擦除后尝试格式化、支持多槽位与 `--fs-options`、要求 `flash`/`boot` 参数与 AOSP 一致。
 v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 `flashFile`/`bootFile`、设备连接管理、
 取消/暂存/读取、能力清单、结构化错误全部保留。历史细节见 GitHub Releases。
 
@@ -65,11 +65,11 @@ v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 `flashFile`/`bootFile`�
 
 ### 1.1 与官方版的差异
 
-| 项目 | 官方版 | 增强版 v0.0.38 |
+| 项目 | 官方版 | 增强版 v0.0.39 |
 | --- | --- | --- |
 | 包名 | `io.github.rhythmcache.dioxamine` | `io.github.rhythmcache.dioxamine.enhanced` |
-| versionName | 0.0.6 | 0.0.38 |
-| versionCode | 10006 | 10038 |
+| versionName | 0.0.6 | 0.0.39 |
+| versionCode | 10006 | 10039 |
 | 签名 | release | release（不同 keystore） |
 | 插件数据 | 独立 | 独立，不迁移 |
 
@@ -642,20 +642,20 @@ dioxamine.fastboot.exec(argv: string[] | string, options?: {
 
 | Flag | 行为 |
 | --- | --- |
-| `-w` | 在步骤开头插入 `erase userdata`、`erase cache`、`erase metadata` |
+| `-w` | 按 AOSP `WipeTask` 处理 `userdata`、`cache`、`metadata`：查询 `partition-type` 后 `erase`，再按支持的文件系统尝试 `format`（缺少类型/生成器时跳过格式化）；`--force` 时先按需取消 snapshot |
 | `-s <serial>` | 按 id/deviceName/label 选择 Fastboot 设备 |
 | `-S <size>` | 分块上限（`64M`/`4M`/`512K`/数字）；`0` 等同未指定，使用设备 `max-download-size`（AOSP `get_sparse_limit()` 语义） |
-| `--slot=a` / `b` / `all` / `other` | 执行时按设备 `getvar has-slot:<partition>`、`current-slot`、`slot-count` 解析；`all` 按 `slot-count` 展开，`other` 取当前槽的下一槽；`has-slot` 不支持时视为无槽位 |
+| `--slot=<字母>` / `all` / `other` | 执行时按设备 `getvar has-slot:<partition>`、`current-slot`、`slot-count` 解析；单字母槽位按 `slot-count` 校验（支持多于 2 槽），`all` 按 `slot-count` 展开，`other` 取当前槽的下一槽；`has-slot` 不支持时视为无槽位；`--slot=all` 时 `has-slot` 查询失败报错（AOSP 语义） |
 | `--set-active=a` / `b` / `other` | 插入 `set_active`，位置在第一个 `reboot` 之前；`other` 在执行时用 `current-slot` + `slot-count` 解析 |
 | `-a` | 等价 `--set-active`，槽位取 `--slot` |
 | `--disable-verity` | 刷前改写 vbmeta flags bit0 |
 | `--disable-verification` | 刷前改写 vbmeta flags bit1 |
-| `--force` | 跳过分区大小检查与逻辑分区的 fastbootd 门控（AOSP `FlashTask`） |
+| `--force` | 跳过 `android-info.txt` 要求（AOSP `CheckRequirements`）与 `flashall`/`update` 动态分区的 fastbootd 门控（AOSP `FlashTask`）；不改变普通 `flash` 语义 |
 | `--skip-reboot` | 不追加 `flashall` / `update` 之后默认的 `reboot system` |
 | `--skip-secondary` | 不刷 `*_other.img` 到副槽 |
 | `--exclude-dynamic-partitions` | 跳过 `super_empty.img` 中的动态（逻辑）分区镜像 |
 | `--disable-fastboot-info` / `--disable-super-optimization` | 接受；不解析 `fastboot-info.txt`，始终走普通刷写路径 |
-| `--fs-options <opts>` | 接受兼容，忽略（不内置文件系统生成器） |
+| `--fs-options <opts>` | 解析 `casefold`、`projid`、`compress` 并传给 `mke2fs` / `make_f2fs`（AOSP `ParseFsOption`）；无生成器时按 `FORMAT_UNSUPPORTED` |
 | `-b <addr>` / `--base <addr>` | boot 镜像基址（十六进制） |
 | `-c <cmdline>` / `--cmdline <cmdline>` | boot 镜像命令行 |
 | `--kernel-offset` / `--ramdisk-offset` / `--second-offset` / `--tags-offset` / `--dtb-offset` | boot 镜像加载偏移（十六进制） |
@@ -668,7 +668,7 @@ dioxamine.fastboot.exec(argv: string[] | string, options?: {
 
 #### 支持的命令
 
-`flash <partition> [file]`（省略文件名时刷入设备上已 `stage`/`download` 的镜像）、`erase <partition>`、
+`flash <partition> <file>`（AOSP 语义：文件名必填）、`erase <partition>`、
 `format[:fs[:size]] <partition>`、
 `reboot [system|bootloader|recovery|fastboot]`、任意 `reboot-<target>`（如 `reboot-edl`）、`set_active <slot>`、`getvar <name|all>`、`oem <args>`、
 `flashing <lock|unlock|lock_critical|unlock_critical|get_unlock_ability>`、
@@ -676,7 +676,7 @@ dioxamine.fastboot.exec(argv: string[] | string, options?: {
 `create-logical-partition <name> <size>`、
 `resize-logical-partition <name> <size>`、`update-super <name>[:wipe]`、
 `snapshot-update <cancel|merge>`、`fetch <partition> <destPath>`、
-`stage <file>`、`boot [kernel [ramdisk [second]]]`（无参数启动已 stage 镜像）、
+`stage <file>`、`boot <kernel> [ramdisk [second]]`（AOSP 语义：kernel 必填）、
 `flash:raw <partition> <kernel> [ramdisk [second]]`、
 `flashall [directory]`、`update <zip>`、`continue`、`shutdown`。
 
@@ -686,17 +686,18 @@ dioxamine.fastboot.exec(argv: string[] | string, options?: {
 - PC 专属：`-p`、`-i`、`-n`、`-u`、`-l`、`--unbuffered`、`--wipe-and-use-fbe`
 - 任何未知 option/command
 
-#### 刷写前检查（preflight）
+#### 刷写前检查（preflight，AOSP 对齐）
 
-`flash` / `flashFile` 在发送 `download:` 前会先查询设备：
+普通 `fastboot flash` 按 AOSP 语义不做宿主侧分区存在性、大小或 fastbootd 预检：直接发送
+`download:` 与 `flash:<partition>`，由 bootloader 返回 OKAY/FAIL。`partition_ab` 等 OEM 别名
+会原样透传（AOSP `do_for_partition()` 只在 `has-slot:<传入名>` 为 `yes` 时追加槽位）。
 
-- `getvar partition-type:<partition>` 与 `partition-size:<partition>` 都失败时按分区不存在报 `PARTITION_NOT_FOUND`。
-- 逻辑分区门控：`is-logical:<partition>` 为 `yes` 但 `is-userspace` 不是 `yes` 且未传 `--force` 时，
-  报 `FASTBOOTD_REQUIRED`，提示先 `fastboot reboot fastboot` 进入 fastbootd。
-- 大小检查：镜像展开大小（sparse 按 `total_blocks * block_size`，raw 按文件长度）大于
-  `partition-size` 且未传 `--force` 时报 `IMAGE_TOO_LARGE`；逻辑分区由 fastbootd resize，不比较大小。
-- `partition-size` 按 AOSP `fb_fix_numeric_var()` 解析：无 `0x` 前缀也按十六进制（`4000000`
-  即 `0x4000000` = 64 MiB）；设备未报告时跳过大小检查并输出 warning。
+`FastbootClient.flash` 仍按 AOSP `do_flash()` 做两项发送前处理：
+
+- `getvar is-logical:<partition>` 为 `yes` 时先发送 `resize-logical-partition` 到展开后的镜像大小；
+- raw 非逻辑镜像末尾带 `AVBf` 且 `partition-size` 更大时，把 footer 搬到分区末尾并提升下载大小。
+
+`--force` 用于跳过 `android-info.txt` 要求与 `flashall`/`update` 动态分区的 fastbootd 门控。
 
 #### `--disable-verity` / `--disable-verification` 的真实行为
 
@@ -803,7 +804,7 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 
 ```json
 {
-  "appVersionCode": 10038, "appVersionName": "0.0.38",
+  "appVersionCode": 10039, "appVersionName": "0.0.39",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,
@@ -1226,9 +1227,7 @@ dioxamine.onThemeChange(() => { const t = dioxamine.ui.getTheme(); /* 更新界�
 | `INVALID_SUPER` | super 参数、metadata、镜像大小或对齐不合法 |
 | `OUTPUT_EXISTS` | 输出已存在且 `overwrite: false` |
 | `DEVICE_FAIL` | 设备返回 FAIL |
-| `PARTITION_NOT_FOUND` | 目标分区不存在（`partition-type` 与 `partition-size` 均未返回） |
-| `IMAGE_TOO_LARGE` | 镜像展开大小超过分区大小，且未使用 `--force` |
-| `FASTBOOTD_REQUIRED` | 目标为逻辑分区，但当前不在 fastbootd（`is-userspace` 不是 `yes`） |
+| `FASTBOOTD_REQUIRED` | `flashall`/`update` 中动态分区当前不在 fastbootd，且未使用 `--force` |
 | `ANDROID_INFO_MISMATCH` | `android-info.txt` 要求不满足，或 `partition-exists` 分区不可用/未知 |
 | `ZIP_INVALID` | update zip 无法打开或缺少 `android-info.txt` |
 | `BOOT_IMAGE_INVALID` | boot 镜像参数/格式无效（如 boot.img 同时给 ramdisk、v3+ 给 dtb） |
@@ -1424,7 +1423,7 @@ App → 插件页 → `+` → 选择 ZIP → 校验清单并解压 → 出现在
   `update.zip`）；不解析 `fastboot-info.txt`，不走 optimized super 路径。`format` 依赖宿主 `PATH`
   的 `mke2fs`/`make_f2fs`，缺失报 `FORMAT_UNSUPPORTED`。USB 读失败按 AOSP 重试 2 次（100 ms）并
   尝试 `CLEAR_FEATURE(ENDPOINT_HALT)`；Android 公共 USB API 无 `USBDEVFS_RESET`。`--slot=other`
-  需设备返回 `current-slot`/`slot-count`；`--force` 跳过分区大小检查与 fastbootd 门控。同时只保持
+  需设备返回 `current-slot`/`slot-count`。同时只保持
   一个活动会话，切换设备会断开旧设备；取消不能回滚已写入设备的一个 USB chunk。
 - **Archive**：不支持 7z、RAR、XZ、加密 ZIP，`extract` 不创建符号链接/硬链接；payload 仅支持
   major version 2 完整 OTA（增量、`partial_update`、`SOURCE_*` 不支持）；`superPack` 仅 slot `a`、

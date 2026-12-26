@@ -28,43 +28,78 @@ object FastbootSlotResolver {
         slot: String?,
         cache: SlotCache = SlotCache(),
     ): List<String> {
-        if (slot != null && slot !in setOf("a", "b", "all", "other")) {
-            throw FastbootExecException(
-                FastbootExecCodes.INVALID_ARGUMENT,
-                "Invalid slot '$slot'; expected a, b, all or other",
-            )
+        val requested = slot?.lowercase()
+        if (requested != null) {
+            if (requested != "all" && requested != "other" &&
+                !(requested.length == 1 && requested[0] in 'a'..'z')
+            ) {
+                throw FastbootExecException(
+                    FastbootExecCodes.INVALID_ARGUMENT,
+                    "Slot $requested does not exist.",
+                )
+            }
+            if (requested != "all") {
+                // AOSP Main(): verify_slot(fp->slot_override) runs before any task.
+                verifySlot(client, requested, cache)
+            }
         }
-        val (base, existingSuffix) = FastbootArgvParser.stripSlotSuffix(partition)
-        if (existingSuffix != null && slot == null) return listOf(partition)
-        if (!hasSlot(client, base, cache)) return listOf(partition)
+        val hasSlot = hasSlot(client, partition, cache)
+        if (requested == "all") {
+            if (hasSlot == null) {
+                throw FastbootExecException(
+                    FastbootExecCodes.UNSUPPORTED_ARG,
+                    "Could not check if partition $partition has slot all",
+                )
+            }
+            if (hasSlot) {
+                val count = slotCount(client, cache)
+                return (0 until count).map { "${partition}_${('a'.code + it).toChar()}" }
+            }
+            return listOf(partition)
+        }
+        if (hasSlot != true) return listOf(partition)
         val resolved =
-            when (slot) {
+            when (requested) {
                 null -> currentSlot(client, cache)
                 "other" -> otherSlot(client, cache)
-                "all" -> "all"
-                else -> slot
+                else -> requested
             }
-        if (resolved == "all") {
-            val count = slotCount(client, cache)
-            return (0 until count).map { "${base}_${('a'.code + it).toChar()}" }
-        }
-        return listOf("${base}_$resolved")
+        return listOf("${partition}_$resolved")
     }
 
+    /** AOSP verify_slot(): validates a non-all slot against getvar slot-count. */
+    private suspend fun verifySlot(
+        client: FastbootClient,
+        slot: String,
+        cache: SlotCache,
+    ): String {
+        val count = slotCount(client, cache)
+        if (slot == "other") {
+            return otherSlot(client, cache)
+        }
+        if (slot.length == 1 && slot[0] in 'a'..'z' && (slot[0] - 'a') < count) {
+            return slot
+        }
+        throw FastbootExecException(
+            FastbootExecCodes.INVALID_ARGUMENT,
+            "Slot $slot does not exist; supported slots: " + (0 until count).joinToString(", ") { ('a' + it).toString() },
+        )
+    }
+
+    /** AOSP: If has-slot is not supported, the answer is no; null remembers the FAIL for --slot=all. */
     private suspend fun hasSlot(
         client: FastbootClient,
-        base: String,
+        partition: String,
         cache: SlotCache,
-    ): Boolean {
-        cache.hasSlot[base]?.let { return it }
+    ): Boolean? {
+        cache.hasSlot[partition]?.let { return it }
         val value =
             try {
-                client.getVar("has-slot:$base").trim().equals("yes", ignoreCase = true)
+                client.getVar("has-slot:$partition").trim().equals("yes", ignoreCase = true)
             } catch (_: FastbootException.DeviceFail) {
-                // AOSP: "If has-slot is not supported, the answer is no."
-                false
+                null
             }
-        cache.hasSlot[base] = value
+        if (value != null) cache.hasSlot[partition] = value
         return value
     }
 
@@ -75,7 +110,7 @@ object FastbootSlotResolver {
         cache.currentSlot?.let { return it }
         val value =
             try {
-                client.getVar("current-slot").trim().lowercase()
+                client.getVar("current-slot").trim().lowercase().removePrefix("_")
             } catch (_: FastbootException.DeviceFail) {
                 ""
             }
@@ -143,7 +178,8 @@ object FastbootSlotResolver {
             is FastbootStep.FlashRaw ->
                 partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
             is FastbootStep.Format ->
-                partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
+                if (step.wipe) listOf(step)
+                else partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
             is FastbootStep.Erase ->
                 partitionsFor(client, step.partition, slot, cache).map { step.copy(partition = it) }
             is FastbootStep.Fetch ->
@@ -174,7 +210,8 @@ object FastbootSlotResolver {
             is FastbootStep.FlashRaw ->
                 FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
             is FastbootStep.Format ->
-                FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
+                if (step.wipe) listOf(step)
+                else FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
             is FastbootStep.Erase ->
                 FastbootArgvParser.applySlot(step.partition, slot).map { step.copy(partition = it) }
             is FastbootStep.Fetch ->
