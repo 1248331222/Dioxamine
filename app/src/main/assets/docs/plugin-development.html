@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dioxamine 增强版插件开发文档</title>
-<!-- source-sha256: 8faa1edc7b69e9f8020da2f9eaac5859020e1576f8c2963324c1069611fc417e -->
+<!-- source-sha256: 40826faf1f496075ae7e225749234864a6d6a7dbce973f55b285f2ca84b8fe74 -->
 <style>
 :root {
   --text: #1b1b1f;
@@ -65,8 +65,8 @@ img { max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<h1 id="dioxamine-v0040">Dioxamine 增强版插件开发文档（v0.0.40 完整版）</h1>
-<p>适用版本：<strong>Dioxamine 增强版 v0.0.40</strong></p>
+<h1 id="dioxamine-v0041">Dioxamine 增强版插件开发文档（v0.0.41 完整版）</h1>
+<p>适用版本：<strong>Dioxamine 增强版 v0.0.41</strong></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -81,11 +81,11 @@ img { max-width: 100%; height: auto; }
 </tr>
 <tr>
 <td>versionName</td>
-<td><code>0.0.40</code></td>
+<td><code>0.0.41</code></td>
 </tr>
 <tr>
 <td>versionCode</td>
-<td><code>10040</code></td>
+<td><code>10041</code></td>
 </tr>
 <tr>
 <td>签名</td>
@@ -106,7 +106,7 @@ verity 处理；v0.0.17 新增 payload/super，v0.0.18 新增 <code>zipPack</cod
 v0.0.19–0.21 增加 payload/zip 并行；v0.0.22–0.31 涉及插件后台/返回键、界面主题与
 <code>dioxamine.ui</code>、九头蛇工坊仓库；v0.0.32–0.36 将 Fastboot 协议对齐 AOSP；
 v0.0.37 补齐 <code>flashall</code>/<code>update</code>、boot 重打包、<code>format</code> 与 USB 读重试；
-v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot（移除宿主刷写预检、<code>-w</code> 对齐 WipeTask、多槽位/<code>--fs-options</code>、命令参数要求）；v0.0.40 增加 <code>fastboot-info.txt</code> 任务解析、<code>devices</code>/<code>-l</code>/<code>-h</code>/<code>-v</code> CLI、<code>update.zip</code>/<code>ANDROID_PRODUCT_OUT</code> AOSP 默认查找，并补充 AOSP probe 测试。
+v0.0.38 更新内置天树刷机至 0.4.7（versionCode 29）并精简插件桥接与归档重复代码；v0.0.39 按 AOSP 对齐 Fastboot（移除宿主刷写预检、<code>-w</code> 对齐 WipeTask、多槽位/<code>--fs-options</code>、命令参数要求）；v0.0.40 增加 <code>fastboot-info.txt</code> 任务解析、<code>devices</code>/<code>-l</code>/<code>-h</code>/<code>-v</code> CLI、<code>update.zip</code>/<code>ANDROID_PRODUCT_OUT</code> AOSP 默认查找，并补充 AOSP probe 测试；v0.0.41 补齐 <code>fastboot-info.txt</code> 细节（<code>--apply-vbmeta</code>、<code>erase</code> WipeTask）、按 AOSP immediate/queued 对齐 <code>--set-active</code> 顺序，补充 boot header v1/v4 与 AOSP 向量对照记录。
 v0.0.7 的参数化 Fastboot、vbmeta 改写、参数化 <code>flashFile</code>/<code>bootFile</code>、设备连接管理、
 取消/暂存/读取、能力清单、结构化错误全部保留。历史细节见 GitHub Releases。</p>
 <blockquote>
@@ -150,7 +150,7 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <th>项目</th>
 <th>官方版</th>
-<th>增强版 v0.0.40</th>
+<th>增强版 v0.0.41</th>
 </tr>
 </thead>
 <tbody>
@@ -162,12 +162,12 @@ const caps = await dioxamine.getHostCapabilities();</code></p>
 <tr>
 <td>versionName</td>
 <td>0.0.6</td>
-<td>0.0.40</td>
+<td>0.0.41</td>
 </tr>
 <tr>
 <td>versionCode</td>
 <td>10006</td>
-<td>10040</td>
+<td>10041</td>
 </tr>
 <tr>
 <td>签名</td>
@@ -1090,8 +1090,8 @@ console.log(result.path, result.bytes, result.sha256);
 <td>执行时按设备 <code>getvar has-slot:&lt;partition&gt;</code>、<code>current-slot</code>、<code>slot-count</code> 解析；单字母槽位按 <code>slot-count</code> 校验（支持多于 2 槽），<code>all</code> 按 <code>slot-count</code> 展开，<code>other</code> 取当前槽的下一槽；<code>has-slot</code> 不支持时视为无槽位；<code>--slot=all</code> 时 <code>has-slot</code> 查询失败报错（AOSP 语义）</td>
 </tr>
 <tr>
-<td><code>--set-active=a</code> / <code>b</code> / <code>other</code></td>
-<td>插入 <code>set_active</code>，位置在第一个 <code>reboot</code> 之前；<code>other</code> 在执行时用 <code>current-slot</code> + <code>slot-count</code> 解析</td>
+<td><code>--set-active=&lt;字母&gt;</code> / <code>other</code></td>
+<td>按 AOSP <code>FastBootTool::Main()</code> 顺序：immediate 命令先执行，随后发送 <code>set_active</code>，再执行队列任务（<code>flash</code>、<code>reboot</code>、<code>-w</code> wipe）；<code>other</code> 在执行时用 <code>current-slot</code> + <code>slot-count</code> 解析</td>
 </tr>
 <tr>
 <td><code>-a</code></td>
@@ -1283,7 +1283,7 @@ await dioxamine.fastboot.waitForDevice(30000, target?);
 <h3 id="107">10.7 宿主能力清单</h3>
 <p><code>await dioxamine.getHostCapabilities()</code>：</p>
 <pre><code class="language-json">{
-  "appVersionCode": 10040, "appVersionName": "0.0.40",
+  "appVersionCode": 10041, "appVersionName": "0.0.41",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,

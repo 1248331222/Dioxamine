@@ -210,4 +210,29 @@ class FastbootAospProbeTest {
         val step = FastbootArgvParser.parse("update").steps.first() as FastbootStep.Update
         org.junit.Assert.assertNull(step.file)
     }
+
+    @Test
+    fun `probe set-active follows AOSP immediate then set-active then queued order`() {
+        val flashPlan = FastbootArgvParser.parse("--set-active=b flash boot /tmp/boot.img reboot")
+        val flashOrder = flashPlan.steps.map { it::class.simpleName }
+        assertEquals(listOf("SetActive", "Flash", "Reboot"), flashOrder)
+
+        val erasePlan = FastbootArgvParser.parse("--set-active=b erase userdata")
+        assertEquals(
+            listOf("Erase", "SetActive"),
+            erasePlan.steps.map { it::class.simpleName },
+        )
+
+        val flashAllPlan = FastbootArgvParser.parse("--set-active=b flashall /tmp/out")
+        assertEquals(
+            listOf("FlashAll", "SetActive", "Reboot"),
+            flashAllPlan.steps.map { it::class.simpleName },
+        )
+
+        val wipePlan = FastbootArgvParser.parse("-w --set-active=b flash boot /tmp/boot.img")
+        assertEquals(
+            listOf("SetActive", "Format", "Format", "Format", "Flash"),
+            wipePlan.steps.map { it::class.simpleName },
+        )
+    }
 }

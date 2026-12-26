@@ -168,4 +168,41 @@ AOSP `WipeTask::Run()` 在 `Erase` 之后还有一步 `fb_perform_format(..., sk
 - `update.zip` / `ANDROID_PRODUCT_OUT`：已按 AOSP 查找规则实现（应用 cwd `update.zip` / 环境变量）；无环境时按 AOSP 报错，不创建 `/sdcard` 隐式回退。
 - `-l` / `devices`：在 `fastboot.exec` 映射到 `deviceControls.listFastbootDevices()`；`-h`/`help` 返回帮助，`-v` 接受为 verbose 兼容。
 - USB clear-halt：用户确认选 B，保留为 Android 公共 USB API 下的平台替代，不作为 AOSP 原生语义。
-- 仍未关闭：optimized super 实现、`--set-active` 与任务顺序逐项对齐、response 超时/分包边界 probe、sparse/resparse 向量、boot header 边界 probe。
+- 本轮继续完成：`fastboot-info.txt` 的 `--apply-vbmeta`、`erase` 按 `WipeTask` 执行、`--set-active` 按 AOSP immediate/queued 模型排序。
+- 仍未关闭：optimized super 实现、response 超时/分包边界 probe、sparse/resparse 向量、boot header 边界 probe。
+
+---
+
+## 6. AOSP 原始向量对照记录（持续更新）
+
+### 6.1 Response / HandleResponse
+
+对照 AOSP `fastboot_driver.cpp:464-527 HandleResponse()`，现有测试映射：
+
+- `FastbootConnectionTest`: `getVar sends correct command and parses OKAY payload`、`INFO messages are collected and passed to callback`、`multiple INFO messages before OKAY`、`TEXT messages are passed to onText callback`、`FAIL response throws DeviceFail with message`、`unknown status code throws Protocol exception`、`DATA response in rawCommand throws Protocol exception`
+- `FastbootConnectionTest`: `a response split across reads is reassembled`、`coalesced INFO and OKAY in one read are queued`、`download handles null-byte padded DATA size response`、`download terminal phase collects INFO lines`
+- `FastbootConnectionTest`: `download with large chunked data`、DATA 超限校验、零/负大小拒绝
+
+### 6.2 Sparse / resparse
+
+对照 AOSP `libsparse/sparse.cpp`、`sparse_read.cpp`：
+
+- `SparseResparseBoundaryTest`: 7/8 满片边界与 chunk 迁移
+- `SparseSplitTests`、`SplitFlashTests`：分片与边界
+- `DataCorruptionTests`：截断/损坏数据拒绝
+- `ImageAnalyzerRangeTests`：镜像分析范围
+
+### 6.3 Boot image header
+
+对照 AOSP `bootimg_utils.cpp`、`mkbootimg`：
+
+- `BootImagePackerTest`: v0 header 布局与零 `id[]`
+- `BootImagePackerTest`: v1 `header_size=1648`（本轮新增）
+- `BootImagePackerTest`: v2 dtb size/addr
+- `BootImagePackerTest`: v3 4096 page、cmdline offset 44
+- `BootImagePackerTest`: v4 `header_size=1584`、`signature_size=0`（本轮新增）
+- `BootImagePackerTest`: cmdline patch、v3 拒绝 second/dtb、os version/patch level
+
+### 6.4 决策记录
+
+- optimized super：用户确认保留普通 `update-super → resize → 逐分区 flash` 路径；不在当前版本实现，报告和文档标注为 AOSP 可选优化缺失。

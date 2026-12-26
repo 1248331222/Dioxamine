@@ -246,7 +246,7 @@ class FastbootUpdatePlannerTest {
                     "version 1\n" +
                     "flash boot boot.img\n" +
                     "update-super\n" +
-                    "flash vendor vendor.img\n" +
+                    "flash --apply-vbmeta vendor vendor.img\n" +
                     "erase cache\n" +
                     "reboot bootloader\n",
             )
@@ -259,6 +259,7 @@ class FastbootUpdatePlannerTest {
                     )
                 val flash = plan.tasks.filterIsInstance<UpdateTask.Flash>()
                 assertEquals(listOf("boot", "vendor"), flash.map { it.partition })
+                assertTrue(flash.single { it.partition == "vendor" }.applyVbmeta)
                 assertTrue(plan.tasks.any { it is UpdateTask.Erase && it.partition == "cache" })
                 assertTrue(plan.tasks.any { it is UpdateTask.Reboot && it.target == "bootloader" })
 

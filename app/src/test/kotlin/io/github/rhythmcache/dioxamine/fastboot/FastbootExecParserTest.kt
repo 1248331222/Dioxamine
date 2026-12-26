@@ -39,11 +39,11 @@ class FastbootExecParserTest {
             listOf("-w", "--set-active=b", "flash", "boot", "/tmp/boot.img", "reboot"),
         )
         assertEquals(6, plan.steps.size)
-        val wipeSteps = plan.steps.take(3).map { it as FastbootStep.Format }
+        assertEquals("b", (plan.steps[0] as FastbootStep.SetActive).slot)
+        val wipeSteps = plan.steps.slice(1..3).map { it as FastbootStep.Format }
         assertEquals(listOf("userdata", "cache", "metadata"), wipeSteps.map { it.partition })
         assertTrue(wipeSteps.all { it.wipe })
-        assertEquals("boot", (plan.steps[3] as FastbootStep.Flash).partition)
-        assertEquals("b", (plan.steps[4] as FastbootStep.SetActive).slot)
+        assertEquals("boot", (plan.steps[4] as FastbootStep.Flash).partition)
         assertEquals("system", (plan.steps[5] as FastbootStep.Reboot).target)
     }
 

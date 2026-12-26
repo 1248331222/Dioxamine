@@ -388,7 +388,7 @@ Flags (must appear before the command, like AOSP fastboot):
 | `-s <serial>` | Select the fastboot device (see `listDevices`/`selectDevice`) |
 | `-S <size>` | Chunk limit, e.g. `-S 64M`, `-S 4M`; `0` behaves like unset and uses the device `max-download-size` (AOSP `get_sparse_limit()` semantics) |
 | `--slot=<letter>|all|other` | Resolved at execution time via `has-slot:<partition>`, `current-slot` and `slot-count`; single-letter slots are validated against `slot-count` (supports more than 2 slots), `all` expands by `slot-count`, `other` picks the next slot; `has-slot` failure is treated as unslotted unless `--slot=all`, which errors like AOSP |
-| `--set-active=a|b|other` / `-a` | Set active slot; with `-a` uses `--slot`; `other` is resolved on the device; runs before a reboot step |
+| `--set-active=<letter>|other` / `-a` | AOSP order: immediate commands run first, then `SetActive`, then queued tasks (`flash`, `reboot`, `-w` wipe); `other` is resolved on the device |
 | `--disable-verity` | Rewrite vbmeta flags bit0 before flashing |
 | `--disable-verification` | Rewrite vbmeta flags bit1 before flashing |
 | `--force` | Skip `android-info.txt` requirements (AOSP `CheckRequirements`) and the fastbootd gate for dynamic partitions in `flashall`/`update`; does not change plain `flash` semantics |
@@ -596,8 +596,8 @@ options?: { base?: string, cmdline?: string, dtb?: string, ramdisk?: string, ser
 
 ```json
 {
-  "appVersionCode": 10040,
-  "appVersionName": "0.0.40",
+  "appVersionCode": 10041,
+  "appVersionName": "0.0.41",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,

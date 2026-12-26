@@ -167,6 +167,7 @@ sealed class FastbootStep {
         val excludeDynamicPartitions: Boolean = false,
         val disableFastbootInfo: Boolean = false,
         val disableSuperOptimization: Boolean = false,
+        val fsOptions: Int = 0,
     )
 
     /** `flashall [DIRECTORY]`: flash a directory of images (`ANDROID_PRODUCT_OUT`). */
@@ -855,6 +856,7 @@ object FastbootArgvParser {
                             excludeDynamicPartitions = flags.excludeDynamicPartitions,
                             disableFastbootInfo = flags.disableFastbootInfo,
                             disableSuperOptimization = flags.disableSuperOptimization,
+                            fsOptions = flags.fsOptions,
                         )
                     if (command == "flashall") {
                         steps += FastbootStep.FlashAll(optionalArg(), options)
@@ -896,15 +898,18 @@ object FastbootArgvParser {
                 throw FastbootExecException(FastbootExecCodes.INVALID_ARGUMENT, "Invalid --set-active suffix '$suffix'")
             }
             val setActiveStep = FastbootStep.SetActive(suffix)
-            val anchor =
-                steps.indexOfFirst {
-                    it is FastbootStep.Reboot || it is FastbootStep.FlashAll || it is FastbootStep.Update
-                }
-            if (anchor >= 0) {
-                steps.add(anchor, setActiveStep)
-            } else {
-                steps.add(setActiveStep)
-            }
+            // AOSP Main(): immediate commands run during parsing, SetActive is sent before
+            // queued tasks (flash/reboot/-w wipe tasks), and queued tasks run afterwards.
+            fun isQueued(step: FastbootStep): Boolean =
+                step is FastbootStep.Flash ||
+                    step is FastbootStep.Reboot ||
+                    (step is FastbootStep.Format && step.wipe)
+            val immediate = steps.filterNot(::isQueued)
+            val queued = steps.filter(::isQueued)
+            steps.clear()
+            steps += immediate
+            steps += setActiveStep
+            steps += queued
         }
 
         if (steps.isEmpty()) {

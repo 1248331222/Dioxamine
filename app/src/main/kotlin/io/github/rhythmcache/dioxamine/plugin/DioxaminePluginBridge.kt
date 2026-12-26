@@ -2515,13 +2515,14 @@ class DioxaminePluginBridge(
         chunkSize: Long?,
         stdout: StringBuilder,
         stderr: StringBuilder,
+        forceVbmeta: Boolean = false,
     ) {
         val partition = step.partition
         var patchPlan: VbmetaPatcher.PatchPlan.Apply? = null
         if (step.disableVerity || step.disableVerification) {
             val appliesToPartition =
                 when {
-                    VbmetaPatcher.isVbmetaPartition(partition) -> true
+                    forceVbmeta || VbmetaPatcher.isVbmetaPartition(partition) -> true
                     VbmetaPatcher.isBootPartition(partition) -> !hasVbmetaPartition(client)
                     else -> false
                 }
@@ -2916,11 +2917,19 @@ class DioxaminePluginBridge(
                         stdout.appendLine("OKAY snapshot-update cancel")
                     }
                     is UpdateTask.Erase -> {
-                        currentClient.erase(
-                            task.partition,
-                            onInfo = { emitFastbootOutput(opId, "INFO $it\n") },
+                        executeWipe(
+                            FastbootStep.Format(
+                                task.partition,
+                                wipe = true,
+                                force = options.force,
+                                fsOptions = options.fsOptions,
+                            ),
+                            currentClient,
+                            opId,
+                            stdout,
+                            stderr,
+                            chunkSize,
                         )
-                        stdout.appendLine("OKAY erase ${task.partition}")
                     }
                     is UpdateTask.Reboot -> {
                         val target = task.target.lowercase()
@@ -3008,6 +3017,7 @@ class DioxaminePluginBridge(
                                 chunkSize,
                                 stdout,
                                 stderr,
+                                forceVbmeta = task.applyVbmeta,
                             )
                         }
                     }

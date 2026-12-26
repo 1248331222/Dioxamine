@@ -1,0 +1,7 @@
+v0.0.41
+
+- fastboot-info.txt：flash --apply-vbmeta 触发 vbmeta flags 改写；erase 任务按 AOSP WipeTask（partition-type -> erase -> 尝试 format）执行；fsOptions 透传。
+- --set-active 按 AOSP FastBootTool::Main() immediate/queued 模型排序：immediate 命令 -> SetActive -> queued flash/reboot/-w wipe。
+- AOSP 向量对照：BootImagePackerTest 新增 header v1/v4；新增 set-active 组合 probe 与 fastboot-info --apply-vbmeta 测试；证据报告补充 response/sparse/boot vector 映射。
+- optimized super 保留普通路径，不实现，作为已记录的 AOSP 可选优化缺失。
+- 版本号 0.0.41/10041；固定 release 签名不变，v0.0.40 可直接覆盖升级。

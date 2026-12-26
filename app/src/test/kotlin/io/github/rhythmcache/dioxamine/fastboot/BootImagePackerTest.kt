@@ -110,4 +110,34 @@ class BootImagePackerTest {
         assertEquals((13 shl 14), BootImagePacker.parseOsVersion("13"))
         assertEquals((26 shl 4) or 12, BootImagePacker.parseOsPatchLevel("2026-12-05"))
     }
+
+    @Test
+    fun `v1 header size matches AOSP bootimg_utils`() {
+        val out =
+            BootImagePacker.build(
+                BootImageOptions(headerVersion = 1, pageSize = 4096),
+                ByteArray(16) { 1 },
+                ByteArray(8) { 2 },
+            )
+        assertEquals(1, leInt(out, 40))
+        assertEquals(1648, leInt(out, 1644))
+        assertEquals(4096 * 3, out.size)
+        assertArrayEquals(ByteArray(32), out.copyOfRange(576, 608))
+    }
+
+    @Test
+    fun `v4 header uses 1584 byte header and zero signature size`() {
+        val out =
+            BootImagePacker.build(
+                BootImageOptions(headerVersion = 4, cmdline = "console=ttyS0"),
+                ByteArray(16) { 1 },
+                ByteArray(8) { 2 },
+            )
+        assertEquals(4096 * 3, out.size)
+        assertEquals(1584, leInt(out, 20))
+        assertEquals(4, leInt(out, 40))
+        assertEquals(0, leInt(out, 1580))
+        val cmd = out.copyOfRange(44, 44 + "console=ttyS0".length).toString(Charsets.US_ASCII)
+        assertEquals("console=ttyS0", cmd)
+    }
 }
