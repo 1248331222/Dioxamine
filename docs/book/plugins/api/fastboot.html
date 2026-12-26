@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../../searchindex-ffaf64ce.js";
+            window.path_to_searchindex_js = "../../searchindex-75b893ef.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-bdbf180a.js"></script>
@@ -464,7 +464,7 @@ are parsed, an optional leading <code>fastboot</code> token is ignored).</li>
 <tr><td style="text-align: left"><code>-s &lt;serial&gt;</code></td><td style="text-align: left">Select the fastboot device (see <code>listDevices</code>/<code>selectDevice</code>)</td></tr>
 <tr><td style="text-align: left"><code>-S &lt;size&gt;</code></td><td style="text-align: left">Chunk limit, e.g. <code>-S 64M</code>, <code>-S 4M</code>; <code>0</code> behaves like unset and uses the device <code>max-download-size</code> (AOSP <code>get_sparse_limit()</code> semantics)</td></tr>
 <tr><td style="text-align: left">`–slot=<letter></letter></td><td style="text-align: left">all</td></tr>
-<tr><td style="text-align: left">`–set-active=a</td><td style="text-align: left">b</td></tr>
+<tr><td style="text-align: left">`–set-active=<letter></letter></td><td style="text-align: left">other<code>/</code>-a`</td></tr>
 <tr><td style="text-align: left"><code>--disable-verity</code></td><td style="text-align: left">Rewrite vbmeta flags bit0 before flashing</td></tr>
 <tr><td style="text-align: left"><code>--disable-verification</code></td><td style="text-align: left">Rewrite vbmeta flags bit1 before flashing</td></tr>
 <tr><td style="text-align: left"><code>--force</code></td><td style="text-align: left">Skip <code>android-info.txt</code> requirements (AOSP <code>CheckRequirements</code>) and the fastbootd gate for dynamic partitions in <code>flashall</code>/<code>update</code>; does not change plain <code>flash</code> semantics</td></tr>
@@ -646,8 +646,8 @@ A device without <code>max-fetch-size</code> reports fetch as unsupported.</li>
 supports:</li>
 </ul>
 <pre><code class="language-json">{
-  "appVersionCode": 10040,
-  "appVersionName": "0.0.40",
+  "appVersionCode": 10041,
+  "appVersionName": "0.0.41",
   "applicationId": "io.github.rhythmcache.dioxamine.enhanced",
   "fastboot": {
     "exec": true, "flashOptions": true, "bootOptions": true,
