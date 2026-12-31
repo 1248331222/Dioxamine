@@ -1102,4 +1102,27 @@
     <string name="plugins_repo_address_label">Submit at</string>
     <string name="plugins_repo_copy_address">Copy address</string>
     <string name="plugins_repo_address_copied">Address copied</string>
+    <string name="shell_service_channel_name">Shell windows</string>
+    <string name="shell_service_channel_desc">Keeps local and ADB shell windows running in the background</string>
+    <string name="shell_service_title">Shell windows running</string>
+    <string name="shell_service_text">%1$d shell window(s) running</string>
+    <string name="shell_manager_title">Shell 窗口</string>
+    <string name="shell_manager_subtitle">本地 Shell 支持 adb 命令，可同时运行多个窗口</string>
+    <string name="shell_new_window">新建窗口</string>
+    <string name="shell_empty_title">还没有 Shell 窗口</string>
+    <string name="shell_empty_hint">本地 Shell 不需要连接设备，可直接使用</string>
+    <string name="shell_status_foreground">前台运行</string>
+    <string name="shell_status_background">后台运行</string>
+    <string name="shell_status_starting">启动中</string>
+    <string name="shell_status_stopped">已停止</string>
+    <string name="shell_status_error">错误</string>
+    <string name="shell_status_idle">空闲</string>
+    <string name="shell_open">打开</string>
+    <string name="shell_minimize">最小化</string>
+    <string name="shell_close">关闭</string>
+    <string name="shell_rename">重命名</string>
+    <string name="shell_rename_title">重命名窗口</string>
+    <string name="shell_new_local_hint">本地 Shell 运行在应用沙箱，不需要连接设备。</string>
+    <string name="shell_new_local">新建本地 Shell</string>
+    <string name="shell_new_adb_hint">或者为已连接的设备新建 ADB Shell：</string>
 </resources>

@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import io.github.rhythmcache.dioxamine.adb.discovery.LocalAdbDetector
+import io.github.rhythmcache.dioxamine.adb.shell.ShellAdbAccess
+import io.github.rhythmcache.dioxamine.adb.shell.ShellAdbDevice
+import io.github.rhythmcache.dioxamine.adb.shell.ShellAdbBridge
 import io.github.rhythmcache.dioxamine.adb.discovery.LocalAdbTarget
 import io.github.rhythmcache.dioxamine.adb.pairing.AdbPairingController
 import io.github.rhythmcache.dioxamine.scrcpy.ScrcpyDiscoveryCache
@@ -76,6 +79,20 @@ class AdbViewModel(
     private var flashPfd: ParcelFileDescriptor? = null
 
     init {
+        context?.let { runCatching { ShellAdbBridge.start(it) } }
+        ShellAdbAccess.devicesProvider = {
+            devices.map { (id, conn) ->
+                ShellAdbDevice(
+                    id = id,
+                    label = conn.label,
+                    client = conn.client,
+                    connected = conn.state is ConnectionState.Connected && conn.client != null,
+                    supportsShellV2 = conn.supportsShellV2,
+                )
+            }
+        }
+        ShellAdbAccess.activeDeviceIdProvider = { activeDeviceId }
+
         // Automatically generate key pair on very first launch if no key exists
         viewModelScope.launch(Dispatchers.IO) {
             if (!keyManager.hasKey()) {

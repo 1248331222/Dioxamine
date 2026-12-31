@@ -54,6 +54,16 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".adb.shell.ShellSessionService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps user-created local and ADB shell windows alive while in the background" />
+        </service>
+
+        <service
             android:name=".adb.pairing.AdbPairingService"
             android:enabled="true"
             android:exported="false"

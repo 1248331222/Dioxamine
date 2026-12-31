@@ -63,14 +63,18 @@ suspend fun fetchDeviceDetails(client: AdbClient): DeviceDetails {
                 val release = parts.getOrNull(4)?.ifEmpty { null }
                 val apiLevel = parts.getOrNull(5)?.toIntOrNull()
                 val uidStr = parts.getOrNull(6)?.ifEmpty { null }
-                val supportsV2 = apiLevel != null && apiLevel >= 24
+                // Feature negotiation must come from the ADB CNXN banner: Linux and
+                // other non-Android peers do not expose ro.build.version.sdk, but do
+                // advertise shell_v2. Falling back to the API level keeps old Android
+                // daemons that omit the features list working.
+                val supportsV2 = client.supportsShellV2 || (apiLevel != null && apiLevel >= 24)
                 val isRoot = uidStr == "0" || uidStr?.startsWith("uid=0") == true
                 val hardwareSerial = roSerial?.takeIf { it != "unknown" }
                     ?: bootSerial?.takeIf { it != "unknown" }
                 val uniqueId = hardwareSerial ?: androidId?.takeIf { it != "null" }
                 DeviceDetails(model, release, apiLevel, supportsV2, isRoot, uniqueId)
             } catch (_: Exception) {
-                DeviceDetails(null, null, null, false, isRoot = false)
+                DeviceDetails(null, null, null, client.supportsShellV2, isRoot = false)
             }
         }
     }

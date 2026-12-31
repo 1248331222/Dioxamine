@@ -1,0 +1,9 @@
+v0.0.42
+
+- ADB Shell 页面改为 Shell 窗口管理页：卡片状态、前台/后台、打开、最小化、关闭、重命名、单窗口自动打开。
+- 新增本地 PTY Shell（/system/bin/sh），无需连接设备即可输入和运行本地命令。
+- 新增应用内全屏终端窗口，支持最小化/关闭，切换窗口保留会话。
+- 新增 ShellSessionService 前台服务，后台保持 shell 会话。
+- 本地 shell 注入 adb 命令桥：devices、get-state、wait-for-device、shell、exec-out、logcat、push、pull、install、uninstall、reboot、root/unroot、remount、tcpip、forward、reverse。
+- 修复讯飞等输入法退格/回车无法送达终端的问题。
+- 版本号 0.0.42/10042；固定 release 签名不变，v0.0.41 可直接覆盖升级。

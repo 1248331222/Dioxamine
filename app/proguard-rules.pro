@@ -10,3 +10,6 @@
 
 # JNI method names are resolved by exact class/method name; R8 must not rename them.
 -keep class io.github.rhythmcache.dioxamine.plugin.NativeXz { *; }
+
+# Local PTY JNI entry points are resolved by exact class/method names.
+-keep class io.github.rhythmcache.dioxamine.adb.shell.LocalPtyNative { *; }

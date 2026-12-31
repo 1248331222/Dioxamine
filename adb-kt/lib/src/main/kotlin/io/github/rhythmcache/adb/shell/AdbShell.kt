@@ -37,6 +37,29 @@ private data class ShellHeader(
     val len: Int,
 )
 
+/**
+ * Builds an interactive shell service string.
+ *
+ * AOSP `commandline.cpp:ShellServiceString()` always passes the `pty` argument
+ * explicitly for legacy interactive shells (`shell,pty:`); it never relies on
+ * adbd's "empty command defaults to PTY" behaviour. Third-party adbd builds
+ * (notably Linux targets) may default to a pipe instead, which silently turns
+ * an interactive session into a non-PTY process: commands get no prompt, no
+ * echo and no line editing (Backspace/Delete/arrow keys stop working).
+ */
+object AdbShellService {
+    fun interactive(
+        useShellProtocol: Boolean,
+        terminalType: String,
+    ): String {
+        val args = mutableListOf<String>()
+        if (useShellProtocol) args += "v2"
+        args += "pty"
+        if (terminalType.isNotBlank()) args += "TERM=$terminalType"
+        return "shell,${args.joinToString(",")}:"
+    }
+}
+
 object AdbShell {
     private const val MAX_SHELL_FRAME_SIZE = 16 * 1024 * 1024 // 16 MB max frame size safety bound
 

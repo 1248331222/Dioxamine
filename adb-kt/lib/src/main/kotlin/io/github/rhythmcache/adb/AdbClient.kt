@@ -28,6 +28,9 @@ class AdbClient private constructor(
     val deviceMode: AdbDeviceMode get() = connection.deviceMode
     val bannerString: String get() = connection.bannerString
 
+    /** True when the peer advertised `shell_v2` in its CNXN banner. */
+    val supportsShellV2: Boolean get() = AdbFeatures.supportsShellV2(bannerString)
+
     companion object {
         /** Connect over Plain TCP (Port 5555 or custom TCP port). */
         suspend fun connectTcp(
@@ -134,12 +137,7 @@ class AdbClient private constructor(
         rows: Int = 24,
         cols: Int = 80,
     ): AdbInteractiveSession {
-        val service =
-            if (terminalType.isNotBlank()) {
-                "shell,v2,pty,TERM=$terminalType:"
-            } else {
-                "shell,v2,pty:"
-            }
+        val service = AdbShellService.interactive(useShellProtocol = true, terminalType = terminalType)
         val stream = connection.open(service)
         val session = AdbInteractiveSession(stream)
         if (rows > 0 && cols > 0) {
@@ -147,6 +145,19 @@ class AdbClient private constructor(
         }
         return session
     }
+
+    /**
+     * Opens a legacy (pre-shell_v2) interactive PTY session.
+     *
+     * AOSP always sends `shell,pty:` for this case instead of the bare `shell:`
+     * that relies on adbd's default. The explicit PTY is required on non-Android
+     * peers so that stdin becomes a terminal with echo and line editing.
+     */
+    suspend fun openLegacyInteractiveShell(
+        terminalType: String = "xterm-256color",
+    ): AdbStream = connection.open(
+        AdbShellService.interactive(useShellProtocol = false, terminalType = terminalType),
+    )
 
     /** Restart adbd with root permissions (requires eng or userdebug build). */
     suspend fun root(timeoutMs: Long = 5000): String =

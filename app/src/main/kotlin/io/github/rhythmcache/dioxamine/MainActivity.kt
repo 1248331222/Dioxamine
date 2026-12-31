@@ -180,6 +180,9 @@ fun DioxamineApp(keyDir: File, liquidGlass: Boolean) {
     })
     val fastbootVm: FastbootViewModel = viewModel()
     val scrcpyVm: ScrcpyViewModel = viewModel()
+    LaunchedEffect(Unit) {
+        io.github.rhythmcache.dioxamine.adb.shell.ShellSessionManager.initialize(context)
+    }
 
     val coroutineScope = rememberCoroutineScope()
     DisposableEffect(vm, fastbootVm) {

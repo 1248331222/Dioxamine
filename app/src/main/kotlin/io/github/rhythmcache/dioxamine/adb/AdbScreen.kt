@@ -31,7 +31,7 @@ import io.github.rhythmcache.dioxamine.adb.builtin.BuiltInActionsTab
 import io.github.rhythmcache.dioxamine.adb.discovery.DiscoverySheet
 import io.github.rhythmcache.dioxamine.adb.discovery.QrPairingScreen
 import io.github.rhythmcache.dioxamine.adb.pairing.SelfWirelessPairingDialog
-import io.github.rhythmcache.dioxamine.adb.shell.ShellScreen
+import io.github.rhythmcache.dioxamine.adb.shell.ShellDashboardScreen
 import io.github.rhythmcache.dioxamine.core.*
 import io.github.rhythmcache.adb.AdbDeviceMode
 
@@ -94,7 +94,7 @@ fun AdbScreen(
 
                 when (subTab) {
                     0 -> BuiltInActionsTab(vm)
-                    1 -> ShellScreen(vm)
+                    1 -> ShellDashboardScreen(vm)
                 }
             }
         }

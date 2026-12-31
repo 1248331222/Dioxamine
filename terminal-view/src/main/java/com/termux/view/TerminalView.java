@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.Selection;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.ActionMode;
@@ -44,6 +45,18 @@ import com.termux.view.textselection.TextSelectionCursorController;
 
 /** View displaying and interacting with a {@link TerminalSession}. */
 public class TerminalView extends View {
+
+    /** Debug hook used by the host app to trace IME InputConnection calls. */
+    public interface ImeLogger {
+        void log(String message);
+    }
+
+    public static volatile ImeLogger imeLogger = null;
+
+    private static void logIme(String message) {
+        ImeLogger logger = imeLogger;
+        if (logger != null) logger.log(message);
+    }
 
     /** Log terminal view key and IME events. */
     private static boolean TERMINAL_VIEW_KEY_LOGGING_ENABLED = false;
@@ -320,7 +333,8 @@ public class TerminalView extends View {
                 // not set and it logs a warning:
                 // W/InputAttributes: Unexpected input class: inputType=0x00080090 imeOptions=0x02000000
                 // https://cs.android.com/android/platform/superproject/+/android-11.0.0_r40:packages/inputmethods/LatinIME/java/src/com/android/inputmethod/latin/InputAttributes.java;l=79
-                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
             } else {
                 // Using InputType.NULL is the most correct input type and avoids issues with other hacks.
                 //
@@ -338,22 +352,64 @@ public class TerminalView extends View {
 
         // Note that IME_ACTION_NONE cannot be used as that makes it impossible to input newlines using the on-screen
         // keyboard on Android TV (see https://github.com/termux/termux-app/issues/221).
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_ENTER_ACTION;
 
         return new BaseInputConnection(this, true) {
 
+            private static final int IME_SHADOW_LIMIT = 1024;
+            private int mImeSentLength = 0;
+
+            private void sendPendingEditableDelta() {
+                Editable content = getEditable();
+                if (content == null) return;
+                int len = content.length();
+                if (len > mImeSentLength) {
+                    sendTextToTerminal(content.subSequence(mImeSentLength, len));
+                }
+                mImeSentLength = len;
+                if (len > IME_SHADOW_LIMIT) {
+                    int cut = len - IME_SHADOW_LIMIT;
+                    content.delete(0, cut);
+                    mImeSentLength -= cut;
+                    Selection.setSelection(content, content.length());
+                }
+            }
+
+            private void clearImeShadow() {
+                Editable content = getEditable();
+                if (content != null) content.clear();
+                mImeSentLength = 0;
+            }
+
+            private boolean sendEnterKey() {
+                boolean handled = TerminalView.this.handleKeyCode(KeyEvent.KEYCODE_ENTER, 0);
+                if (!handled && mTermSession != null) {
+                    mTermSession.write("\r");
+                    handled = true;
+                }
+                logIme("enterKey handled=" + handled);
+                clearImeShadow();
+                return handled;
+            }
+
             @Override
             public boolean finishComposingText() {
+                logIme("finishComposingText()");
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "IME: finishComposingText()");
                 super.finishComposingText();
-
-                sendTextToTerminal(getEditable());
-                getEditable().clear();
+                sendPendingEditableDelta();
                 return true;
             }
 
             @Override
+            public boolean setComposingText(CharSequence text, int newCursorPosition) {
+                logIme("setComposingText(\"" + text + "\", " + newCursorPosition + ")");
+                return super.setComposingText(text, newCursorPosition);
+            }
+
+            @Override
             public boolean commitText(CharSequence text, int newCursorPosition) {
+                logIme("commitText(\"" + text + "\", " + newCursorPosition + ")");
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
                     mClient.logInfo(LOG_TAG, "IME: commitText(\"" + text + "\", " + newCursorPosition + ")");
                 }
@@ -361,21 +417,134 @@ public class TerminalView extends View {
 
                 if (mEmulator == null) return true;
 
-                Editable content = getEditable();
-                sendTextToTerminal(content);
-                content.clear();
+                // Keep the committed characters in the Editable as a bounded shadow.
+                // Some IMEs (e.g. iFlytek) decide whether Backspace is possible from the
+                // editor contents and never call deleteSurroundingText* on an empty editor.
+                sendPendingEditableDelta();
                 return true;
             }
 
             @Override
             public boolean deleteSurroundingText(int leftLength, int rightLength) {
+                logIme("deleteSurroundingText(" + leftLength + ", " + rightLength + ")");
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
                     mClient.logInfo(LOG_TAG, "IME: deleteSurroundingText(" + leftLength + ", " + rightLength + ")");
                 }
                 // The stock Samsung keyboard with 'Auto check spelling' enabled sends leftLength > 1.
-                KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
-                for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
-                return super.deleteSurroundingText(leftLength, rightLength);
+                sendDeleteKeyEvents(leftLength);
+                boolean result = super.deleteSurroundingText(leftLength, rightLength);
+                Editable content = getEditable();
+                if (content != null) mImeSentLength = content.length();
+                return result;
+            }
+
+            @Override
+            public boolean deleteSurroundingTextInCodePoints(int leftLength, int rightLength) {
+                logIme("deleteSurroundingTextInCodePoints(" + leftLength + ", " + rightLength + ")");
+                if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
+                    mClient.logInfo(LOG_TAG, "IME: deleteSurroundingTextInCodePoints(" + leftLength + ", " + rightLength + ")");
+                }
+                // Newer keyboards use the code-point variant. BaseInputConnection's
+                // default implementation only edits its Editable and never turns
+                // this into KEYCODE_DEL, so the remote terminal receives no backspace.
+                sendDeleteKeyEvents(leftLength);
+                super.deleteSurroundingText(leftLength, rightLength);
+                Editable content = getEditable();
+                if (content != null) mImeSentLength = content.length();
+                return true;
+            }
+
+            private void sendDeleteKeyEvents(int count) {
+                for (int i = 0; i < count; i++) {
+                    boolean handled = TerminalView.this.handleKeyCode(KeyEvent.KEYCODE_DEL, 0);
+                    if (!handled && mTermSession != null) mTermSession.write("\u007F");
+                }
+            }
+
+            @Override
+            public boolean sendKeyEvent(KeyEvent event) {
+                logIme("sendKeyEvent(" + event.getAction() + ", " + event.getKeyCode() + ")");
+                int action = event.getAction();
+                int keyCode = event.getKeyCode();
+                if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    if (action == KeyEvent.ACTION_DOWN) sendEnterKey();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL) {
+                    if (action == KeyEvent.ACTION_DOWN) {
+                        sendDeleteKeyEvents(1);
+                        Editable content = getEditable();
+                        if (content != null && content.length() > 0) {
+                            content.delete(content.length() - 1, content.length());
+                            mImeSentLength = content.length();
+                        }
+                    }
+                    return true;
+                }
+                if (action == KeyEvent.ACTION_UP) {
+                    return true;
+                }
+                // BaseInputConnection.sendKeyEvent() did not reach TerminalView for
+                // key events delivered by the IME, so dispatch directly to the view.
+                boolean handled = TerminalView.this.dispatchKeyEvent(event);
+                logIme("dispatchKeyEvent -> " + handled);
+                if (!handled) {
+                    handled = TerminalView.this.handleKeyCode(keyCode, 0);
+                    logIme("handleKeyCode -> " + handled);
+                }
+                return handled;
+            }
+
+            @Override
+            public boolean performEditorAction(int actionCode) {
+                logIme("performEditorAction(" + actionCode + ")");
+                if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
+                    mClient.logInfo(LOG_TAG, "IME: performEditorAction(" + actionCode + ")");
+                }
+                // An IME may report the Enter key as an editor action (Done/Send/...)
+                // instead of committing "\n". For a terminal every action means Enter.
+                sendEnterKey();
+                return true;
+            }
+
+            @Override
+            public CharSequence getTextBeforeCursor(int length, int flags) {
+                CharSequence result = super.getTextBeforeCursor(length, flags);
+                logIme("getTextBeforeCursor(" + length + ") -> " + (result == null ? "null" : "\"" + result + "\""));
+                return result;
+            }
+
+            @Override
+            public CharSequence getTextAfterCursor(int length, int flags) {
+                CharSequence result = super.getTextAfterCursor(length, flags);
+                logIme("getTextAfterCursor(" + length + ") -> " + (result == null ? "null" : "\"" + result + "\""));
+                return result;
+            }
+
+            @Override
+            public CharSequence getSelectedText(int flags) {
+                CharSequence result = super.getSelectedText(flags);
+                logIme("getSelectedText() -> " + (result == null ? "null" : "\"" + result + "\""));
+                return result;
+            }
+
+            @Override
+            public int getCursorCapsMode(int reqModes) {
+                int result = super.getCursorCapsMode(reqModes);
+                logIme("getCursorCapsMode(" + reqModes + ") -> " + result);
+                return result;
+            }
+
+            @Override
+            public boolean beginBatchEdit() {
+                logIme("beginBatchEdit()");
+                return super.beginBatchEdit();
+            }
+
+            @Override
+            public boolean endBatchEdit() {
+                logIme("endBatchEdit()");
+                return super.endBatchEdit();
             }
 
             void sendTextToTerminal(CharSequence text) {

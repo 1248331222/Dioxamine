@@ -135,7 +135,11 @@ class AdbTerminalSession(
                     )
                     ShellV2Backend(session)
                 } else {
-                    val stream = client.open("shell:")
+                    // AOSP sends `shell,pty:` for legacy interactive sessions. Most
+                    // importantly this does not depend on adbd's default PTY mode,
+                    // which differs on non-Android peers (Linux) and otherwise leaves
+                    // the session attached to a pipe: no prompt, echo or line editing.
+                    val stream = client.openLegacyInteractiveShell(terminalType = "xterm-256color")
                     LegacyRawBackend(stream)
                 }
                 backend = sessionBackend
